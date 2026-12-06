@@ -12,7 +12,7 @@ branch rb1_cand_261206) with the first-pass cleaned human references (output/261
 - steering.v4_moment_table          -> HC_RB1_MOMENT_TABLE
 - steering.v4_kinetic_table         -> HC_RB1_KINETIC_TABLE
 - steering cadence law f0(v)        -> HC_RB1_CAD_SLOPE * v + HC_RB1_CAD_ICPT (Q: 0.608 v + 1.178)
-- AMP cadence condition labels      -> HC_RB1_CAD_LABELS (labels of the rb1 motion pack)
+- AMP cadence condition labels      -> HC_RB1_CAD_LABELS (r080_125) and HC_RB1_CAD_LABELS_BASE (default range), rb1 pack
 - foot thresholds for the fixed foot (body origin heights, (Ankle, Toe)):
     stance  0.078 / 0.053 -> HC_RB1_STANCE  (default 0.047 / 0.027)
     strike  0.055 / 0.040 -> HC_RB1_CONTACT (default 0.024 / 0.014)
@@ -42,7 +42,18 @@ def _pair(name, default):
     return tuple(float(x) for x in os.environ.get(name, default).split(","))
 
 
+def _labels():
+    # The cadence modules read their label files from module globals at call time and check the pack SHA
+    # (teacher_cadence_v1_r20 sets them to the d0b8c80d labels); point both at the rb1 pack's labels.
+    import examples.experiments.steering.mlp_human_model_v3_c_a7_cadence as _c_a7_cadence
+    import examples.experiments.steering.mlp_human_model_v3_teacher_cadence_v1_r3 as _r3
+    from pathlib import Path
+    _c_a7_cadence.LABEL_FILE = Path(_need("HC_RB1_CAD_LABELS_BASE"))
+    _r3.R3_LABEL_FILE = Path(_need("HC_RB1_CAD_LABELS"))
+
+
 def env_config(robot_cfg, args):
+    _labels()
     cfg = _q.env_config(robot_cfg, args)
     cfg.reward_components["human_gait_prior"].static_params["table_file"] = _need("HC_RB1_ANGLE_TABLE")
     if os.environ.get("HC_RB1_PELVIS_TABLE"):
@@ -60,6 +71,7 @@ def env_config(robot_cfg, args):
 
 
 def agent_config(robot_cfg, env_cfg, args):
+    _labels()
     cfg = _q.agent_config(robot_cfg, env_cfg, args)
     ref = cfg.reference_obs_components["cadence_cond"]
     params = ref.static_params if hasattr(ref, "static_params") else ref["static_params"]
