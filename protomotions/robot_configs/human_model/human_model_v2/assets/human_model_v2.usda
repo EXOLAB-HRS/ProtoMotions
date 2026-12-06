@@ -162,7 +162,7 @@ def Xform "smpl_humanoid" (
             matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.09343579448657696, -0.12715053633589973, -0.8679126743073351, 1) )
             uniform token[] xformOpOrder = ["xformOp:transform"]
 
-            def "collisions"
+            def Xform "collisions"
             {
                 double3 xformOp:translate = (0.03663579411702817, -0.005949466668174351, 0.03151264226387804)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
@@ -179,7 +179,7 @@ def Xform "smpl_humanoid" (
                 }
             }
 
-            def "visuals"
+            def Xform "visuals"
             {
                 double3 xformOp:translate = (0.03663579411702817, -0.005949466668174351, 0.03151264226387804)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
@@ -346,7 +346,7 @@ def Xform "smpl_humanoid" (
             matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.09405597427678661, -0.3194690000181467, -0.8749160001647032, 1) )
             uniform token[] xformOpOrder = ["xformOp:transform"]
 
-            def "collisions"
+            def Xform "collisions"
             {
                 double3 xformOp:translate = (0.036755972893958856, 0.005968983090427601, 0.03161601523275731)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
@@ -363,7 +363,7 @@ def Xform "smpl_humanoid" (
                 }
             }
 
-            def "visuals"
+            def Xform "visuals"
             {
                 double3 xformOp:translate = (0.036755972893958856, 0.005968983090427601, 0.03161601523275731)
                 uniform token[] xformOpOrder = ["xformOp:translate"]
