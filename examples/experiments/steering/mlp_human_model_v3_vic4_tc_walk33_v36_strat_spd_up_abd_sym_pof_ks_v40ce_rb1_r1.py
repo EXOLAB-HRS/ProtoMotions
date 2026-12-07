@@ -14,11 +14,13 @@ branch rb1_cand_261206) with the first-pass cleaned human references (output/261
 - steering cadence law f0(v)        -> HC_RB1_CAD_SLOPE * v + HC_RB1_CAD_ICPT (Q: 0.608 v + 1.178)
 - AMP cadence condition labels      -> HC_RB1_CAD_LABELS (r080_125) and HC_RB1_CAD_LABELS_BASE (default range), rb1 pack
 - foot thresholds for the fixed foot (body origin heights, (Ankle, Toe)):
-    stance  0.078 / 0.053 -> HC_RB1_STANCE  (default 0.047 / 0.027)
-    strike  0.055 / 0.040 -> HC_RB1_CONTACT (default 0.024 / 0.014)
-  The old values sat +10 mm (stance) and -13 / -2.5 mm (strike) from the old foot's flat-stance body heights (Ankle
-  67.7 mm, Toe about 42.5 mm); the fixed foot's are 36.4 mm and about 16.3 mm (controller audit c4_heelfix_diag.json,
-  armsym1 on the fixed foot), so the same offsets are kept. The ankle lever height v4_kinetic_ankle_height 0.065 m is
+    stance  0.078 / 0.053 -> HC_RB1_STANCE  (default 0.060 / 0.045; r1 used 0.047 / 0.027)
+    strike  0.055 / 0.040 -> HC_RB1_CONTACT (default 0.055 / 0.040; r1 used 0.024 / 0.014)
+  2026-12-07 correction: the r1 defaults below (offsets carried over from the old foot) were wrong. On the fixed foot the
+  flat heights are Ankle 33.6-38.8 mm and Toe 14.5-17.1 mm (L/R differ), so strike 0.024/0.014 never fired: cadence_tracking
+  read exactly 1.0 and the cadence and clock-contact terms were off in both r1 runs. Calibrated against GRF contact on the
+  r1 warm344 rollouts: strike 0.055/0.040 (the old values; 96.4 % agreement, onset lag 0-1 frame) and stance 0.060/0.045
+  (96.3 %). The launcher (teacher_rb1.sh, r2) passes these explicitly; the defaults now match. The ankle lever height v4_kinetic_ankle_height 0.065 m is
   the MJCF value and is now also the simulated foot's.
 Every path is required (no silent fallback to the old tables).
 """
@@ -64,8 +66,8 @@ def env_config(robot_cfg, args):
         v4_kinetic_table=_need("HC_RB1_KINETIC_TABLE"),
         cadence_f0_slope=float(_need("HC_RB1_CAD_SLOPE")),
         cadence_f0_intercept=float(_need("HC_RB1_CAD_ICPT")),
-        stance_heights=_pair("HC_RB1_STANCE", "0.047,0.027"),
-        foot_contact_heights=_pair("HC_RB1_CONTACT", "0.024,0.014"),
+        stance_heights=_pair("HC_RB1_STANCE", "0.060,0.045"),
+        foot_contact_heights=_pair("HC_RB1_CONTACT", "0.055,0.040"),
     )
     return cfg
 
