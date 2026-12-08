@@ -49,6 +49,25 @@ def test_label_check_fails_loudly(tmp_path, kw, reward, match):
         check_cadence_labels(path, pack, 0.81, 0.791, (0.8, 1.35), 0.3)
 
 
+def test_label_check_missing_range_or_data_fails(tmp_path):
+    path, pack = _labels(tmp_path)
+    data = torch.load(path, weights_only=False)
+    no_range = dict(data); no_range.pop("rho_range")
+    torch.save(no_range, path)
+    with pytest.raises(CadenceLabelMismatch, match="no finite rho_range"):
+        check_cadence_labels(path, pack, 0.81, 0.791, (0.8, 1.35), 0.3)
+    all_ones = {k: v for k, v in data.items() if k not in ("raw_rho", "step_speed")}
+    all_ones["labels"] = torch.ones_like(data["labels"])
+    torch.save(all_ones, path)
+    check_cadence_labels(path, pack, 0.81, 0.791, (0.8, 1.35), 0.3)          # metadata only: passes without the flag
+    with pytest.raises(CadenceLabelMismatch, match="refit cannot run"):
+        check_cadence_labels(path, pack, 0.81, 0.791, (0.8, 1.35), 0.3, require_data=True)
+    with_data = dict(data); with_data["labels"] = torch.ones_like(data["labels"])
+    torch.save(with_data, path)
+    with pytest.raises(CadenceLabelMismatch, match="data"):
+        check_cadence_labels(path, pack, 0.81, 0.791, (0.8, 1.35), 0.3, require_data=True)
+
+
 def test_label_check_fails_on_other_pack(tmp_path):
     path, _ = _labels(tmp_path)
     other = tmp_path / "other.pt"
@@ -75,13 +94,32 @@ def _stats(n=2000, ratio=0.9, stepping=0.9):
     return torch.tensor([n, ratio * n, n, n, stepping * n], dtype=torch.float)
 
 
-def test_curriculum_stage1_zeroes_only_stage2_terms():
+def _w(rc):
+    return {k: v.static_params["weight"] for k, v in rc.items()}
+
+
+def test_curriculum_stage1_scales_only_stage2_terms_and_never_mutates_config():
     rc = _components()
-    RewardCurriculum(RewardCurriculumConfig(stage2_terms=("human_gait_prior", "vic_moment_prior"), mode="epoch",
-                                            switch_epoch=10), rc)
-    w = {k: v.static_params["weight"] for k, v in rc.items()}
-    assert w["human_gait_prior"] == 0 and w["vic_moment_prior"] == 0
-    assert w["vic_upper_prior"] == 0.3 and w["head_roll_stability"] == 0.15 and w["heading_rew"] == 0.3
+    before = _w(rc)
+    c = RewardCurriculum(RewardCurriculumConfig(stage2_terms=("human_gait_prior", "vic_moment_prior"), mode="epoch",
+                                                switch_epoch=10), rc)
+    assert c.weight_scale() == {"human_gait_prior": 0.0, "vic_moment_prior": 0.0}
+    for e in range(1, 12):
+        c.on_epoch_end(e, None)
+    assert c.weight_scale() == {"human_gait_prior": 1.0, "vic_moment_prior": 1.0}
+    assert _w(rc) == before                      # configured (= target) weights untouched in every stage
+
+
+def test_combine_rewards_applies_weight_scale():
+    from protomotions.envs.base_env.utils import combine_rewards
+    from protomotions.envs.mdp_component import MdpComponent
+    rc = {k: MdpComponent(compute_func=torch.ones_like, dynamic_vars={}, static_params=dict(v.static_params))
+          for k, v in _components().items()}
+    raw = {k: torch.ones(2) for k in rc}
+    full, _ = combine_rewards(raw, rc, num_envs=2)
+    scaled, log = combine_rewards(raw, rc, num_envs=2, weight_scale={"vic_moment_prior": 0.0, "human_gait_prior": 0.5})
+    torch.testing.assert_close(full - scaled, torch.full((2,), 1.0 + 0.125))
+    assert "scaled_r/vic_moment_prior" not in log and "raw_r/vic_moment_prior" in log
 
 
 def test_curriculum_epoch_switch_with_ramp_and_resume():
@@ -90,42 +128,73 @@ def test_curriculum_epoch_switch_with_ramp_and_resume():
                                                 ramp_epochs=4), rc)
     for e in range(1, 10):
         c.on_epoch_end(e, None)
-    assert c.stage == 1 and rc["vic_moment_prior"].static_params["weight"] == 0
+    assert c.stage == 1 and c.weight_scale()["vic_moment_prior"] == 0
     c.on_epoch_end(10, None)
-    assert c.stage == 2 and rc["vic_moment_prior"].static_params["weight"] == pytest.approx(0.25)
+    assert c.stage == 2 and c.weight_scale()["vic_moment_prior"] == pytest.approx(0.25)
     c.on_epoch_end(11, None)
-    assert rc["vic_moment_prior"].static_params["weight"] == pytest.approx(0.5)
-    state = c.state_dict()
-    rc2 = _components()
-    c2 = RewardCurriculum(c.config, rc2)
-    c2.load_state_dict(state)
-    assert c2.stage == 2 and rc2["vic_moment_prior"].static_params["weight"] == pytest.approx(0.5)
+    assert c.weight_scale()["vic_moment_prior"] == pytest.approx(0.5)
+    c2 = RewardCurriculum(c.config, _components())
+    c2.load_state_dict(c.state_dict())
+    assert c2.stage == 2 and c2.weight_scale()["vic_moment_prior"] == pytest.approx(0.5)
     c.on_epoch_end(20, None)
-    assert rc["vic_moment_prior"].static_params["weight"] == pytest.approx(1.0)
+    assert c.weight_scale()["vic_moment_prior"] == pytest.approx(1.0)
 
 
-def test_curriculum_criterion_needs_patience_and_min_epoch():
+def test_curriculum_refuses_zero_stage2_target():
     rc = _components()
-    c = RewardCurriculum(RewardCurriculumConfig(stage2_terms=("human_gait_prior",), min_epoch=3, patience=2), rc)
-    c.on_epoch_end(1, _stats())
-    c.on_epoch_end(2, _stats(ratio=0.5))          # speed ratio too low: streak resets
-    c.on_epoch_end(3, _stats())
-    assert c.stage == 1
-    c.on_epoch_end(4, _stats())
-    assert c.stage == 2 and c.switch_epoch == 4
-    assert rc["human_gait_prior"].static_params["weight"] == pytest.approx(0.25)
+    rc["human_gait_prior"].static_params["weight"] = 0.0     # e.g. a config saved by the first (weight-zeroing) version
+    with pytest.raises(ValueError, match="target weights must be > 0"):
+        RewardCurriculum(RewardCurriculumConfig(stage2_terms=("human_gait_prior",), mode="epoch", switch_epoch=1), rc)
 
 
-def test_curriculum_criterion_rejects_standing_and_small_samples_then_falls_back():
-    rc = _components()
-    c = RewardCurriculum(RewardCurriculumConfig(stage2_terms=("human_gait_prior",), patience=1, max_epoch=5), rc)
-    c.on_epoch_end(1, _stats(ratio=0.0, stepping=0.0))   # standing
-    c.on_epoch_end(2, _stats(ratio=0.9, stepping=0.3))   # moving without alternating steps
-    c.on_epoch_end(3, _stats(n=10))                       # too few steady walking samples
-    c.on_epoch_end(4, None)
-    assert c.stage == 1
-    c.on_epoch_end(5, _stats(ratio=0.0, stepping=0.0))
-    assert c.stage == 2 and c.switch_epoch == 5             # fallback
+def test_curriculum_survives_save_configs_and_resume(tmp_path):
+    """Fresh run: env built (curriculum created) BEFORE the configs are saved, as train_agent.py does (save_configs
+    after env creation); resume: configs read back from resolved_configs.pt / .yaml, stage from the env checkpoint."""
+    import dataclasses
+    import yaml
+    from protomotions.envs.base_env.config import EnvConfig
+    from protomotions.envs.base_env.env import BaseEnv
+    from protomotions.envs.base_env.utils import combine_rewards
+    from protomotions.envs.mdp_component import MdpComponent
+    from protomotions.envs.rewards.locomotion_quality import head_angular_stability
+    from protomotions.utils.config_utils import clean_dict_for_storage
+
+    def term(w):
+        return MdpComponent(compute_func=head_angular_stability, dynamic_vars={}, static_params={"weight": w, "body_index": 0})
+
+    targets = dict(heading_rew=0.3, human_gait_prior=0.25, vic_moment_prior=1.0, vic_upper_prior=0.3,
+                   head_roll_stability=0.15, head_angular_stability=0.15)
+    cur = RewardCurriculumConfig(stage2_terms=("human_gait_prior", "vic_moment_prior"), mode="epoch", switch_epoch=3,
+                                 ramp_epochs=2)
+    env_cfg = EnvConfig(reward_components={k: term(w) for k, w in targets.items()}, reward_curriculum=cur)
+
+    # fresh run: BaseEnv.__init__ creates the curriculum, then train_agent.save_configs pickles / dumps env_config
+    env = NS(motion_manager=None, _reward_curriculum=RewardCurriculum(env_cfg.reward_curriculum, env_cfg.reward_components))
+    torch.save({"env": env_cfg}, tmp_path / "resolved_configs.pt")
+    (tmp_path / "resolved_configs.yaml").write_text(yaml.dump({"env": clean_dict_for_storage(dataclasses.asdict(env_cfg))}))
+    for e in range(1, 5):
+        env._reward_curriculum.on_epoch_end(e, None)          # switch at 3, ramp 2 -> scale 1.0 at epoch 4
+    torch.save(BaseEnv.get_state_dict(env), tmp_path / "env_pack.ckpt")
+
+    saved = yaml.safe_load((tmp_path / "resolved_configs.yaml").read_text())["env"]
+    assert {k: float(saved["reward_components"][k]["weight"]) for k in cur.stage2_terms} == \
+        {"human_gait_prior": 0.25, "vic_moment_prior": 1.0}
+    assert all(t in str(saved["reward_curriculum"]["stage2_terms"]) for t in cur.stage2_terms)   # tuples dump as text
+
+    # resume: config from the SAVED resolved_configs.pt, stage from the env checkpoint
+    env_cfg2 = torch.load(tmp_path / "resolved_configs.pt", weights_only=False)["env"]
+    assert {k: env_cfg2.reward_components[k].static_params["weight"] for k in cur.stage2_terms} == \
+        {"human_gait_prior": 0.25, "vic_moment_prior": 1.0}
+    env2 = NS(motion_manager=None, _reward_curriculum=RewardCurriculum(env_cfg2.reward_curriculum, env_cfg2.reward_components))
+    assert env2._reward_curriculum.stage == 1
+    BaseEnv.load_state_dict(env2, torch.load(tmp_path / "env_pack.ckpt", weights_only=False))
+    c2 = env2._reward_curriculum
+    assert c2.stage == 2 and c2.switch_epoch == 3
+    c2.on_epoch_end(5, None)
+    raw = {k: torch.ones(1) for k in targets}
+    total, log = combine_rewards(raw, env_cfg2.reward_components, num_envs=1, weight_scale=c2.weight_scale())
+    torch.testing.assert_close(total, torch.tensor([sum(targets.values())]))   # all stage-2 terms at full target
+    torch.testing.assert_close(log["scaled_r/vic_moment_prior"], torch.tensor([1.0]))
 
 
 def test_curriculum_protects_arm_and_head_terms():

@@ -46,8 +46,12 @@ def combine_rewards(
     region_weights: Optional[Tensor] = None,
     num_envs: int = 0,
     device: Optional[torch.device] = None,
+    weight_scale: Optional[Dict[str, float]] = None,
 ) -> Tuple[Tensor, Dict[str, Tensor]]:
     """Combine raw rewards into final reward.
+
+    weight_scale: optional per-term multiplier of the configured weight (reward curriculum, v42 candidate
+    2026-12-08); the configured weights themselves are never changed. None = weights as configured.
     
     RL Semantics:
     - multiplicative=True: rewards multiplied together (e.g., alive bonus)
@@ -92,6 +96,8 @@ def combine_rewards(
             any_mult = True
         else:
             weight = cfg.get("weight", 0.0)
+            if weight_scale is not None and name in weight_scale:
+                weight = weight * weight_scale[name]
             if weight != 0:
                 scaled = reward * weight
                 

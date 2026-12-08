@@ -252,9 +252,16 @@ def test_grace_must_be_positive():
 
 def test_walk_stats_count_steady_walking_after_warmup():
     c, env, pos, run = make_grace(2, grace=1.0, step_period=18)
+    c.walk_stats_enabled = True                  # BaseEnv sets this only when a reward curriculum is configured
     c._curr_root_pos[:] = 0
     run(150)                                     # 5 s; root does not move in this harness -> speed ratio 0
     n, v, vc, valid, stepping = c.pop_walk_stats().tolist()
     assert n == 2 * (150 - 90 + 1)              # steps with progress * dt >= 3 s
     assert v == 0 and abs(vc - n * 1.0) < 1e-3 and valid == n and stepping == n
+    assert (c.pop_walk_stats() == 0).all()
+
+
+def test_walk_stats_off_without_curriculum():
+    c, env, pos, run = make_grace(1, grace=1.0, step_period=18)
+    run(150)
     assert (c.pop_walk_stats() == 0).all()

@@ -12,6 +12,11 @@ Stage 1 -> 2, checked at the end of each epoch (BaseEnv.on_epoch_end):
                     steady walking env-steps (CadenceSteering.pop_walk_stats); fallback switch at max_epoch.
 After the switch the stage-2 weights ramp linearly over ramp_epochs (0 = at once).
 
+The configured reward weights are never changed (review fix 2026-12-08): resolved_configs records the stage-2 TARGET
+weights and the curriculum, and a resumed run rebuilds the same targets from it. The stage is applied as a per-term
+multiplier (weight_scale()) that BaseEnv passes to combine_rewards. Every stage-2 term must have a target weight > 0;
+a 0 there (e.g. a config saved by the first version of this module, which zeroed weights in place) raises.
+
 Terms listed in protected_terms must not be staged (project rule 2026-11-09: arm and head terms stay on in every
 stage); a staged protected term, a staged term that does not exist, or a protected term with weight <= 0 raises.
 The stage and switch epoch are saved in the env checkpoint (BaseEnv.get_state_dict) so a resumed run keeps its stage.
@@ -60,14 +65,20 @@ class RewardCurriculum:
             if t in reward_components and not float(self._params(reward_components[t]).get("weight", 0.0)) > 0:
                 raise ValueError(f"reward_curriculum: protected term {t} has weight <= 0")
         self.config = config
-        self.components = reward_components
         self.targets = {t: float(self._params(reward_components[t]).get("weight", 0.0)) for t in config.stage2_terms}
+        zero = [t for t, w in self.targets.items() if not w > 0]
+        if zero:
+            raise ValueError(f"reward_curriculum: stage-2 target weights must be > 0 in the config, got 0 for {zero}")
         self.stage = 1
         self.switch_epoch: Optional[int] = None
         self.streak = 0
         self.last_epoch = 0
         self.last_stats: Dict[str, float] = {}
         self._apply(0)
+
+    def weight_scale(self) -> Dict[str, float]:
+        """Per-term multiplier of the configured weight for the current stage / ramp (BaseEnv -> combine_rewards)."""
+        return self._scales
 
     @staticmethod
     def _params(component):
@@ -81,8 +92,7 @@ class RewardCurriculum:
 
     def _apply(self, epoch: int):
         s = self._scale(epoch)
-        for t, w in self.targets.items():
-            self._params(self.components[t])["weight"] = w * s
+        self._scales = {t: s for t in self.targets}
 
     def _switch(self, epoch: int, why: str):
         self.stage, self.switch_epoch = 2, epoch
@@ -134,7 +144,7 @@ class RewardCurriculum:
     def load_state_dict(self, state):
         if state.get("targets") and state["targets"] != self.targets:
             print(f"[reward_curriculum] WARNING checkpoint stage-2 targets {state['targets']} != config {self.targets}; "
-                  "using the config", flush=True)
+                  "using the config (the config weights are the targets)", flush=True)
         self.stage = int(state.get("stage", 1))
         self.switch_epoch = state.get("switch_epoch")
         self.streak = int(state.get("streak", 0))

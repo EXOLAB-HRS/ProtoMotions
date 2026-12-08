@@ -110,6 +110,9 @@ class CadenceSteering(ContinuousSteering):
         if fixed is not None:
             self._ratio[env_ids] = float(fixed)
         if hasattr(self, "_window_start"):   # guard: a base-class __init__ may resample before this buffer exists
+            # Every resample (every 3-6 s) restarts the cadence_missing window, so a standing policy gets the grace again
+            # (review 12-08, rb1 schedule, g = 1.5 s: standing policy mean cadence reward 0.213 with this restart, 0.190
+            # without; old behaviour 1.0). Kept on purpose: a new command gets the same start-up allowance.
             self._window_start[env_ids] = self.env.progress_buf[env_ids].float()
 
     def step(self):
@@ -120,8 +123,11 @@ class CadenceSteering(ContinuousSteering):
         self._window_start[:] = torch.where(started, self.env.progress_buf.float(), self._window_start)
         self._was_walking[:] = walking
         self.update_gait()
-        self._accumulate_walk_stats()
+        if self.walk_stats_enabled:
+            self._accumulate_walk_stats()
 
+    # Set by BaseEnv when a reward curriculum is configured; otherwise the walking sums are not accumulated.
+    walk_stats_enabled: bool = False
     # Seconds after a reset before an env-step counts in the walking statistics: cadence_valid needs
     # max(2, cadence_intervals) + 1 alternating onsets (~2.5-5 s at 0.3-1.6 m/s with 4 intervals).
     walk_stats_warmup_s: float = 3.0

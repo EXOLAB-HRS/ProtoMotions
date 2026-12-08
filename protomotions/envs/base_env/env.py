@@ -324,6 +324,10 @@ class BaseEnv:
         if curriculum is not None:
             from protomotions.envs.reward_curriculum import RewardCurriculum
             self._reward_curriculum = RewardCurriculum(curriculum, self.config.reward_components)
+            # Walking statistics are only accumulated when a curriculum reads them.
+            for component in self.control_manager.components.values():
+                if hasattr(component, "walk_stats_enabled"):
+                    component.walk_stats_enabled = True
 
         # Afferent delay of the actor's body-state observations (off unless the recipe enables it; getattr keeps
         # resolved configs pickled before the field existed loadable).
@@ -450,6 +454,7 @@ class BaseEnv:
             ctx=context,
         )
 
+        curriculum = getattr(self, "_reward_curriculum", None)
         return combine_rewards(
             raw_rewards=raw_rewards,
             configs=self.config.reward_components,
@@ -457,6 +462,7 @@ class BaseEnv:
             region_weights=self._density_weights,
             num_envs=self.num_envs,
             device=self.device,
+            weight_scale=curriculum.weight_scale() if curriculum is not None else None,
         )
 
     def _process_terminations(self, context: EnvContext):
