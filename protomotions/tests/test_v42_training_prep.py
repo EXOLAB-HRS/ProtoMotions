@@ -254,3 +254,14 @@ def test_contact_cop_uses_contact_points_not_body_origins():
     torch.testing.assert_close(cop[0], torch.tensor([0.045, 0., 0.]))
     assert cop[1].isnan().all()
     torch.testing.assert_close(cop[2], torch.tensor([1.0, 2.0, 0.]))
+
+
+def test_contact_points_lists_each_point_with_its_owner():
+    from protomotions.envs.control.vic_steering import contact_points_w
+    force = torch.tensor([[300.], [100.], [50.]])
+    point = torch.tensor([[0.00, 0., 0.], [0.18, 0., 0.], [1.0, 2.0, 0.]])
+    view = NS(get_contact_data=lambda dt: (force, point, None, None, torch.tensor([[2], [0], [1]]),
+                                           torch.tensor([[0], [2], [2]])))
+    owner, f, p = contact_points_w(NS(contact_physx_view=view), 1 / 240)
+    assert owner.tolist() == [0, 0, 2] and f.tolist() == [300., 100., 50.]
+    torch.testing.assert_close(p, point)

@@ -385,25 +385,33 @@ def contact_friction_w(sensor, dt: float) -> Tensor:
     return out.index_add_(0, owner, f[pos].float())
 
 
-def contact_cop_w(sensor, dt: float) -> tuple[Tensor, Tensor]:
-    """Normal-force sum [N] and force-weighted contact point (CoP) [N, 3] (world) of each sensor body against filter 0
-    (terrain), over the contact points of the last physics substep. v42 candidate helper (2026-12-08, unused by default):
-    the sphere-foot candidate loads the metatarsal spheres on the Ankle body, so readers that weight body ORIGINS by
-    body force (BS plantar CoP, heel / forefoot channels, video GRF arrows) put forefoot load at the heel; contact
-    points do not. Rows without contact get CoP NaN. PhysX RigidContactView.get_contact_data (impulse / dt);
-    the buffer holds max_contact_data_count_per_prim points per prim (robot_config.contact_data_capacity)."""
+def contact_points_w(sensor, dt: float) -> tuple[Tensor, Tensor, Tensor]:
+    """Per contact point of each sensor body against filter 0 (terrain) in the last physics substep: owner row [K]
+    (sensor body row), normal force [K] (N, >= 0) and world point [K, 3]. v42 candidate helper (2026-12-08, unused by
+    default). PhysX RigidContactView.get_contact_data (impulse / dt); the buffer holds max_contact_data_count_per_prim
+    points per prim (robot_config.contact_data_capacity)."""
     force, point, _, _, cnt, start = sensor.contact_physx_view.get_contact_data(dt)
     cnt, start = cnt[:, 0].long(), start[:, 0].long()
     n, total = cnt.shape[0], int(cnt.sum())
-    fsum = torch.zeros(n, device=point.device, dtype=torch.float)
-    moment = torch.zeros(n, 3, device=point.device, dtype=torch.float)
-    if total > 0:
-        owner = torch.repeat_interleave(torch.arange(n, device=point.device), cnt)
-        first = torch.cumsum(cnt, 0) - cnt
-        pos = torch.repeat_interleave(start - first, cnt) + torch.arange(total, device=point.device)
-        f = force.reshape(-1)[pos].float().clamp_min(0)
-        fsum.index_add_(0, owner, f)
-        moment.index_add_(0, owner, f[:, None] * point[pos].float())
+    if total == 0:
+        return (torch.zeros(0, dtype=torch.long, device=point.device), torch.zeros(0, device=point.device),
+                torch.zeros(0, 3, device=point.device))
+    owner = torch.repeat_interleave(torch.arange(n, device=point.device), cnt)
+    first = torch.cumsum(cnt, 0) - cnt
+    pos = torch.repeat_interleave(start - first, cnt) + torch.arange(total, device=point.device)
+    return owner, force.reshape(-1)[pos].float().clamp_min(0), point[pos].float()
+
+
+def contact_cop_w(sensor, dt: float) -> tuple[Tensor, Tensor]:
+    """Normal-force sum [N] and force-weighted contact point (CoP) [N, 3] (world) of each sensor body (contact_points_w).
+    v42 candidate helper (2026-12-08, unused by default): the sphere-foot candidate loads the metatarsal spheres on the
+    Ankle body, so readers that weight body ORIGINS by body force (BS plantar CoP, heel / forefoot channels, video GRF
+    arrows) put forefoot load at the heel; contact points do not. Rows without contact get CoP NaN."""
+    n = sensor.contact_physx_view.get_contact_data(dt)[4].shape[0]
+    owner, f, p = contact_points_w(sensor, dt)
+    device = p.device
+    fsum = torch.zeros(n, device=device).index_add_(0, owner, f)
+    moment = torch.zeros(n, 3, device=device).index_add_(0, owner, f[:, None] * p)
     cop = torch.where(fsum[:, None] > 0, moment / fsum.clamp_min(1e-9)[:, None], torch.full_like(moment, float("nan")))
     return fsum, cop
 
