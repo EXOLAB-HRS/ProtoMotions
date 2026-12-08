@@ -444,6 +444,7 @@ class SphereLoadLog:
         self.labels = [f"{b[0]}_{n}" for b in self.bodies for n, _, _ in self.spheres[b]] + ["L_box", "R_box"]
         self.sum = torch.zeros(len(self.labels), dtype=torch.float64)
         self.sample_every, self.print_every, self.calls, self.samples = sample_every, print_every, 0, 0
+        self.max_points, self.max_fill = 0, 0.0          # most points of one foot body in one env; buffer fill fraction
 
     def update(self, sim, sm, dt):
         if not self.ok:
@@ -456,6 +457,10 @@ class SphereLoadLog:
         for k, b in enumerate(self.bodies):
             if b not in sm:
                 continue
+            data = sm[b].contact_physx_view.get_contact_data(dt)
+            cnt = data[4][:, 0]
+            self.max_points = max(self.max_points, int(cnt.max()))
+            self.max_fill = max(self.max_fill, float(cnt.sum()) / max(1, data[0].shape[0]))
             owner, f, p = contact_points_w(sm[b], dt)
             if f.numel() == 0:
                 continue
@@ -479,7 +484,8 @@ class SphereLoadLog:
                 med = sum(float(v) for n, v in zip(self.labels, self.sum) if n.endswith("_med")) / tot
                 lat = sum(float(v) for n, v in zip(self.labels, self.sum) if n.endswith("_lat")) / tot
                 print(f"[sphere_load] samples {self.samples} load share (cumulative, both feet): medial {med:.3f} "
-                      f"lateral {lat:.3f} | {share}", flush=True)
+                      f"lateral {lat:.3f} | {share} | max points per foot body {self.max_points}, "
+                      f"max buffer fill {self.max_fill:.3f}", flush=True)
 
 
 def vic4_damping(lk: Tensor, lk_c: Tensor, lb_c: Tensor, alpha: Tensor, lb_lo: Tensor, lb_hi: Tensor) -> Tensor:
