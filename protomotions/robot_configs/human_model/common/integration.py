@@ -161,7 +161,10 @@ def prepare_simulator(robot_config, simulator_config, device):
             usd = corrected
         asset.asset_root = str(usd.parent)
         asset.usd_asset_file_name = usd.name
-        backend._human_model_asset_sha256=hashlib.sha256(usd.read_bytes()).hexdigest()
+        # v42 candidate (2026-12-08): HC_ASSET_SHA_MODE / human_model_asset_sha_mode "stack" hashes the composed layer
+        # stack (v3.5 -> v3.1 -> v2); default "root" keeps the old root-file hash (common/asset_provenance.py).
+        from .asset_provenance import record_asset_provenance
+        record_asset_provenance(backend, robot_config, usd)
     else:
         xml = Path(asset.asset_root) / asset.asset_file_name
         if not xml.is_file():
