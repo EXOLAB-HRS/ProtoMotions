@@ -30,11 +30,13 @@ Parent recipe: ..._pof_ks_v40ce_rb1_r1 (rb1 tables / law / foot heights from HC_
 5. Plant provenance and contacts: asset SHA over the composed USD layer stack (human_model_asset_sha_mode "stack"),
    contact buffer >= 16 points per foot prim (contact_data_capacity, HC_CONTACT_CAPACITY).
 
->>> human_model_v4.2 ASSET PLACEHOLDER <<<  The v4.2 body (sphere foot + human-range ROM) is built separately. Until it
-exists set nothing: configure_robot_and_simulator() refuses to run unless HC_V42_USD names its root .usda (then the
-loaded plant must be that file or have the same layer stack) or HC_V42_ALLOW_NO_ASSET=1 (CPU / smoke on the current
-plant, printed loudly). The plant itself is chosen by the launcher (--plant); v4.2 needs its registry entry and plant
-option first (README "v4.2 asset이 필요한 것").
+human_model_v4.2 asset (built 12-08, protomotions/robot_configs/human_model/human_model_v4_2, robot name
+human_model_v4_2): set HC_V42_USD to its root layer human_model_v4_2/assets/human_model_v4_2.usda; the robot must be
+human_model_v4_2 and the loaded plant must be that file or have the same layer stack (checked at simulator creation).
+HC_V42_ALLOW_NO_ASSET=1 still allows a CPU / smoke run on another plant (printed loudly).
+6. Motion pack model (12-08): with the human_model_v4_2 robot the --motion pack must be a human_model_v4_2 pack (model_id
+   and the SHA of human_model_v4_2.xml in human_model_metadata). Until the AMASS packs are re-retargeted onto v4.2,
+   HC_V42_ALLOW_V2_PACK=1 lets a smoke run on a human_model_v2 pack (old ROM / box-foot retargeting), printed loudly.
 """
 import dataclasses
 import os
@@ -47,9 +49,10 @@ from protomotions.envs.context_views import EnvContext
 from protomotions.envs.obs.cadence_label_check import check_cadence_labels
 from protomotions.envs.reward_curriculum import ARM_HEAD_TERMS, RewardCurriculumConfig
 
-# >>> human_model_v4.2 ASSET PLACEHOLDER: root .usda of the v4.2 body, from env HC_V42_USD (not built yet) <<<
+# root .usda of the v4.2 body: protomotions/robot_configs/human_model/human_model_v4_2/assets/human_model_v4_2.usda
 V42_USD_ENV = "HC_V42_USD"
-V42_USD_PLACEHOLDER = "<<TODO human_model_v4.2 root .usda: set HC_V42_USD>>"
+V42_USD_PLACEHOLDER = "<<human_model_v4.2 root .usda: set HC_V42_USD>>"
+V42_PROFILE = "human_model_v4_2"
 
 RATIO_RANGE = (0.8, 1.35)
 CADENCE_MIN_SPEED = 0.3          # reward side (teacher_se_v1_s3); the labels must use the same
@@ -101,6 +104,9 @@ def configure_robot_and_simulator(robot_cfg, simulator_cfg, args):
     if usd:
         if not Path(usd).is_file():
             raise RuntimeError(f"v42 recipe: {V42_USD_ENV}={usd} does not exist")
+        if getattr(robot_cfg, "human_model_profile", None) != V42_PROFILE:
+            raise RuntimeError(f"v42 recipe: {V42_USD_ENV} is set but the robot profile is "
+                               f"{getattr(robot_cfg, 'human_model_profile', None)!r}, not {V42_PROFILE} (--robot-name human_model_v4_2)")
         robot_cfg.human_model_expected_usd = str(Path(usd).resolve())
     elif os.environ.get("HC_V42_ALLOW_NO_ASSET") == "1":
         print(f"[v42] WARNING {V42_USD_PLACEHOLDER}: running on the launcher's current plant, NOT human_model_v4.2 "
@@ -110,8 +116,31 @@ def configure_robot_and_simulator(robot_cfg, simulator_cfg, args):
                            "(or HC_V42_ALLOW_NO_ASSET=1 for a smoke on the current plant)")
 
 
+def check_pack_model(motion_file, robot_cfg):
+    """human_model_v4_2 robot: the pack must be retargeted on v4.2 (model_id + SHA of human_model_v4_2.xml).
+    HC_V42_ALLOW_V2_PACK=1: explicit smoke bypass for a human_model_v2 pack, printed loudly. Other robots: no check."""
+    if getattr(robot_cfg, "human_model_profile", None) != V42_PROFILE:
+        return "not checked (robot is not human_model_v4_2)"
+    import hashlib
+    import torch
+    from protomotions.robot_configs.human_model.human_model_v2.kinematic_models import kinematic_mjcf
+    meta = torch.load(motion_file, map_location="cpu", weights_only=False).get("human_model_metadata", {})
+    got, want = meta.get("model_id"), hashlib.sha256(kinematic_mjcf(V42_PROFILE).read_bytes()).hexdigest()
+    if got == V42_PROFILE and meta.get("asset_sha256") == want:
+        return "ok (human_model_v4_2 pack)"
+    if os.environ.get("HC_V42_ALLOW_V2_PACK") == "1" and got == "human_model_v2":
+        for _ in range(3):
+            print(f"[v42] WARNING HC_V42_ALLOW_V2_PACK=1: motion pack {motion_file} is a human_model_v2 pack (old ROM, box-foot "
+                  "retargeting) on the human_model_v4_2 robot; SMOKE ONLY, not a v4.2 training run", flush=True)
+        return "BYPASSED (HC_V42_ALLOW_V2_PACK=1, human_model_v2 pack)"
+    raise RuntimeError(f"v42 recipe: motion pack model {got!r} / asset {str(meta.get('asset_sha256'))[:12]} is not a "
+                       f"human_model_v4_2 pack (want asset {want[:12]}); re-retarget onto v4.2 or set HC_V42_ALLOW_V2_PACK=1 "
+                       "for a smoke")
+
+
 def env_config(robot_cfg, args):
     labels = _label_file()
+    print(f"[v42] motion pack model check: {check_pack_model(args.motion_file, robot_cfg)}", flush=True)
     _r3.RATIO_RANGE = RATIO_RANGE      # read by r3.env_config (label rho_range check and the steering command range)
     cfg = _rb1.env_config(robot_cfg, args)
     s = cfg.control_components["steering"]

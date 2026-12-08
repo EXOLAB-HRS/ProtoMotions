@@ -421,6 +421,67 @@ def contact_cop_w(sensor, dt: float) -> tuple[Tensor, Tensor]:
     return fsum, cop
 
 
+class SphereLoadLog:
+    """Diagnostic (2026-12-08, human_model_v4.2 smoke; env HC_SPHERE_LOAD_LOG=1, default off): share of the foot normal
+    load per contact sphere (heel / met / toe x medial / lateral, per foot; "box" = nearer to no sphere). Each sampled
+    control step reads contact_points_w of the foot sensors (last physics substep), maps every point into its body frame
+    and assigns it to the nearest sphere surface of human_model_v4_2/assets/build_manifest.json (> 5 mm from all
+    spheres -> box). Accumulates force sums; prints one line every `every` samples. Host sync, so only for smokes."""
+
+    def __init__(self, robot_config, sample_every=4, print_every=50):
+        import pathlib
+        man = pathlib.Path(robot_config.asset.asset_root) / "build_manifest.json"
+        self.ok = man.is_file()
+        if not self.ok:
+            print(f"[sphere_load] no build_manifest.json next to the robot asset ({man}); off", flush=True)
+            return
+        des = json.loads(man.read_text())["foot_design"]
+        self.bodies = [f"{s}_{p}" for s in "LR" for p in ("Ankle", "Toe")]
+        names = list(robot_config.kinematic_info.body_names)
+        self.body_idx = [names.index(b) for b in self.bodies]
+        self.spheres = {b: [(x["name"], torch.tensor(x["pos"]), float(x["r"])) for s in des for x in des[s]["spheres"]
+                            if x["body"] == b] for b in self.bodies}
+        self.labels = [f"{b[0]}_{n}" for b in self.bodies for n, _, _ in self.spheres[b]] + ["L_box", "R_box"]
+        self.sum = torch.zeros(len(self.labels), dtype=torch.float64)
+        self.sample_every, self.print_every, self.calls, self.samples = sample_every, print_every, 0, 0
+
+    def update(self, sim, sm, dt):
+        if not self.ok:
+            return
+        self.calls += 1
+        if self.calls % self.sample_every:
+            return
+        from protomotions.utils.rotations import quat_rotate_inverse
+        st = sim.get_bodies_state()
+        for k, b in enumerate(self.bodies):
+            if b not in sm:
+                continue
+            owner, f, p = contact_points_w(sm[b], dt)
+            if f.numel() == 0:
+                continue
+            bi = self.body_idx[k]
+            pos, rot = st.rigid_body_pos[owner, bi], st.rigid_body_rot[owner, bi]
+            local = quat_rotate_inverse(rot, p - pos, w_last=True)
+            sph = self.spheres[b]
+            c = torch.stack([x[1] for x in sph]).to(local)
+            r = torch.tensor([x[2] for x in sph]).to(local)
+            gap = (local[:, None] - c[None]).norm(dim=-1) - r[None]
+            best, j = gap.min(-1)
+            off = self.labels.index(f"{b[0]}_{sph[0][0]}")
+            lab = torch.where(best < 0.005, j + off, torch.full_like(j, len(self.labels) - 2 + (b[0] == "R")))
+            self.sum += torch.zeros(len(self.labels), dtype=torch.float64, device=f.device).index_add_(
+                0, lab, f.double()).cpu()
+        self.samples += 1
+        if self.samples % self.print_every == 0:
+            tot = float(self.sum.sum())
+            if tot > 0:
+                share = " ".join(f"{n} {float(v) / tot:.3f}" for n, v in zip(self.labels, self.sum))
+                med = sum(float(v) for n, v in zip(self.labels, self.sum) if n.endswith("_med")) / tot
+                lat = sum(float(v) for n, v in zip(self.labels, self.sum) if n.endswith("_lat")) / tot
+                print(f"[sphere_load] samples {self.samples} load share (cumulative, both feet): medial {med:.3f} "
+                      f"lateral {lat:.3f} | {share}", flush=True)
+
+
 def vic4_damping(lk: Tensor, lk_c: Tensor, lb_c: Tensor, alpha: Tensor, lb_lo: Tensor, lb_hi: Tensor) -> Tensor:
     """D1 damping law in log space: ln b = ln b_c + alpha (ln k - ln k_c), clamped to [ln b_lo - ln 2, ln b_hi + ln 2]."""
     return (lb_c + alpha * (lk - lk_c)).clamp(lb_lo - math.log(2.0), lb_hi + math.log(2.0))
@@ -1582,6 +1643,14 @@ class VicSteering(CadenceGaitPercentSteering):
             except Exception as ex:
                 self._fric_off = True
                 print(f"[vic] foot friction unavailable, fore-aft ground force stays 0: {ex}", flush=True)
+        if os.environ.get("HC_SPHERE_LOAD_LOG") == "1":
+            if not hasattr(self, "_sphere_load"):
+                self._sphere_load = SphereLoadLog(self.env.robot_config)
+            try:
+                self._sphere_load.update(self.env.simulator, sm, 1.0 / self.env.simulator.config.sim.fps)
+            except Exception as ex:          # diagnostic only: never stop training
+                self._sphere_load.ok = False
+                print(f"[sphere_load] disabled: {ex!r}", flush=True)
         _, fw, _ = pelvis_frame(self.env.simulator.get_root_state().root_rot)
         fz = f[..., 2].clamp(min=0.0)
         fx = (f[..., :2] * fw[:, None, :2]).sum(-1)
