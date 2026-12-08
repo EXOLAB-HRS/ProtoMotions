@@ -132,3 +132,129 @@ def test_clock_keeps_phase_through_command_resample():
     c._resample_task(torch.arange(2))
     assert c._synced.all()
     torch.testing.assert_close(c._phase, phase)
+
+
+# ---- v42 candidate (2026-12-08): cadence_missing closes the "no steps = cadence 1" hole -----------------------------
+
+def make_grace(n, grace, speed=1.0, step_period=None):
+    """CadenceSteering with a fixed walking command (no resample in the test window); feet stay up unless step_period."""
+    from types import SimpleNamespace as NS
+    root = torch.zeros(n, 3)
+    pos = torch.full((n, len(BODIES), 3), .2)
+    env = NS(num_envs=n, device="cpu", dt=1/30, progress_buf=torch.zeros(n, dtype=torch.long),
+             robot_config=NS(kinematic_info=NS(body_names=BODIES)),
+             simulator=NS(get_root_state=lambda: NS(root_pos=root), get_robot_state=lambda: NS(rigid_body_pos=pos)))
+    c = CadenceSteering(CadenceSteeringConfig(tar_speed_min=.5, tar_speed_max=1.5, heading_change_steps_min=900,
+                                              heading_change_steps_max=901, cadence_min_speed=.3, cadence_intervals=4,
+                                              cadence_missing_grace_s=grace), env)
+    c.reset(torch.arange(n))
+    env.progress_buf[:] = 0          # the env zeroes progress_buf after the control reset
+    c._goal_speed[:] = speed
+    c._tar_speed[:] = speed
+
+    def run(steps):
+        out = []
+        for _ in range(steps):
+            env.progress_buf += 1
+            t = int(env.progress_buf[0])
+            pos[..., 2] = .2
+            if step_period:
+                pos[:, 1 if (t // step_period) % 2 == 0 else 3, 2] = .03
+            c.step()
+            ctx = NS()
+            c.populate_context(ctx)
+            out.append((ctx.steering.cadence_valid.clone(), ctx.steering.cadence_missing.clone(),
+                        cadence_tracking(ctx.steering.measured_cadence, ctx.steering.tar_cadence,
+                                         ctx.steering.cadence_valid, .15, ctx.steering.cadence_missing)))
+        return out
+    return c, env, pos, run
+
+
+def test_cadence_missing_off_by_default_keeps_old_reward():
+    from types import SimpleNamespace as NS
+    c, env, walk = make(3, step_period=18)
+    c._goal_speed[:] = 1.
+    c._tar_speed[:] = 1.
+    for _ in range(90):
+        env.progress_buf += 1
+        c.step()
+    ctx = NS()
+    c.populate_context(ctx)
+    assert not ctx.steering.cadence_missing.any()
+    r_old = cadence_tracking(ctx.steering.measured_cadence, ctx.steering.tar_cadence, ctx.steering.cadence_valid, .15)
+    r_new = cadence_tracking(ctx.steering.measured_cadence, ctx.steering.tar_cadence, ctx.steering.cadence_valid, .15,
+                             ctx.steering.cadence_missing)
+    torch.testing.assert_close(r_old, r_new)
+    assert (r_old == 1).all()       # standing still: the old hole (reward 1 without strikes)
+
+
+def test_standing_on_walking_command_reads_zero_after_grace():
+    c, env, pos, run = make_grace(2, grace=1.0)
+    out = run(60)
+    missing = torch.stack([m for _, m, _ in out])[:, 0]
+    reward = torch.stack([r for _, _, r in out])[:, 0]
+    assert not missing[:29].any() and missing[30:].all()          # 30 steps = 1.0 s
+    assert (reward[:29] == 1).all() and (reward[30:] == 0).all()
+
+
+def test_walker_is_never_missing_and_gets_tracking_reward():
+    c, env, pos, run = make_grace(2, grace=1.0, step_period=18)   # 0.6 s per step
+    out = run(150)
+    assert not torch.stack([m for _, m, _ in out]).any()
+    valid = torch.stack([v for v, _, _ in out])[:, 0]
+    assert valid[-30:].all()
+    torch.testing.assert_close(c._measured, torch.full((2,), 30 / 18))
+
+
+def test_stop_command_is_not_missing():
+    c, env, pos, run = make_grace(2, grace=1.0, speed=0.0)
+    out = run(60)
+    assert not torch.stack([m for _, m, _ in out]).any()
+    assert (torch.stack([r for _, _, r in out]) == 1).all()
+
+
+def test_missing_window_restarts_on_resample_and_stop_to_walk():
+    c, env, pos, run = make_grace(1, grace=1.0, speed=0.0)
+    run(60)                                     # 2 s stop command: never missing
+    c._goal_speed[:] = 1.0
+    c._tar_speed[:] = 1.0                       # command becomes walking at t = 2 s
+    out = run(45)
+    missing = torch.stack([m for _, m, _ in out])[:, 0]
+    assert not missing[:29].any() and missing[30:].all()
+    c._resample_task(torch.arange(1))           # resample restarts the window
+    c._goal_speed[:] = 1.0
+    c._tar_speed[:] = 1.0
+    out = run(10)
+    assert not torch.stack([m for _, m, _ in out]).any()
+
+
+def test_stopping_after_a_few_steps_is_missing_again():
+    c, env, pos, run = make_grace(1, grace=1.0, step_period=18)
+    run(40)                                     # a few alternating strikes, fewer than cadence_intervals + 1
+    assert 0 < int(c._strikes[0]) < 4
+    pos[..., 2] = .2
+    out = []
+    from types import SimpleNamespace as NS
+    for _ in range(60):                         # feet stay up from here
+        env.progress_buf += 1
+        c.step()
+        ctx = NS()
+        c.populate_context(ctx)
+        out.append(ctx.steering.cadence_missing[0].item())
+    assert out[-1] and not out[0]
+
+
+def test_grace_must_be_positive():
+    import pytest
+    with pytest.raises(ValueError):
+        make_grace(1, grace=0.0)
+
+
+def test_walk_stats_count_steady_walking_after_warmup():
+    c, env, pos, run = make_grace(2, grace=1.0, step_period=18)
+    c._curr_root_pos[:] = 0
+    run(150)                                     # 5 s; root does not move in this harness -> speed ratio 0
+    n, v, vc, valid, stepping = c.pop_walk_stats().tolist()
+    assert n == 2 * (150 - 90 + 1)              # steps with progress * dt >= 3 s
+    assert v == 0 and abs(vc - n * 1.0) < 1e-3 and valid == n and stepping == n
+    assert (c.pop_walk_stats() == 0).all()

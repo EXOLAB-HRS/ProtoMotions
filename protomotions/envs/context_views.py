@@ -421,6 +421,8 @@ class SteeringContext:
     tar_cadence: Tensor = FieldPath()
     measured_cadence: Tensor = FieldPath()
     cadence_valid: Tensor = FieldPath()
+    # CadenceSteering with cadence_missing_grace_s (v42 candidate): walking command, no valid strikes, grace elapsed.
+    cadence_missing: Tensor = FieldPath()
     # CadencePhaseSteering only (teacher_cadence_v1).
     cadence_phase: Tensor = FieldPath()
     phase_single_support: Tensor = FieldPath()

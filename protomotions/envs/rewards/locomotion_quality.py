@@ -182,15 +182,23 @@ def knee_gait_shape(dof_pos: Tensor, rigid_body_vel: Tensor, knee_dof_ids: Tenso
 
 
 def cadence_tracking(measured_cadence: Tensor, tar_cadence: Tensor, cadence_valid: Tensor,
-                     relative_scale: float) -> Tensor:
+                     relative_scale: float, cadence_missing: Tensor | None = None) -> Tensor:
     """Cadence tracking for the c-a7-cadence candidate (CadenceSteering).
 
     exp(-((f - f*) / (relative_scale * f*))^2) with f the measured and f* the commanded
     cadence in steps/s. Outside walking commands, or before two alternating steps
     after a reset, the reward is 1 so the term adds no gradient there.
+
+    cadence_missing (optional, v42 candidate 2026-12-08; bound to ctx.steering.cadence_missing
+    only by recipes that set CadenceSteeringConfig.cadence_missing_grace_s): where True (walking
+    command, no valid strikes, grace elapsed) the reward is 0 instead of 1, so never stepping
+    no longer earns the maximum. Unbound (None) keeps the old behaviour.
     """
     error = (measured_cadence - tar_cadence) / (relative_scale * tar_cadence.clamp_min(1e-3))
-    return torch.where(cadence_valid, torch.exp(-error.square()), torch.ones_like(error))
+    reward = torch.where(cadence_valid, torch.exp(-error.square()), torch.ones_like(error))
+    if cadence_missing is not None:
+        reward = torch.where(cadence_missing, torch.zeros_like(reward), reward)
+    return reward
 
 
 def cadence_phase_contact(foot_contact: Tensor, phase_stance_left: Tensor,

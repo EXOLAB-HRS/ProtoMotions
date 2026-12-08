@@ -39,6 +39,14 @@ class CadenceSteeringConfig(ContinuousSteeringConfig):
     # Step intervals averaged into the measured cadence. Intervals are whole control steps
     # (1/30 s), so 2 intervals quantise f in ~3% steps (teacher_cadence_v1 r6 uses 4).
     cadence_intervals: int = 2
+    # 2026-12-08 v42 candidate (None = old behaviour). cadence_valid needs >= max(2, cadence_intervals) alternating
+    # strikes, and cadence_tracking returned 1 while it was False, so a policy that never stepped kept the maximum
+    # cadence reward (rb1 r1/r2 scratch runs learned to stand). With a value g (seconds), ctx.steering.cadence_missing
+    # is True while the command is walking (tar_speed >= cadence_min_speed), cadence_valid is False and no alternating
+    # strike has occurred for g seconds since the latest of reset, command resample and last strike; cadence_tracking
+    # (with the cadence_missing input bound) then reads 0. Choose g above the slowest commanded step period
+    # 1 / (ratio_min * f0(min_speed)), else a correct slow walker is charged between its first strikes.
+    cadence_missing_grace_s: float | None = None
 
 
 class CadenceSteering(ContinuousSteering):
@@ -63,6 +71,16 @@ class CadenceSteering(ContinuousSteering):
         self._intervals = torch.ones(n, config.cadence_intervals, device=device)
         self._strikes = torch.zeros(n, dtype=torch.long, device=device)
         self._measured = torch.zeros(n, device=device)
+        grace = getattr(config, "cadence_missing_grace_s", None)
+        if grace is not None and not grace > 0:
+            raise ValueError("cadence_missing_grace_s must be positive or None")
+        # Progress step of the latest reset, command resample or stop -> walking command change (cadence_missing window).
+        self._window_start = torch.zeros(n, device=device)
+        self._was_walking = torch.zeros(n, dtype=torch.bool, device=device)
+        self._missing = torch.zeros(n, dtype=torch.bool, device=device)
+        # Walking statistics for a reward curriculum (envs/reward_curriculum.py): sums over steady walking
+        # env-steps since the last pop_walk_stats(). Read-only bookkeeping; no effect on rewards or commands.
+        self._walk_stats = torch.zeros(5, device=device)
 
     def reset(self, env_ids):
         super().reset(env_ids)
@@ -74,6 +92,10 @@ class CadenceSteering(ContinuousSteering):
         self._intervals[env_ids] = 1.
         self._strikes[env_ids] = 0
         self._measured[env_ids] = 0.
+        # The env zeroes progress_buf right after the control reset (base_env/env.py reset()), so the window starts at 0.
+        self._window_start[env_ids] = 0.
+        self._was_walking[env_ids] = False
+        self._missing[env_ids] = False
 
     def _resample_task(self, env_ids):
         super()._resample_task(env_ids)
@@ -87,10 +109,48 @@ class CadenceSteering(ContinuousSteering):
         fixed = getattr(c, "cadence_ratio_fixed", None)
         if fixed is not None:
             self._ratio[env_ids] = float(fixed)
+        if hasattr(self, "_window_start"):   # guard: a base-class __init__ may resample before this buffer exists
+            self._window_start[env_ids] = self.env.progress_buf[env_ids].float()
 
     def step(self):
         super().step()
+        # The ramped command can cross cadence_min_speed well after the resample; restart the window there.
+        walking = self._tar_speed >= self.config.cadence_min_speed
+        started = walking & ~self._was_walking
+        self._window_start[:] = torch.where(started, self.env.progress_buf.float(), self._window_start)
+        self._was_walking[:] = walking
         self.update_gait()
+        self._accumulate_walk_stats()
+
+    # Seconds after a reset before an env-step counts in the walking statistics: cadence_valid needs
+    # max(2, cadence_intervals) + 1 alternating onsets (~2.5-5 s at 0.3-1.6 m/s with 4 intervals).
+    walk_stats_warmup_s: float = 3.0
+    # A walking env-step counts as stepping when cadence_valid and the last alternating strike is this recent.
+    walk_stats_recent_strike_s: float = 1.5
+
+    def _accumulate_walk_stats(self):
+        """Sums for pop_walk_stats(): steady walking env-steps (command >= cadence_min_speed, no speed transition,
+        past the warm-up), their speed along the command direction, the commanded speed, cadence_valid, and
+        stepping (cadence_valid with a recent alternating strike)."""
+        dt = self.env.dt
+        now = self.env.progress_buf.float()
+        walking = self._tar_speed >= self.config.cadence_min_speed
+        transition = getattr(self, "_speed_transition", None)
+        if transition is not None:
+            walking = walking & ~transition
+        walking = walking & (now * dt >= self.walk_stats_warmup_s)
+        speed = ((self._curr_root_pos - self._prev_root_pos)[:, :2] / dt * self._tar_dir).sum(-1)
+        valid = self._strikes >= max(2, self.config.cadence_intervals)
+        stepping = valid & ((now - self._last_strike) * dt <= self.walk_stats_recent_strike_s)
+        w = walking.float()
+        self._walk_stats += torch.stack([w.sum(), (speed * w).sum(), (self._tar_speed * w).sum(),
+                                         (valid.float() * w).sum(), (stepping.float() * w).sum()])
+
+    def pop_walk_stats(self):
+        """Return and clear the walking sums [count, sum speed, sum commanded speed, sum valid, sum stepping]."""
+        out = self._walk_stats.clone()
+        self._walk_stats.zero_()
+        return out
 
     def update_gait(self):
         """Foot contacts and measured cadence. Separate from step() so evaluations that
@@ -131,6 +191,17 @@ class CadenceSteering(ContinuousSteering):
         ctx.steering.tar_cadence = ratio * (c.cadence_f0_slope * self._tar_speed + c.cadence_f0_intercept)
         ctx.steering.measured_cadence = self._measured
         ctx.steering.cadence_valid = (self._tar_speed >= c.cadence_min_speed) & (self._strikes >= max(2, c.cadence_intervals))
+        grace = getattr(c, "cadence_missing_grace_s", None)
+        if grace is None:
+            self._missing.zero_()
+        else:
+            now = self.env.progress_buf.float()
+            # _last_strike still holds the previous episode's value until the first strike after a reset.
+            last = torch.where(self._last_side >= 0, self._last_strike, self._window_start)
+            since = now - torch.maximum(self._window_start, last)
+            self._missing[:] = ((self._tar_speed >= c.cadence_min_speed) & ~ctx.steering.cadence_valid
+                                & (since * self.env.dt >= grace))
+        ctx.steering.cadence_missing = self._missing
 
 
 @dataclass
