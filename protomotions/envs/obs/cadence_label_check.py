@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import sys
 from pathlib import Path
 
@@ -47,8 +48,11 @@ def _sha256(path: Path) -> str:
 def check_cadence_labels(label_file, motion_file, slope: float, intercept: float, rho_range=None,
                          min_speed: float | None = None, allow_min_speed_mismatch: bool = False,
                          law_tol: float = 1e-6, label_tol: float = 1e-4, pack_frames: int | None = None,
-                         motion_sha256: str | None = None) -> dict:
-    """Raise CadenceLabelMismatch if the label file does not match the reward law / pack; return a summary dict."""
+                         motion_sha256: str | None = None, require_data: bool = False) -> dict:
+    """Raise CadenceLabelMismatch if the label file does not match the reward law / pack; return a summary dict.
+    A missing or non-finite rho_range is an error whenever rho_range is given (review fix 12-08: NaN compared false and
+    passed). require_data=True (v42 recipe) also makes raw_rho / step_speed mandatory, so the per-frame refit always runs
+    (a file with every label 1 passed on metadata alone)."""
     label_file = Path(label_file)
     if not label_file.is_file():
         raise CadenceLabelMismatch(f"cadence labels {label_file} do not exist")
@@ -73,11 +77,20 @@ def check_cadence_labels(label_file, motion_file, slope: float, intercept: float
                       f"{data.get('raw_median')}); the reward needs absolute rho = f / f0(v)")
 
     labels = data["labels"].float()
+    if not bool(torch.isfinite(labels).all()):
+        errors.append("data: labels contain NaN / inf")
     lo, hi = (float(x) for x in data.get("rho_range", (float("nan"), float("nan"))))
-    if rho_range is not None and (abs(lo - float(rho_range[0])) > 1e-9 or abs(hi - float(rho_range[1])) > 1e-9):
-        errors.append(f"range: labels clamped to {(lo, hi)}, command range {tuple(rho_range)}")
+    range_ok = math.isfinite(lo) and math.isfinite(hi) and lo < hi
+    if rho_range is not None:
+        if not range_ok:
+            errors.append(f"range: label file has no finite rho_range ({data.get('rho_range')!r})")
+        elif abs(lo - float(rho_range[0])) > 1e-9 or abs(hi - float(rho_range[1])) > 1e-9:
+            errors.append(f"range: labels clamped to {(lo, hi)}, command range {tuple(rho_range)}")
 
-    if "raw_rho" in data and "step_speed" in data and ls is not None:
+    has_data = "raw_rho" in data and "step_speed" in data
+    if require_data and not has_data:
+        errors.append("data: label file has no raw_rho / step_speed, the per-frame refit cannot run")
+    if has_data and ls is not None and range_ok:
         raw, v = data["raw_rho"].float(), data["step_speed"].float()
         moving = ~raw.isnan()
         f = raw[moving] * (float(ls) * v[moving] + float(li))
@@ -89,7 +102,9 @@ def check_cadence_labels(label_file, motion_file, slope: float, intercept: float
         notes.append(f"refit {int(moving.sum())} labelled frames, max |label - f/f0(v)| {worst:.2e}")
         if not bool((labels[~moving] == 1).all()):
             errors.append("data: unlabelled frames (no step or below min speed) are not 1")
-    else:
+        if int(moving.sum()) == 0:
+            errors.append("data: no labelled (walking) frames")
+    elif not has_data:
         notes.append("no raw_rho / step_speed in the file: metadata check only")
 
     ms = data.get("min_speed")
@@ -106,7 +121,7 @@ def check_cadence_labels(label_file, motion_file, slope: float, intercept: float
                 rho_range=(lo, hi), min_speed=ms, notes=notes)
 
 
-def check_resolved(resolved_yaml, motion_file=None, allow_min_speed_mismatch=False) -> dict:
+def check_resolved(resolved_yaml, motion_file=None, allow_min_speed_mismatch=False, require_data=False) -> dict:
     """Run check_cadence_labels on a run's resolved_configs.yaml (steering law / range and the AMP label file)."""
     import yaml
     d = yaml.safe_load(open(resolved_yaml))
@@ -115,7 +130,7 @@ def check_resolved(resolved_yaml, motion_file=None, allow_min_speed_mismatch=Fal
     motion = motion_file or d.get("motion_lib", {}).get("motion_file")
     return check_cadence_labels(label, motion, float(s["cadence_f0_slope"]), float(s["cadence_f0_intercept"]),
                                 (float(s["cadence_ratio_min"]), float(s["cadence_ratio_max"])),
-                                float(s["cadence_min_speed"]), allow_min_speed_mismatch)
+                                float(s["cadence_min_speed"]), allow_min_speed_mismatch, require_data=require_data)
 
 
 def main(argv=None):
@@ -129,14 +144,15 @@ def main(argv=None):
     p.add_argument("--rho-max", type=float)
     p.add_argument("--min-speed", type=float)
     p.add_argument("--allow-min-speed-mismatch", action="store_true")
+    p.add_argument("--require-data", action="store_true", help="raw_rho / step_speed mandatory (v42)")
     a = p.parse_args(argv)
     try:
         if a.resolved:
-            out = check_resolved(a.resolved, a.motion, a.allow_min_speed_mismatch)
+            out = check_resolved(a.resolved, a.motion, a.allow_min_speed_mismatch, a.require_data)
         else:
             rng = (a.rho_min, a.rho_max) if a.rho_min is not None else None
             out = check_cadence_labels(a.labels, a.motion, a.slope, a.intercept, rng, a.min_speed,
-                                       a.allow_min_speed_mismatch)
+                                       a.allow_min_speed_mismatch, require_data=a.require_data)
     except CadenceLabelMismatch as e:
         print(f"CADENCE LABEL CHECK FAILED: {e}", file=sys.stderr)
         return 3

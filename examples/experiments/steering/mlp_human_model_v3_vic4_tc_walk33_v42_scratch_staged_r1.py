@@ -121,7 +121,7 @@ def env_config(robot_cfg, args):
     cfg.control_components["steering"] = s = dataclasses.replace(
         s, cadence_missing_grace_s=CADENCE_GRACE_S, transition_settle_max_seconds=SETTLE_MAX_S)
     check_cadence_labels(labels, args.motion_file, float(s.cadence_f0_slope), float(s.cadence_f0_intercept),
-                         RATIO_RANGE, CADENCE_MIN_SPEED)
+                         RATIO_RANGE, CADENCE_MIN_SPEED, require_data=True)
     cfg.reward_components["cadence_tracking"].dynamic_vars["cadence_missing"] = EnvContext.steering.cadence_missing
     # Project rule (AGENTS.md 2026-11-09): arm and head terms on in every stage.
     rc = cfg.reward_components
