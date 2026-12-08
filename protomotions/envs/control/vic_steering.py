@@ -385,6 +385,29 @@ def contact_friction_w(sensor, dt: float) -> Tensor:
     return out.index_add_(0, owner, f[pos].float())
 
 
+def contact_cop_w(sensor, dt: float) -> tuple[Tensor, Tensor]:
+    """Normal-force sum [N] and force-weighted contact point (CoP) [N, 3] (world) of each sensor body against filter 0
+    (terrain), over the contact points of the last physics substep. v42 candidate helper (2026-12-08, unused by default):
+    the sphere-foot candidate loads the metatarsal spheres on the Ankle body, so readers that weight body ORIGINS by
+    body force (BS plantar CoP, heel / forefoot channels, video GRF arrows) put forefoot load at the heel; contact
+    points do not. Rows without contact get CoP NaN. PhysX RigidContactView.get_contact_data (impulse / dt);
+    the buffer holds max_contact_data_count_per_prim points per prim (robot_config.contact_data_capacity)."""
+    force, point, _, _, cnt, start = sensor.contact_physx_view.get_contact_data(dt)
+    cnt, start = cnt[:, 0].long(), start[:, 0].long()
+    n, total = cnt.shape[0], int(cnt.sum())
+    fsum = torch.zeros(n, device=point.device, dtype=torch.float)
+    moment = torch.zeros(n, 3, device=point.device, dtype=torch.float)
+    if total > 0:
+        owner = torch.repeat_interleave(torch.arange(n, device=point.device), cnt)
+        first = torch.cumsum(cnt, 0) - cnt
+        pos = torch.repeat_interleave(start - first, cnt) + torch.arange(total, device=point.device)
+        f = force.reshape(-1)[pos].float().clamp_min(0)
+        fsum.index_add_(0, owner, f)
+        moment.index_add_(0, owner, f[:, None] * point[pos].float())
+    cop = torch.where(fsum[:, None] > 0, moment / fsum.clamp_min(1e-9)[:, None], torch.full_like(moment, float("nan")))
+    return fsum, cop
+
+
 def vic4_damping(lk: Tensor, lk_c: Tensor, lb_c: Tensor, alpha: Tensor, lb_lo: Tensor, lb_hi: Tensor) -> Tensor:
     """D1 damping law in log space: ln b = ln b_c + alpha (ln k - ln k_c), clamped to [ln b_lo - ln 2, ln b_hi + ln 2]."""
     return (lb_c + alpha * (lk - lk_c)).clamp(lb_lo - math.log(2.0), lb_hi + math.log(2.0))

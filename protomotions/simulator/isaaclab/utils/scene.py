@@ -273,6 +273,14 @@ class SceneCfg(InteractiveSceneCfg):
             self.robot.spawn = self.robot.spawn.replace(rigid_props=new_rigid_props)
 
         if activate_contact_sensors:
+            # Contact points buffered per sensor prim. 4 (default) fits one box per foot body; the sphere-foot
+            # candidate (output/261208/e02_sphere_foot_candidate) puts 4 spheres on a flat Ankle body, plus its box
+            # and the contact_offset pairs, so v42 recipes ask for >= 16 (robot_config.contact_data_capacity, 2026-12-08;
+            # None keeps the old value). Truncation silently drops friction / contact-point data.
+            contact_capacity = getattr(robot_config, "validation_contact_capacity", 4)
+            extra_capacity = getattr(robot_config, "contact_data_capacity", None)
+            if extra_capacity is not None:
+                contact_capacity = max(int(contact_capacity), int(extra_capacity))
             sensing_filter = ["/World/ground/terrain/mesh"]
             for obj_idx in range(num_objects_per_scene):
                 sensing_filter.append(f"/World/envs/env_.*/Object_{obj_idx}")
@@ -281,7 +289,7 @@ class SceneCfg(InteractiveSceneCfg):
                     prim_path=f"{robot_config.asset.usd_bodies_root_prim_path}{body_name}",
                     filter_prim_paths_expr=sensing_filter,
                     history_length=config.sim.decimation,
-                    max_contact_data_count_per_prim=getattr(robot_config, "validation_contact_capacity", 4),
+                    max_contact_data_count_per_prim=contact_capacity,
                 )
                 setattr(self, f"contact_sensor_{body_name}", contact_sensor_cfg)
 
