@@ -212,7 +212,8 @@ def vic4_blend(w: Tensor, table: Tensor) -> Tensor:
 
 def vic4_passive_diag(model, q_all: Tensor, idx: Tensor):
     """Diagonal passive tissue stiffness and damping of the plant (HumanJointModel.passive_impedance, diagonal only,
-    without building the full matrix) at the VIC joints: ([N, J], [J])."""
+    without building the full matrix) at the VIC joints: ([N, J], [J]), or ([N, J], [N, J]) when the plant has the v4.2
+    one-sided limit damping (knee hyperextension; gate * B added to the constant damping, see dynamics.py)."""
     z = q_all @ model.a.T + model.offset
     thr = math.log(model.exp_cap)
     wgt = model.energy_scale * torch.exp(z.clamp(max=thr)) * (z < thr)
@@ -220,12 +221,16 @@ def vic4_passive_diag(model, q_all: Tensor, idx: Tensor):
     disp = q_all[:, idx] - model.rest[idx]
     kl = torch.where(disp < 0, model.k_negative[idx], model.k_positive[idx])
     k = k + kl * ((kl * disp).abs() < model.spring_cap)
-    return k, model.damping[idx]
+    b = model.damping[idx]
+    if getattr(model, "has_limit_damping", False):
+        b = b + model.limit_damping_coeff(q_all)[:, idx]
+    return k, b
 
 
 def vic4_passive_torque(model, q_all: Tensor, idx: Tensor) -> Tensor:
     """Plant passive tissue torque at the VIC joints [N, J] (exponential terms of HumanJointModel, -dE/dq, plus the linear
-    springs, capped), the same forces the plant applies; damping omitted (0 for the leg joints)."""
+    springs, capped), the same forces the plant applies; damping omitted (constant leg damping is 0; the v4.2 knee
+    limit damping, up to damping_cap 30 N m past the straight knee, is velocity-dependent and also not included)."""
     z = q_all @ model.a.T + model.offset
     thr = math.log(model.exp_cap)
     wgt = model.energy_scale * torch.exp(z.clamp(max=thr))

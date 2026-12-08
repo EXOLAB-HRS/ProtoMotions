@@ -73,7 +73,7 @@ def fatigue_compartment_step(state, target, *, fatigue_rate, recovery_rate, dt, 
 
 
 class HumanJointModel:
-    def __init__(self, profile, dof_names, device="cpu", dtype=torch.float32, *, features=(), strength_cohort='equal_sex', strength_reference_size=None, active_strength_scale=None, fatigue_regions=None, fatigue_rest_multiplier=1.0, passive_joint_parameters=None, pose_strength_model=None, passive_exponentials=None):
+    def __init__(self, profile, dof_names, device="cpu", dtype=torch.float32, *, features=(), strength_cohort='equal_sex', strength_reference_size=None, active_strength_scale=None, fatigue_regions=None, fatigue_rest_multiplier=1.0, passive_joint_parameters=None, pose_strength_model=None, passive_exponentials=None, limit_damping=None):
         validate_profile(profile)
         self.features = frozenset(features)
         if (not math.isfinite(fatigue_rest_multiplier) or fatigue_rest_multiplier < 1
@@ -145,6 +145,25 @@ class HumanJointModel:
         self.k_negative = tensor([r["stiffness_nm_per_rad"][0] for r in rows])
         self.k_positive = tensor([r["stiffness_nm_per_rad"][1] for r in rows])
         self.damping = tensor([r["damping_nms_per_rad"] for r in rows])
+        # human_model_v4.2 (proposal 12-08): one-sided limit damping, active only past theta0 on `side` of the axis
+        # (knee hyperextension stop). Gate ramps 0 -> 1 over ramp_deg; dissipative, capped like damping. The switch
+        # is a Python bool fixed here, so the force path (also CUDA-graph captured) has no tensor -> host sync.
+        self.limit_damping_b = torch.zeros(len(self.names), device=device, dtype=dtype)
+        self.limit_damping_q0 = torch.zeros(len(self.names), device=device, dtype=dtype)
+        self.limit_damping_sign = torch.zeros(len(self.names), device=device, dtype=dtype)
+        self.limit_damping_ramp = torch.ones(len(self.names), device=device, dtype=dtype)
+        self.has_limit_damping = False
+        for name, row in (limit_damping or {}).items():
+            if name not in self.names or set(row) != {'theta0_deg', 'side', 'damping_nms_per_rad', 'ramp_deg'} or row['side'] not in ('lower', 'upper'):
+                raise ValueError('limit_damping requires {theta0_deg, side, damping_nms_per_rad, ramp_deg} per known DOF')
+            if not (math.isfinite(row['damping_nms_per_rad']) and row['damping_nms_per_rad'] >= 0 and row['ramp_deg'] > 0):
+                raise ValueError('limit_damping must be finite, nonnegative, ramp > 0')
+            i = self.names.index(name)
+            self.limit_damping_b[i] = row['damping_nms_per_rad']
+            self.limit_damping_q0[i] = math.radians(row['theta0_deg'])
+            self.limit_damping_sign[i] = -1.0 if row['side'] == 'lower' else 1.0
+            self.limit_damping_ramp[i] = math.radians(row['ramp_deg'])
+            self.has_limit_damping = self.has_limit_damping or row['damping_nms_per_rad'] > 0
         # Explicit, checkpoint-serialized candidates. Reuse the conservative
         # spring, dissipative damper, energy audit and backend force budget.
         # No candidate file or environment-dependent coefficients are loaded.
@@ -184,6 +203,7 @@ class HumanJointModel:
         self.backend_limit = torch.maximum(self.negative, self.positive) + component_bound.sum(0)
         self.backend_limit += (self.k_negative + self.k_positive > 0) * self.spring_cap
         self.backend_limit += (self.damping > 0) * self.damping_cap
+        self.backend_limit += (self.limit_damping_b > 0) * self.damping_cap
         # Engines need a positive motor ceiling even for near-locked passive axes.
         self.backend_limit = self.backend_limit.clamp_min(0.01)
         self._activation = None
@@ -455,12 +475,20 @@ class HumanJointModel:
         spring = (k * displacement).clamp(-self.spring_cap, self.spring_cap)
         return coupled - spring
 
-    def damping_torque(self, qd):
+    def limit_damping_coeff(self, q):
+        """One-sided limit damping coefficient [..., DOF] (N m s/rad): gate(q) * B; zeros when not configured."""
+        gate = (self.limit_damping_sign * (q - self.limit_damping_q0) / self.limit_damping_ramp).clamp(0.0, 1.0)
+        return gate * self.limit_damping_b
+
+    def damping_torque(self, qd, q=None):
         # Saturation preserves dissipation: tau_d * qd <= 0 for every axis.
-        return -(self.damping * qd).clamp(-self.damping_cap, self.damping_cap)
+        out = -(self.damping * qd).clamp(-self.damping_cap, self.damping_cap)
+        if q is not None and self.has_limit_damping:          # Python bool: no host sync inside graph capture
+            out = out - (self.limit_damping_coeff(q) * qd).clamp(-self.damping_cap, self.damping_cap)
+        return out
 
     def passive_torque(self, q, qd):
-        return self.elastic_torque(q) + self.damping_torque(qd)
+        return self.elastic_torque(q) + self.damping_torque(qd, q)
 
     def passive_guard_flags(self, q, qd):
         """Report force-affecting numerical guard use; not anatomical validity.
@@ -476,6 +504,7 @@ class HumanJointModel:
             'exponential':((q@self.a.T+self.offset)>=math.log(self.exp_cap))&(self.energy_scale>0),
             'spring':(k*displacement).abs()>=self.spring_cap,
             'damping':(self.damping*qd).abs()>=self.damping_cap,
+            'limit_damping':(self.limit_damping_coeff(q)*qd).abs()>=self.damping_cap,
         }
 
     def passive_impedance(self, q, qd):
@@ -499,6 +528,9 @@ class HumanJointModel:
         stiffness = stiffness + torch.diag_embed(k * (spring_load.abs() < self.spring_cap))
         damping_load = self.damping * qd
         damping = self.damping.expand_as(qd) * (damping_load.abs() < self.damping_cap)
+        if self.has_limit_damping:
+            limit_b = self.limit_damping_coeff(q)
+            damping = damping + limit_b * ((limit_b * qd).abs() < self.damping_cap)
         tolerance = 32 * torch.finfo(q.dtype).eps
         corners = ((z - threshold).abs() <= tolerance * (1 + abs(threshold))).any(-1)
         corners |= ((displacement.abs() <= tolerance) & (self.k_negative != self.k_positive)).any(-1)
@@ -587,7 +619,7 @@ class HumanJointModel:
                 self._activation = target + (self._activation - target) * torch.exp(-dt / tau)
                 active = self._activation[..., 1] * positive - self._activation[..., 0] * negative
         elastic = self.elastic_torque(q)
-        damping = self.damping_torque(qd)
+        damping = self.damping_torque(qd, q)
         passive = elastic + damping
         return active + passive, active, passive, elastic, damping, negative, positive, outside
 
@@ -607,7 +639,7 @@ class HumanJointModel:
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
         negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
-        elastic, damping = self.elastic_torque(q), self.damping_torque(qd)
+        elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)  # estimate, for logging
         ff = None
@@ -719,7 +751,7 @@ class HumanJointModel:
         requested = g["p_gains"] * (g["command"] - q) - g["d_gains"] * qd
         negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
-        elastic, damping = self.elastic_torque(q), self.damping_torque(qd)
+        elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)
         ff = None
