@@ -318,6 +318,13 @@ class BaseEnv:
         # Initialize observations
         self._initialize_observations()
 
+        # v42 candidate (2026-12-08): optional two-stage reward-weight curriculum; None keeps every weight as configured.
+        self._reward_curriculum = None
+        curriculum = getattr(self.config, "reward_curriculum", None)
+        if curriculum is not None:
+            from protomotions.envs.reward_curriculum import RewardCurriculum
+            self._reward_curriculum = RewardCurriculum(curriculum, self.config.reward_components)
+
         # Afferent delay of the actor's body-state observations (off unless the recipe enables it; getattr keeps
         # resolved configs pickled before the field existed loadable).
         self.sensory_delay = None
@@ -752,7 +759,20 @@ class BaseEnv:
         Args:
             current_epoch: Current epoch number
         """
-        pass
+        curriculum = getattr(self, "_reward_curriculum", None)
+        if curriculum is None:
+            return
+        stats = None
+        for component in self.control_manager.components.values():
+            pop = getattr(component, "pop_walk_stats", None)
+            if pop is not None:
+                part = pop()
+                stats = part if stats is None else stats + part
+        if stats is not None and torch.distributed.is_available() and torch.distributed.is_initialized():
+            # Every rank must switch at the same epoch: judge the summed statistics of all ranks.
+            torch.distributed.all_reduce(stats)
+        curriculum.on_epoch_end(current_epoch, stats)
+        self._curriculum_log = None
 
     def post_physics_step(self):
         """Update environment state after physics simulation step.
@@ -1044,6 +1064,12 @@ class BaseEnv:
         self.rew_buf[:] = combined_reward
         self.extras.update(reward_logging)
         self.extras["total_env_reward"] = combined_reward
+        curriculum = getattr(self, "_reward_curriculum", None)
+        if curriculum is not None:
+            # Epoch-level values (stage, last epoch's walking statistics), cached as tensors at each epoch end.
+            if getattr(self, "_curriculum_log", None) is None:
+                self._curriculum_log = {k: torch.tensor(v, device=self.device) for k, v in curriculum.log_values().items()}
+            self.extras.update(self._curriculum_log)
 
     ###############################################################
     # Handle Resets
@@ -1468,9 +1494,13 @@ class BaseEnv:
         Returns:
             Dictionary containing motion manager state
         """
+        state = {}
         if self.motion_manager is not None:
-            return {"motion_manager": self.motion_manager.get_state_dict()}
-        return {}
+            state["motion_manager"] = self.motion_manager.get_state_dict()
+        curriculum = getattr(self, "_reward_curriculum", None)
+        if curriculum is not None:
+            state["reward_curriculum"] = curriculum.state_dict()
+        return state
 
     def load_state_dict(self, state_dict):
         """Load environment state from checkpoint.
@@ -1480,6 +1510,10 @@ class BaseEnv:
         """
         if self.motion_manager is not None:
             self.motion_manager.load_state_dict(state_dict["motion_manager"])
+        curriculum = getattr(self, "_reward_curriculum", None)
+        if curriculum is not None and "reward_curriculum" in state_dict:
+            curriculum.load_state_dict(state_dict["reward_curriculum"])
+            self._curriculum_log = None
 
     def get_task_id(self):
         """Get task identifier for logging and checkpointing.

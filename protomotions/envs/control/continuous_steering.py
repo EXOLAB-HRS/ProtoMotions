@@ -38,6 +38,12 @@ class ContinuousSteeringConfig(SteeringControlConfig):
     # > 0: after the hold, the transition also lasts until the trailing 1 s mean of
     # the speed along tar_dir is within this band of tar_speed. 0 keeps time only.
     transition_settle_band: float = 0.0
+    # 2026-12-08 v42 candidate (None = old behaviour): longest time (s) the settle band may extend a transition after
+    # the hold. Without a cap a policy that never reaches the commanded speed stays "unsettled" forever, so
+    # steady_speed_tracking (score_in="steady") returns its neutral 1 instead of scoring it. CPU check with a standing
+    # policy and the rb1 command schedule (output/261208/e06_v42_training_prep): the steady term scores 38 % of
+    # walking-command env-steps (mostly the fixed group, which never enters a transition), 47 % with a 2 s cap.
+    transition_settle_max_seconds: float | None = None
     # Optional command lookahead exposed only to observations by a recipe.
     preview_seconds: float = 0.0
     # If set, accelerating speed commands use this horizon; deceleration and
@@ -140,6 +146,7 @@ class ContinuousSteering(SteeringControl):
         self._transition_steps_left = torch.zeros_like(self._heading_change_steps)
         self._speed_transition = torch.zeros_like(self._tar_speed, dtype=torch.bool)
         self._settling = torch.zeros_like(self._speed_transition)
+        self._settle_steps = torch.zeros_like(self._heading_change_steps)
         window = max(1, round(1.0 / env.dt))
         self._speed_history = torch.ones(len(self._tar_speed), window, device=self._tar_speed.device)
         self._history_index = 0
@@ -160,6 +167,7 @@ class ContinuousSteering(SteeringControl):
         self._transition_steps_left[env_ids] = 0
         self._speed_transition[env_ids] = False
         self._settling[env_ids] = False
+        self._settle_steps[env_ids] = 0
         self._resample_task(env_ids)
         fixed = env_ids[self._mode[env_ids] == 0]
         self._tar_speed[fixed] = self._goal_speed[fixed]
@@ -242,6 +250,11 @@ class ContinuousSteering(SteeringControl):
             self._history_index = (self._history_index + 1) % self._speed_history.shape[1]
             unsettled = (self._speed_history.mean(1) - self._tar_speed).abs() > self.config.transition_settle_band
             self._settling[:] = ramping | holding | (self._settling & unsettled)
+            settle_max = getattr(self.config, "transition_settle_max_seconds", None)
+            if settle_max is not None:
+                # Steps spent settling after the hold; ramp / hold restart the count.
+                self._settle_steps[:] = torch.where(ramping | holding, 0, self._settle_steps + self._settling.long())
+                self._settling &= self._settle_steps <= round(settle_max / self.env.dt)
             self._speed_transition |= self._settling
         angle_error = (self._goal_heading-self._tar_dir_theta+math.pi) % (2*math.pi)-math.pi
         max_turn = self.config.yaw_rate * self.env.dt

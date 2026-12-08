@@ -27,6 +27,7 @@ from protomotions.envs.motion_manager.config import MotionManagerConfig
 from protomotions.envs.control.base import ControlComponentConfig
 from protomotions.envs.obs.sensory_delay import SensoryDelayConfig
 from protomotions.robot_configs.human_model.common.joint_reflex import JointReflexConfig
+from protomotions.envs.reward_curriculum import RewardCurriculumConfig
 
 if TYPE_CHECKING:
     from protomotions.envs.mdp_component import MdpComponent
@@ -122,4 +123,10 @@ class EnvConfig:
         default=None,
         metadata={"help": "Joint-level spinal stretch reflex on the plant side, added every physics substep "
                           "(robot_configs/human_model/common/joint_reflex.py). None or enabled=False = off."}
+    )
+
+    reward_curriculum: Optional[RewardCurriculumConfig] = field(
+        default=None,
+        metadata={"help": "v42 candidate (2026-12-08): two-stage reward-weight curriculum in one run "
+                          "(envs/reward_curriculum.py). None = off (all weights as configured)."}
     )
