@@ -114,12 +114,21 @@ def audit_reference(pack_path, output_path):
     pack_path,output_path=Path(pack_path),Path(output_path)
     data=torch.load(pack_path,map_location='cpu',weights_only=False)
     meta=data['human_model_metadata'];names=meta['body_names']
-    mj=mujoco.MjModel.from_xml_path(str(PACKAGE_ROOT/'human_model_v2/assets/human_model_v2.xml'))
+    from .kinematic_models import kinematic_mjcf
+    target_asset=kinematic_mjcf(meta.get('model_id','human_model_v2'))
+    mj=mujoco.MjModel.from_xml_path(str(target_asset))
     feet=[names.index(x) for x in ('L_Ankle','L_Toe','R_Ankle','R_Toe')]
     positions=data['gts'];rot=quaternion_to_matrix(data['grs'],w_last=True)
     bottom=[]
     for b in feet:
         bid=mujoco.mj_name2id(mj,mujoco.mjtObj.mjOBJ_BODY,names[b])
+        if any(mj.geom_type[g]==mujoco.mjtGeom.mjGEOM_SPHERE for g in np.where(mj.geom_bodyid==bid)[0]):
+            # human_model_v4.2 sphere foot: the replaced box (same sole plane) is the audited foot volume
+            from .retarget_metrics import box_corners
+            corners=box_corners(target_asset,[names[b]])[0].float()
+            world=positions[:,b,None]+corners[None]@rot[:,b].transpose(-1,-2)
+            bottom.append(world[:,:,2].min(-1).values)
+            continue
         for g in np.where(mj.geom_bodyid==bid)[0]:
             if mj.geom_type[g]!=mujoco.mjtGeom.mjGEOM_BOX:raise ValueError('Foot geometry audit only supports current v2 boxes')
             corners=torch.tensor([[x,y,z] for x in (-1,1) for y in (-1,1) for z in (-1,1)],dtype=torch.float32)*torch.tensor(mj.geom_size[g],dtype=torch.float32)
@@ -151,7 +160,7 @@ def audit_reference(pack_path, output_path):
     output_path.write_text(json.dumps(result,indent=2)+'\n');return result
 
 
-def convert(source, destination, *, iterations=800, device='cpu', motion_ids=None, seed=0, initial_pack=None, upper_smoothing_hz=None, upper_refine_iterations=0, trust_reference_pack=None, upper_trust_radius_m=.0295, source_trunk=False, source_trunk_arm_iterations=0, proximal_arms=False):
+def convert(source, destination, *, iterations=800, device='cpu', motion_ids=None, seed=0, initial_pack=None, upper_smoothing_hz=None, upper_refine_iterations=0, trust_reference_pack=None, upper_trust_radius_m=.0295, source_trunk=False, source_trunk_arm_iterations=0, proximal_arms=False, model_id='human_model_v2'):
     """smpl2hm bounded, per-clip optimization; failed clips are never approved.
 
     Whole-clip fitting keeps boundary continuity. Clips are processed sequentially
@@ -172,7 +181,10 @@ def convert(source, destination, *, iterations=800, device='cpu', motion_ids=Non
     original = torch.load(source, map_location='cpu', weights_only=False)
     if original['dps'].shape[-1] != 69 or original['gts'].shape[-2] != 24:
         raise ValueError('Expected SMPL 69-coordinate / 24-body packed data')
-    asset = PACKAGE_ROOT/'human_model_v2/assets/human_model_v2.xml'
+    # model_id (2026-12-08): target kinematic model; its MJCF limits drive every clamp (refine_upper_trajectory, the leg
+    # fit) and the ROM gate, and its SHA is recorded. human_model_v4_2 = v2 joints with the v4.2 limits and sphere foot.
+    from .kinematic_models import kinematic_mjcf
+    asset = kinematic_mjcf(model_id)
     source_asset = PACKAGE_ROOT/'human_model_v1/assets/smpl_humanoid.xml'
     ki = extract_kinematic_info(str(asset)).to(torch.device(device))
     ski = extract_kinematic_info(str(source_asset))
@@ -428,7 +440,7 @@ def convert(source, destination, *, iterations=800, device='cpu', motion_ids=Non
         motion_num_frames=counts,motion_dt=torch.tensor(dts),motion_lengths=(counts-1)*torch.tensor(dts),
         motion_weights=original['motion_weights'][selected].clone(),motion_files=tuple(files))
     pack['motion_weights']/=pack['motion_weights'].sum()
-    meta=dict(converter='smpl2hm',model_id='human_model_v2',status='candidate_requires_confirmation',
+    meta=dict(converter='smpl2hm',model_id=model_id,status='candidate_requires_confirmation',
         source=str(source),source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
         asset_sha256=hashlib.sha256(asset.read_bytes()).hexdigest(),source_asset_sha256=hashlib.sha256(source_asset.read_bytes()).hexdigest(),
         dof_names=ki.dof_names,body_names=ki.body_names,iterations=iterations,seed=seed,
@@ -469,8 +481,9 @@ def render_comparison(source, converted_pack, destination, *, motion_ids=(0,12,1
     meta=target['human_model_metadata']
     if hashlib.sha256(source.read_bytes()).hexdigest()!=meta['source_sha256']:
         raise ValueError('Comparison source differs from conversion source')
-    kin=[extract_kinematic_info(str(PACKAGE_ROOT/x)) for x in
-         ('human_model_v1/assets/smpl_humanoid.xml','human_model_v2/assets/human_model_v2.xml')]
+    from .kinematic_models import kinematic_mjcf
+    target_asset=kinematic_mjcf(meta.get('model_id','human_model_v2'))
+    kin=[extract_kinematic_info(str(PACKAGE_ROOT/'human_model_v1/assets/smpl_humanoid.xml')),extract_kinematic_info(str(target_asset))]
     indices={r['motion_id']:i for i,r in enumerate(meta['motions'])}
     fps=30;width,height=1600,900
     fontpath='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
@@ -507,7 +520,7 @@ def render_comparison(source, converted_pack, destination, *, motion_ids=(0,12,1
                     # Same source initial XY origin; preserve original world Z.
                     pos[:,:,:2]-=raw['gts'][starts[0],0,:2]
                     rot=quaternion_to_matrix(pack['grs'][a+sample_indices],w_last=True)
-                    asset=PACKAGE_ROOT/('human_model_v1/assets/smpl_humanoid.xml' if j==0 else 'human_model_v2/assets/human_model_v2.xml')
+                    asset=PACKAGE_ROOT/'human_model_v1/assets/smpl_humanoid.xml' if j==0 else target_asset
                     corners=box_corners(asset,FOOT_NAMES)
                     ids=[kin[j].body_names.index(x) for x in FOOT_NAMES]
                     feet.append(world_points(pos,rot,ids,corners).numpy());poses.append(pos.numpy())
@@ -566,12 +579,13 @@ def main():
     parser.add_argument('--converted-pack')
     parser.add_argument('--duration',type=float,default=6.)
     parser.add_argument('--video-label',help='Display label only; does not change the retargeting implementation')
+    parser.add_argument('--model-id',default='human_model_v2',help='target kinematic model (human_model_v2 or human_model_v4_2)')
     args=parser.parse_args()
     if args.render_comparison:
         if not args.converted_pack:parser.error('--converted-pack is required for comparison')
         render_comparison(args.source,args.converted_pack,args.output,motion_ids=args.motion_ids or [0,12,13],duration=args.duration,video_label=args.video_label)
         return
-    convert(args.source,args.output,iterations=args.iterations,device=args.device,motion_ids=args.motion_ids,seed=args.seed,initial_pack=args.initial_pack,upper_smoothing_hz=args.upper_smoothing_hz,upper_refine_iterations=args.upper_refine_iterations,trust_reference_pack=args.trust_reference_pack,upper_trust_radius_m=args.upper_trust_radius_m,source_trunk=args.source_trunk,source_trunk_arm_iterations=args.source_trunk_arm_iterations,proximal_arms=args.proximal_arms)
+    convert(args.source,args.output,iterations=args.iterations,device=args.device,motion_ids=args.motion_ids,seed=args.seed,initial_pack=args.initial_pack,upper_smoothing_hz=args.upper_smoothing_hz,upper_refine_iterations=args.upper_refine_iterations,trust_reference_pack=args.trust_reference_pack,upper_trust_radius_m=args.upper_trust_radius_m,source_trunk=args.source_trunk,source_trunk_arm_iterations=args.source_trunk_arm_iterations,proximal_arms=args.proximal_arms,model_id=args.model_id)
 
 
 if __name__ == '__main__':

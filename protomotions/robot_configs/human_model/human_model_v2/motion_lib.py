@@ -5,19 +5,22 @@ import torch
 from protomotions.components.motion_lib import MotionLib
 from protomotions.components.pose_lib import extract_kinematic_info
 from protomotions.utils.rotations import quaternion_to_matrix, matrix_to_quaternion
-from ..common.paths import PACKAGE_ROOT
 from .retarget import forward
+from .kinematic_models import KINEMATIC_MJCF, kinematic_mjcf
 
 
 class HumanModelMotionLib(MotionLib):
-    """Only fixed v2 packs; preserve the generic/SMPL MotionLib unchanged."""
+    """Only fixed v2-kinematics packs (human_model_v2, human_model_v4_2); preserve the generic/SMPL MotionLib unchanged.
+
+    The pack is checked against the MJCF of its own model id (kinematic_models.py): v2 packs exactly as before."""
     def __init__(self, config, device='cpu'):
-        asset = PACKAGE_ROOT/'human_model_v2/assets/human_model_v2.xml'
-        self.kinematics = extract_kinematic_info(str(asset)).to(torch.device(device))
         if config.motion_file is None:
             raise ValueError('v2 MotionLib requires a motion pack')
         metadata = torch.load(config.motion_file, map_location='cpu', weights_only=False).get('human_model_metadata', {})
-        if (metadata.get('model_id') != 'human_model_v2'
+        model_id = metadata.get('model_id')
+        asset = kinematic_mjcf(model_id if model_id in KINEMATIC_MJCF else 'human_model_v2')
+        self.kinematics = extract_kinematic_info(str(asset)).to(torch.device(device))
+        if (model_id not in KINEMATIC_MJCF
                 or metadata.get('asset_sha256') != hashlib.sha256(asset.read_bytes()).hexdigest()
                 or metadata.get('body_names') != self.kinematics.body_names
                 or metadata.get('dof_names') != self.kinematics.dof_names):

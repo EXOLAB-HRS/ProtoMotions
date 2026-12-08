@@ -383,11 +383,16 @@ def retarget_motion_library(
     report_path: Optional[Path] = None,
     config: RetargetConfig = RetargetConfig(),
     motion_limit: Optional[int] = None,
+    model_id: str = "human_model_v2",
 ) -> Dict:
-    """Convert a packaged SMPL motion library to human_model_v2 coordinates."""
+    """Convert a packaged SMPL motion library to human_model_v2 coordinates.
+
+    model_id (2026-12-08) selects the target kinematic MJCF (kinematic_models.py): human_model_v2 (default, TARGET_MJCF)
+    or human_model_v4_2 (same joints, v4.2 limits drive the bounded coordinates)."""
+    from ..kinematic_models import kinematic_mjcf
     device = torch.device(config.device)
     source_info = extract_kinematic_info(str(SOURCE_MJCF)).to(device, torch.float32)
-    target_info = extract_kinematic_info(str(TARGET_MJCF)).to(device, torch.float32)
+    target_info = extract_kinematic_info(str(kinematic_mjcf(model_id))).to(device, torch.float32)
 
     payload = torch.load(source_path, map_location="cpu", weights_only=False)
     if "lrs" not in payload:
@@ -483,7 +488,7 @@ def retarget_motion_library(
         output[field] = payload[field][:num_motions].clone()
     output["length_starts"] = _recompute_starts(payload["motion_num_frames"][:num_motions])
     output["motion_files"] = tuple(
-        f"{name}#retargeted:human_model_v2" for name in payload["motion_files"][:num_motions]
+        f"{name}#retargeted:{model_id}" for name in payload["motion_files"][:num_motions]
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -495,6 +500,7 @@ def retarget_motion_library(
         "source_bodies": len(source_info.body_names),
         "target_bodies": len(target_info.body_names),
         "target_coordinates": int(target_info.nq - 7),
+        "target_model_id": model_id,
         "num_motions": num_motions,
         "num_frames": int(sum(entry["frames"] for entry in motion_reports)),
         "lrs_omitted": "MotionLib local-rotation interpolation assumes 3 coordinates per body",
@@ -604,6 +610,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--leg-steps", type=int, default=RetargetConfig.leg_steps)
     parser.add_argument("--motion-limit", type=int, default=None)
     parser.add_argument("--no-ground-align", action="store_true")
+    parser.add_argument("--model-id", default="human_model_v2", help="target model: human_model_v2 or human_model_v4_2")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
@@ -613,7 +620,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         device=args.device,
         ground_align=not args.no_ground_align,
     )
-    report = retarget_motion_library(args.source, args.output, args.report, config, args.motion_limit)
+    report = retarget_motion_library(args.source, args.output, args.report, config, args.motion_limit, args.model_id)
     print(json.dumps(report["summary"], indent=2))
 
 

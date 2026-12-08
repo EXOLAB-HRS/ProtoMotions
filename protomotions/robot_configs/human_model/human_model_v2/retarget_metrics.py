@@ -8,15 +8,42 @@ from protomotions.utils.rotations import quaternion_to_matrix
 FOOT_NAMES = ('L_Ankle', 'L_Toe', 'R_Ankle', 'R_Toe')
 
 
+def sphere_foot_sole_boxes(asset):
+    """human_model_v4.2 sphere-contact foot: {body: (pos, half)} of the box foot the design replaced, from the
+    build_manifest.json written next to the MJCF by human_model_v4_2/build_assets.py (foot_design orig_pos / orig_half).
+    The spheres sit exactly on that box's sole plane (flat-stance sole, foot length and heel position identical), so its
+    corners stay the body-fixed foot proxy of the retargeting / metrics code. None for MJCFs without a build manifest."""
+    import hashlib, json
+    from pathlib import Path
+    manifest = Path(asset).with_name('build_manifest.json')
+    if not manifest.is_file():
+        return None
+    m = json.loads(manifest.read_text())
+    sha = hashlib.sha256(Path(asset).read_bytes()).hexdigest()
+    if sha not in {m['outputs'][k]['sha256'] for k in ('mjcf', 'mjcf_bsp') if k in m['outputs']}:
+        raise ValueError(f'{asset} does not match its build_manifest.json')
+    return {f'{s}_{part}': (b['orig_pos'], b['orig_half'])
+            for s, d in m['foot_design'].items() for part, b in d['boxes'].items()}
+
+
 def box_corners(asset, names, device='cpu'):
     tree = ET.parse(asset)
     result = []
+    sole = None
     for name in names:
         body = tree.find(f".//body[@name='{name}']")
         geoms = body.findall('geom')
-        if len(geoms) != 1 or geoms[0].get('type') != 'box':
-            raise ValueError(f'Expected one foot box: {name}')
-        g = geoms[0]
+        if any(g.get('type') == 'sphere' for g in geoms):
+            # v4.2 sphere foot: the replaced box (same sole) is the corner proxy, never the raised contact-free box.
+            sole = sole if sole is not None else sphere_foot_sole_boxes(asset)
+            if sole is None or name not in sole:
+                raise ValueError(f'Sphere foot without a build manifest sole box: {name}')
+            pos, half = sole[name]
+            g = ET.Element('geom', type='box', pos=' '.join(map(repr, pos)), size=' '.join(map(repr, half)))
+        else:
+            if len(geoms) != 1 or geoms[0].get('type') != 'box':
+                raise ValueError(f'Expected one foot box: {name}')
+            g = geoms[0]
         vector = lambda key, default: torch.tensor([float(x) for x in g.get(key, default).split()], device=device)
         corners = torch.tensor(list(itertools.product((-1., 1.), repeat=3)), device=device) * vector('size', '')
         rotation = quaternion_to_matrix(vector('quat', '1 0 0 0'), w_last=False)
@@ -350,7 +377,8 @@ def audit_pack(pack_path, output_path, *, upper_position_diagnostic=False):
     source_corners=box_corners(source_asset,FOOT_NAMES)
     lib=HumanModelMotionLib(MotionLibConfig(motion_file=str(pack_path)))
     ki=lib.kinematics
-    corners=box_corners(PACKAGE_ROOT/'human_model_v2/assets/human_model_v2.xml',FOOT_NAMES)
+    from .kinematic_models import kinematic_mjcf
+    corners=box_corners(kinematic_mjcf(data['human_model_metadata']['model_id']),FOOT_NAMES)
     feet=[ki.body_names.index(n) for n in FOOT_NAMES]
     rows=[]
     for mid,n in enumerate(data['motion_num_frames']):
