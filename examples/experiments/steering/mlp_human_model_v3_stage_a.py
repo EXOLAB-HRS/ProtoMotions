@@ -15,6 +15,8 @@ apply_inference_overrides=base.apply_inference_overrides
 
 def configure_robot_and_simulator(robot_cfg,simulator_cfg,args):
     from protomotions.robot_configs.human_model.human_model_v3.model_config import configure_pd
-    if robot_cfg.human_model_profile!='human_model_v3':
+    # human_model_v4_2 (2026-12-08) is the v3-strength / v3-PD plant on the v4.2 body (common.integration.V3_PLANT_PROFILES).
+    from protomotions.robot_configs.human_model.common.integration import V3_PLANT_PROFILES
+    if robot_cfg.human_model_profile not in V3_PLANT_PROFILES:
         raise ValueError('Requires --robot-name human_model_v3')
     configure_pd(robot_cfg,simulator_cfg)

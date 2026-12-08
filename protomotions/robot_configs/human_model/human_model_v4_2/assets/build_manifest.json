@@ -1,0 +1,790 @@
+{
+ "model_id": "human_model_v4.2",
+ "status": "candidate",
+ "foot_parameters": {
+  "r_heel": 0.03,
+  "r_met": 0.02,
+  "r_toe": 0.015,
+  "obliq": 0.19,
+  "met_mode": "mtp",
+  "ankle_box_raise": null,
+  "toe_box_raise": 0.025,
+  "toe_box_trim_rear": true
+ },
+ "foot_design": {
+  "L": {
+   "spheres": [
+    {
+     "body": "L_Ankle",
+     "name": "heel_med",
+     "r": 0.03,
+     "pos": [
+      0.005835794117028163,
+      -0.0009494666681743522,
+      -0.008787357736121965
+     ]
+    },
+    {
+     "body": "L_Ankle",
+     "name": "heel_lat",
+     "r": 0.03,
+     "pos": [
+      0.005835794117028163,
+      0.03565053333182566,
+      -0.008787357736121965
+     ]
+    },
+    {
+     "body": "L_Ankle",
+     "name": "met_med",
+     "r": 0.014499999999999999,
+     "pos": [
+      0.18227349462419337,
+      -0.016449466668174352,
+      -0.024287357736121964
+     ]
+    },
+    {
+     "body": "L_Ankle",
+     "name": "met_lat",
+     "r": 0.014499999999999999,
+     "pos": [
+      0.13402339830212381,
+      0.05115053333182566,
+      -0.024287357736121964
+     ]
+    },
+    {
+     "body": "L_Toe",
+     "name": "toe_med",
+     "r": 0.015,
+     "pos": [
+      0.059399999999999994,
+      -0.035800000000000005,
+      0.0004999999999999987
+     ]
+    },
+    {
+     "body": "L_Toe",
+     "name": "toe_lat",
+     "r": 0.015,
+     "pos": [
+      0.04693599999999999,
+      0.0298,
+      0.0004999999999999987
+     ]
+    }
+   ],
+   "boxes": {
+    "Ankle": {
+     "pos": [
+      0.06083579411702818,
+      0.01735053333182565,
+      0.022612642263878036
+     ],
+     "half": [
+      0.085,
+      0.0483,
+      0.0314
+     ],
+     "raised_by": 0.03,
+     "rear_trimmed_to": null,
+     "orig_pos": [
+      0.06083579411702817,
+      0.01735053333182565,
+      0.007612642263878037
+     ],
+     "orig_half": [
+      0.085,
+      0.0483,
+      0.0464
+     ]
+    },
+    "Toe": {
+     "pos": [
+      0.0372,
+      -0.003,
+      0.018000000000000002
+     ],
+     "half": [
+      0.0372,
+      0.0478,
+      0.0075
+     ],
+     "raised_by": 0.025,
+     "rear_trimmed_to": 0.0,
+     "orig_pos": [
+      0.0248,
+      -0.003,
+      0.0055
+     ],
+     "orig_half": [
+      0.0496,
+      0.0478,
+      0.02
+     ]
+    }
+   },
+   "sole_z_body": {
+    "Ankle": -0.038787357736121963,
+    "Toe": -0.0145
+   },
+   "toe_pos_in_ankle": [
+    0.15593579411702818,
+    0.02045053333182565,
+    -0.024287357736121964
+   ]
+  },
+  "R": {
+   "spheres": [
+    {
+     "body": "R_Ankle",
+     "name": "heel_med",
+     "r": 0.03,
+     "pos": [
+      0.005855972893958866,
+      0.003068983090427607,
+      -0.0035839847672426914
+     ]
+    },
+    {
+     "body": "R_Ankle",
+     "name": "heel_lat",
+     "r": 0.03,
+     "pos": [
+      0.005855972893958866,
+      -0.0335310169095724,
+      -0.0035839847672426914
+     ]
+    },
+    {
+     "body": "R_Ankle",
+     "name": "met_med",
+     "r": 0.017100000000000004,
+     "pos": [
+      0.18532303516912546,
+      0.015968983090427602,
+      -0.016483984767242686
+     ]
+    },
+    {
+     "body": "R_Ankle",
+     "name": "met_lat",
+     "r": 0.017100000000000004,
+     "pos": [
+      0.14078448471798435,
+      -0.046431016909572395,
+      -0.016483984767242686
+     ]
+    },
+    {
+     "body": "R_Toe",
+     "name": "toe_med",
+     "r": 0.015,
+     "pos": [
+      0.056999999999999995,
+      0.0371,
+      -0.002100000000000001
+     ]
+    },
+    {
+     "body": "R_Toe",
+     "name": "toe_lat",
+     "r": 0.015,
+     "pos": [
+      0.044497999999999996,
+      -0.028699999999999996,
+      -0.002100000000000001
+     ]
+    }
+   ],
+   "boxes": {
+    "Ankle": {
+     "pos": [
+      0.06235597289395886,
+      -0.0152310169095724,
+      0.02921601523275731
+     ],
+     "half": [
+      0.0865,
+      0.0483,
+      0.0328
+     ],
+     "raised_by": 0.03,
+     "rear_trimmed_to": null,
+     "orig_pos": [
+      0.06235597289395886,
+      -0.0152310169095724,
+      0.014216015232757312
+     ],
+     "orig_half": [
+      0.0865,
+      0.0483,
+      0.0478
+     ]
+    },
+    "Toe": {
+     "pos": [
+      0.036,
+      0.0042,
+      0.017
+     ],
+     "half": [
+      0.036,
+      0.0479,
+      0.0091
+     ],
+     "raised_by": 0.025,
+     "rear_trimmed_to": 0.0,
+     "orig_pos": [
+      0.0227,
+      0.0042,
+      0.0045
+     ],
+     "orig_half": [
+      0.0493,
+      0.0479,
+      0.0216
+     ]
+    }
+   },
+   "sole_z_body": {
+    "Ankle": -0.03358398476724269,
+    "Toe": -0.0171
+   },
+   "toe_pos_in_ankle": [
+    0.16005597289395887,
+    -0.0194310169095724,
+    -0.016483984767242686
+   ]
+  }
+ },
+ "limits_source": {
+  "path": "profiles/healthy_adult_v4_2.json",
+  "sha256": "72c866a56fd565509ec30abdcb672791524d1c01497027211ad6f2b543b87bed"
+ },
+ "usd_limit_changes": [
+  {
+   "joint": "L_Hip_y",
+   "side": "upper",
+   "old": 17.75,
+   "new": 30.0
+  },
+  {
+   "joint": "L_Knee_y",
+   "side": "lower",
+   "old": -1.3,
+   "new": -9.0
+  },
+  {
+   "joint": "L_Ankle_y",
+   "side": "lower",
+   "old": -13.25,
+   "new": -16.0
+  },
+  {
+   "joint": "L_Subtalar_x",
+   "side": "upper",
+   "old": 20.0,
+   "new": 30.0
+  },
+  {
+   "joint": "R_Hip_y",
+   "side": "upper",
+   "old": 17.75,
+   "new": 30.0
+  },
+  {
+   "joint": "R_Knee_y",
+   "side": "lower",
+   "old": -1.3,
+   "new": -9.0
+  },
+  {
+   "joint": "R_Ankle_y",
+   "side": "lower",
+   "old": -13.25,
+   "new": -16.0
+  },
+  {
+   "joint": "R_Subtalar_x",
+   "side": "lower",
+   "old": -20.0,
+   "new": -30.0
+  },
+  {
+   "joint": "L_Thorax_x",
+   "side": "lower",
+   "old": -15.0,
+   "new": -25.0
+  },
+  {
+   "joint": "L_Thorax_y",
+   "side": "upper",
+   "old": 15.0,
+   "new": 20.0
+  },
+  {
+   "joint": "L_Thorax_z",
+   "side": "lower",
+   "old": -15.0,
+   "new": -20.0
+  },
+  {
+   "joint": "L_Wrist_z",
+   "side": "lower",
+   "old": -20.0,
+   "new": -25.0
+  },
+  {
+   "joint": "R_Thorax_x",
+   "side": "upper",
+   "old": 15.0,
+   "new": 25.0
+  },
+  {
+   "joint": "R_Thorax_y",
+   "side": "upper",
+   "old": 15.0,
+   "new": 20.0
+  },
+  {
+   "joint": "R_Thorax_z",
+   "side": "upper",
+   "old": 15.0,
+   "new": 20.0
+  },
+  {
+   "joint": "R_Wrist_z",
+   "side": "upper",
+   "old": 20.0,
+   "new": 25.0
+  }
+ ],
+ "mjcf": {
+  "mjcf": {
+   "max_body_mass_diff_kg": 0.0,
+   "max_body_inertia_diff": 0.0,
+   "ngeom": [
+    24,
+    36
+   ],
+   "limit_changes": [
+    {
+     "joint": "L_Subtalar_x",
+     "old": [
+      -20.0,
+      20.0
+     ],
+     "new": [
+      -20.0,
+      30.0
+     ]
+    },
+    {
+     "joint": "L_Ankle_y",
+     "old": [
+      -13.25,
+      58.35
+     ],
+     "new": [
+      -16.0,
+      58.35
+     ]
+    },
+    {
+     "joint": "L_Knee_y",
+     "old": [
+      -1.3,
+      139.8
+     ],
+     "new": [
+      -9.0,
+      139.8
+     ]
+    },
+    {
+     "joint": "L_Hip_y",
+     "old": [
+      -132.1,
+      17.75
+     ],
+     "new": [
+      -132.1,
+      30.0
+     ]
+    },
+    {
+     "joint": "R_Subtalar_x",
+     "old": [
+      -20.0,
+      20.0
+     ],
+     "new": [
+      -30.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "R_Ankle_y",
+     "old": [
+      -13.25,
+      58.35
+     ],
+     "new": [
+      -16.0,
+      58.35
+     ]
+    },
+    {
+     "joint": "R_Knee_y",
+     "old": [
+      -1.3,
+      139.8
+     ],
+     "new": [
+      -9.0,
+      139.8
+     ]
+    },
+    {
+     "joint": "R_Hip_y",
+     "old": [
+      -132.1,
+      17.75
+     ],
+     "new": [
+      -132.1,
+      30.0
+     ]
+    },
+    {
+     "joint": "L_Thorax_x",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -25.0,
+      15.0
+     ]
+    },
+    {
+     "joint": "L_Thorax_y",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "L_Thorax_z",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -20.0,
+      15.0
+     ]
+    },
+    {
+     "joint": "L_Wrist_z",
+     "old": [
+      -20.0,
+      30.0
+     ],
+     "new": [
+      -25.0,
+      30.0
+     ]
+    },
+    {
+     "joint": "R_Thorax_x",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      25.0
+     ]
+    },
+    {
+     "joint": "R_Thorax_y",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "R_Thorax_z",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "R_Wrist_z",
+     "old": [
+      -30.0,
+      20.0
+     ],
+     "new": [
+      -30.0,
+      25.0
+     ]
+    }
+   ]
+  },
+  "mjcf_bsp": {
+   "max_body_mass_diff_kg": 0.0,
+   "max_body_inertia_diff": 0.0,
+   "ngeom": [
+    24,
+    36
+   ],
+   "limit_changes": [
+    {
+     "joint": "L_Subtalar_x",
+     "old": [
+      -20.0,
+      20.0
+     ],
+     "new": [
+      -20.0,
+      30.0
+     ]
+    },
+    {
+     "joint": "L_Ankle_y",
+     "old": [
+      -13.25,
+      58.35
+     ],
+     "new": [
+      -16.0,
+      58.35
+     ]
+    },
+    {
+     "joint": "L_Knee_y",
+     "old": [
+      -1.3,
+      139.8
+     ],
+     "new": [
+      -9.0,
+      139.8
+     ]
+    },
+    {
+     "joint": "L_Hip_y",
+     "old": [
+      -132.1,
+      17.75
+     ],
+     "new": [
+      -132.1,
+      30.0
+     ]
+    },
+    {
+     "joint": "R_Subtalar_x",
+     "old": [
+      -20.0,
+      20.0
+     ],
+     "new": [
+      -30.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "R_Ankle_y",
+     "old": [
+      -13.25,
+      58.35
+     ],
+     "new": [
+      -16.0,
+      58.35
+     ]
+    },
+    {
+     "joint": "R_Knee_y",
+     "old": [
+      -1.3,
+      139.8
+     ],
+     "new": [
+      -9.0,
+      139.8
+     ]
+    },
+    {
+     "joint": "R_Hip_y",
+     "old": [
+      -132.1,
+      17.75
+     ],
+     "new": [
+      -132.1,
+      30.0
+     ]
+    },
+    {
+     "joint": "L_Thorax_x",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -25.0,
+      15.0
+     ]
+    },
+    {
+     "joint": "L_Thorax_y",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "L_Thorax_z",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -20.0,
+      15.0
+     ]
+    },
+    {
+     "joint": "L_Wrist_z",
+     "old": [
+      -20.0,
+      30.0
+     ],
+     "new": [
+      -25.0,
+      30.0
+     ]
+    },
+    {
+     "joint": "R_Thorax_x",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      25.0
+     ]
+    },
+    {
+     "joint": "R_Thorax_y",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "R_Thorax_z",
+     "old": [
+      -15.0,
+      15.0
+     ],
+     "new": [
+      -15.0,
+      20.0
+     ]
+    },
+    {
+     "joint": "R_Wrist_z",
+     "old": [
+      -30.0,
+      20.0
+     ],
+     "new": [
+      -30.0,
+      25.0
+     ]
+    }
+   ]
+  }
+ },
+ "sources": {
+  "v2_usd": {
+   "path": "human_model_v2/assets/human_model_v2.usda",
+   "sha256": "bff8e48b8bd234949fa877deda0e4c1e66313affc8fca6e44d847e5b272af233"
+  },
+  "v31_usd": {
+   "path": "human_model_v3_1/assets/human_model_v3_1.usda",
+   "sha256": "958e7f6ab76d61ebfe2cdc331409b767e07da32f1ba6558522f729859e5c7e51"
+  },
+  "v35_usd": {
+   "path": "human_model_v3_5/assets/human_model_v3_5.usda",
+   "sha256": "ec01f54654a543be187f374fc89452be3a98532d3f71bfe5932017ab9c4210b9"
+  },
+  "v2_xml": {
+   "path": "human_model_v2/assets/human_model_v2.xml",
+   "sha256": "95ae220ab944e319f226476016fdda0f487aeb4c078f4f9aad4db4cb6ad8b722"
+  },
+  "v35_xml": {
+   "path": "human_model_v3_5/assets/human_model_v3_5.xml",
+   "sha256": "8c3f2b34e6e90d3b69c2ffe2e29afad539615e7bea56fb900ce641aaf5cbe9f3"
+  },
+  "v2_joint_map": {
+   "path": "human_model_v2/joint_map.json",
+   "sha256": "e2fbcdfe7162ff238f286c335a7156ed6280e56aad668220294f708906a297c9"
+  }
+ },
+ "outputs": {
+  "base_usd": {
+   "path": "assets/human_model_v4_2_base.usda",
+   "sha256": "ba25eab2e30c2dc8a9d84e332c39c31023b9d05bdcaf778051fd3ccf2320ab68"
+  },
+  "collision_usd": {
+   "path": "assets/human_model_v4_2_collision.usda",
+   "sha256": "c1a0aff3f829ec3e5ee6fdcd7f6845d70e71c2d16567e6f2a873182c91bff5f3"
+  },
+  "usd": {
+   "path": "assets/human_model_v4_2.usda",
+   "sha256": "9ded11745254779239a9e5e918f72bd786a098e96a1d1621942aa7789b699bf5"
+  },
+  "mjcf": {
+   "path": "assets/human_model_v4_2.xml",
+   "sha256": "6f6763693cee02cfdc45380a53a3c5aac8f8780ce9f7c473855a0a6ac2ec07a5"
+  },
+  "mjcf_bsp": {
+   "path": "assets/human_model_v4_2_bsp.xml",
+   "sha256": "b14eec5331f26f98f86956479b02ad7ebcf3b4dceb2aa2a86a583ada9a7e9209"
+  },
+  "joint_map": {
+   "path": "joint_map.json",
+   "sha256": "c473834fc6fbaed9979b49755a7adbcc1bd3e361df393ddaada87ae4ed4c2028"
+  }
+ }
+}

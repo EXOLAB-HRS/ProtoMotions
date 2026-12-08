@@ -30,6 +30,32 @@ from ..registry import get_model
 log = logging.getLogger(__name__)
 
 
+# Per-model USD layer stack (2026-12-08, human_model_v4.2). Replaces the name-pinned selection (name == 'human_model_v3',
+# get_model('human_model_v3.1') / get_model('human_model_v3.5')): profile -> base layer (validated against the profile and
+# the joint map), and the overlay layer for each collision revision / segment-inertia revision the profile allows.
+# Entries are (registry model id, asset kind); the v2 / v3 rows give exactly the old files. v4.2 resolves every layer inside
+# human_model_v4_2/ (base -> collision -> mass overlay), so no v2 / v3.x layer with the old limits is loaded.
+USD_STACKS = {
+    "human_model_v2": dict(base=("human_model_v2", "usd"), joint_map=None, collision={}, inertia={}),
+    "human_model_v3": dict(base=("human_model_v3", "usd"), joint_map=None,
+                           collision={"human_model_v3.1": ("human_model_v3.1", "usd")},
+                           inertia={"human_model_v3.5": ("human_model_v3.5", "usd")}),
+    "human_model_v4_2": dict(base=("human_model_v4_2", "base_usd"), joint_map=("human_model_v4_2", "joint_map"),
+                             collision={"human_model_v3.1": ("human_model_v4_2", "collision_usd")},
+                             inertia={"human_model_v3.5": ("human_model_v4_2", "usd")}),
+}
+
+
+# Profiles of the v3 plant family: v3 strength tables (human_model_v3/profiles) and v3 PD gains; human_model_v4_2 differs
+# only in ROM (its own profile JSON) and body assets. Recipes that require "the v3 plant" accept these.
+V3_PLANT_PROFILES = ("human_model_v3", "human_model_v4_2")
+
+
+def _stack_path(entry):
+    model_id, kind = entry
+    return get_model(model_id).asset_path(kind)
+
+
 def selected_profile(robot_config):
     if type(robot_config).__name__ != "SmplRobotConfig":
         return None
@@ -131,10 +157,11 @@ def prepare_simulator(robot_config, simulator_config, device):
     if ".isaaclab." in target:
         # Load the committed, editable USDA directly. RoM is authored in the
         # file; actuator force settings are supplied by the IsaacLab scene.
-        usd = get_model(name).asset_path("usd")
-        if name in ("human_model_v2", "human_model_v3"):
+        stack = USD_STACKS.get(name)
+        usd = _stack_path(stack["base"]) if stack else get_model(name).asset_path("usd")
+        if stack:
             from ..human_model_v2.assets.builder import validate_assets
-            validate_assets(profile)
+            validate_assets(profile, usd=usd, joint_map=_stack_path(stack["joint_map"]) if stack["joint_map"] else None)
         else:validate_usda_rom(usd.read_text(), profile)
         joint_mode=getattr(robot_config,'human_model_usd_joint_mode','serial')
         backend.human_model_usd_joint_mode=joint_mode
@@ -144,19 +171,20 @@ def prepare_simulator(robot_config, simulator_config, device):
             raise ValueError(f'Unsupported human model USD joint mode: {joint_mode}')
         collision_profile = getattr(robot_config, 'human_model_collision_profile', None)
         if collision_profile is not None:
-            if collision_profile != 'human_model_v3.1' or name != 'human_model_v3' or joint_mode != 'anatomical':
+            if (collision_profile != 'human_model_v3.1' or not stack or collision_profile not in stack['collision']
+                    or joint_mode != 'anatomical'):
                 raise ValueError('human_model_v3.1 collision revision requires the anatomical v3 plant')
             from ..human_model_v3_1.collision import validate_collision_asset
-            corrected = get_model(collision_profile).asset_path('usd')
+            corrected = _stack_path(stack['collision'][collision_profile])
             validate_collision_asset(usd, corrected)
             usd = corrected
         inertia = (getattr(robot_config, 'human_model_parameters', None) or {}).get('segment_inertia')
         if inertia is not None:
             # human_model_v3.5 (2026-11-07, user-approved): human segment mass properties over the v3.1 collision asset.
-            if inertia != 'human_model_v3.5' or collision_profile != 'human_model_v3.1':
+            if inertia != 'human_model_v3.5' or collision_profile != 'human_model_v3.1' or inertia not in stack['inertia']:
                 raise ValueError(f'segment_inertia {inertia!r} needs the human_model_v3.1 collision asset')
             from ..human_model_v3_5.validate import validate_inertia_asset
-            corrected = get_model(inertia).asset_path('usd')
+            corrected = _stack_path(stack['inertia'][inertia])
             validate_inertia_asset(usd, corrected)
             usd = corrected
         asset.asset_root = str(usd.parent)
@@ -170,7 +198,7 @@ def prepare_simulator(robot_config, simulator_config, device):
         if not xml.is_file():
             # Checkpoint may contain an absolute path on its training machine.
             xml = packaged_assets / "mjcf/smpl_humanoid.xml"
-        if name in ("human_model_v2", "human_model_v3"):
+        if name in USD_STACKS:
             raise NotImplementedError("v2 runtime currently verified on IsaacLab only")
         asset.asset_root = str(derive_mjcf(xml, profile, limits))
         asset.asset_file_name = "smpl_humanoid.xml"

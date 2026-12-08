@@ -114,10 +114,15 @@ def build():
 if __name__=='__main__':print('Built v2 DOFs',build())
 
 
-def validate_assets(profile):
-    """Fail closed on profile/USD/coordinate-map mismatch at simulator creation."""
+def validate_assets(profile, usd=None, joint_map=None):
+    """Fail closed on profile/USD/coordinate-map mismatch at simulator creation.
+
+    usd / joint_map default to the v2 files; human_model_v4.2 passes its own base layer and joint map (2026-12-08)."""
     from pxr import Usd,UsdPhysics,Gf
-    mapping=json.loads((ROOT/'joint_map.json').read_text());stage=Usd.Stage.Open(str(ROOT/'assets/human_model_v2.usda'))
+    usd=Path(usd) if usd is not None else ROOT/'assets/human_model_v2.usda'
+    joint_map=Path(joint_map) if joint_map is not None else ROOT/'joint_map.json'
+    mapping=json.loads(joint_map.read_text());stage=Usd.Stage.Open(str(usd))
+    if stage is None:raise ValueError(f'v2 USD could not be opened: {usd}')
     joints={p.GetName():UsdPhysics.RevoluteJoint(p) for p in stage.Traverse() if p.IsA(UsdPhysics.RevoluteJoint)}
     if set(joints)!=set(profile['joints']):raise ValueError('v2 USD/profile joint mismatch')
     maximum_axis=0.;maximum_center=0.
