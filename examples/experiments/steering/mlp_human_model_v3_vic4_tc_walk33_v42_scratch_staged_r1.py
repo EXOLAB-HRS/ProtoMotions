@@ -35,8 +35,9 @@ human_model_v4_2): set HC_V42_USD to its root layer human_model_v4_2/assets/huma
 human_model_v4_2 and the loaded plant must be that file or have the same layer stack (checked at simulator creation).
 HC_V42_ALLOW_NO_ASSET=1 still allows a CPU / smoke run on another plant (printed loudly).
 6. Motion pack model (12-08): with the human_model_v4_2 robot the --motion pack must be a human_model_v4_2 pack (model_id
-   and the SHA of human_model_v4_2.xml in human_model_metadata). Until the AMASS packs are re-retargeted onto v4.2,
-   HC_V42_ALLOW_V2_PACK=1 lets a smoke run on a human_model_v2 pack (old ROM / box-foot retargeting), printed loudly.
+   and the SHA of human_model_v4_2.xml in human_model_metadata); enforced for every recipe in build_all_components.
+   Until the AMASS packs are re-retargeted onto v4.2, HC_V42_ALLOW_V2_PACK=1 with HC_SMOKE_RUN=1 lets a smoke (<= 2M
+   transitions) run on a human_model_v2 pack (old ROM / box-foot retargeting), logged and stored in resolved_configs.
 """
 import dataclasses
 import os
@@ -117,25 +118,14 @@ def configure_robot_and_simulator(robot_cfg, simulator_cfg, args):
 
 
 def check_pack_model(motion_file, robot_cfg):
-    """human_model_v4_2 robot: the pack must be retargeted on v4.2 (model_id + SHA of human_model_v4_2.xml).
-    HC_V42_ALLOW_V2_PACK=1: explicit smoke bypass for a human_model_v2 pack, printed loudly. Other robots: no check."""
-    if getattr(robot_cfg, "human_model_profile", None) != V42_PROFILE:
-        return "not checked (robot is not human_model_v4_2)"
-    import hashlib
-    import torch
-    from protomotions.robot_configs.human_model.human_model_v2.kinematic_models import kinematic_mjcf
-    meta = torch.load(motion_file, map_location="cpu", weights_only=False).get("human_model_metadata", {})
-    got, want = meta.get("model_id"), hashlib.sha256(kinematic_mjcf(V42_PROFILE).read_bytes()).hexdigest()
-    if got == V42_PROFILE and meta.get("asset_sha256") == want:
-        return "ok (human_model_v4_2 pack)"
-    if os.environ.get("HC_V42_ALLOW_V2_PACK") == "1" and got == "human_model_v2":
-        for _ in range(3):
-            print(f"[v42] WARNING HC_V42_ALLOW_V2_PACK=1: motion pack {motion_file} is a human_model_v2 pack (old ROM, box-foot "
-                  "retargeting) on the human_model_v4_2 robot; SMOKE ONLY, not a v4.2 training run", flush=True)
-        return "BYPASSED (HC_V42_ALLOW_V2_PACK=1, human_model_v2 pack)"
-    raise RuntimeError(f"v42 recipe: motion pack model {got!r} / asset {str(meta.get('asset_sha256'))[:12]} is not a "
-                       f"human_model_v4_2 pack (want asset {want[:12]}); re-retarget onto v4.2 or set HC_V42_ALLOW_V2_PACK=1 "
-                       "for a smoke")
+    """Early (config-time) copy of the pack / robot model check that every recipe gets in
+    utils/component_builder.build_all_components (human_model/common/integration.check_motion_pack): with the
+    human_model_v4_2 robot the --motion pack must be a human_model_v4_2 pack. Smoke-only exception: a human_model_v2 pack
+    with HC_V42_ALLOW_V2_PACK=1 AND HC_SMOKE_RUN=1 (train_agent refuses it above 2M transitions; recorded as
+    motion_lib.pack_model_bypass in resolved_configs)."""
+    from protomotions.robot_configs.human_model.common.integration import check_motion_pack
+    bypass = check_motion_pack(robot_cfg, motion_file)
+    return "ok" if bypass is None else f"BYPASSED ({bypass})"
 
 
 def env_config(robot_cfg, args):

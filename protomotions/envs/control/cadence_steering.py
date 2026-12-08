@@ -81,6 +81,9 @@ class CadenceSteering(ContinuousSteering):
         # Walking statistics for a reward curriculum (envs/reward_curriculum.py): sums over steady walking
         # env-steps since the last pop_walk_stats(). Read-only bookkeeping; no effect on rewards or commands.
         self._walk_stats = torch.zeros(5, device=device)
+        # cadence_missing diagnostic (2026-12-08 review): [walking env-steps, of them cadence_missing] since the last
+        # pop_missing_stats(); accumulated only when cadence_missing_grace_s is set. Logging only.
+        self._missing_stats = torch.zeros(2, device=device)
 
     def reset(self, env_ids):
         super().reset(env_ids)
@@ -152,6 +155,14 @@ class CadenceSteering(ContinuousSteering):
         self._walk_stats += torch.stack([w.sum(), (speed * w).sum(), (self._tar_speed * w).sum(),
                                          (valid.float() * w).sum(), (stepping.float() * w).sum()])
 
+    def pop_missing_stats(self):
+        """Return and clear [walking env-steps, cadence_missing env-steps] (None when cadence_missing is off)."""
+        if getattr(self.config, "cadence_missing_grace_s", None) is None:
+            return None
+        out = self._missing_stats.clone()
+        self._missing_stats.zero_()
+        return out
+
     def pop_walk_stats(self):
         """Return and clear the walking sums [count, sum speed, sum commanded speed, sum valid, sum stepping]."""
         out = self._walk_stats.clone()
@@ -205,8 +216,9 @@ class CadenceSteering(ContinuousSteering):
             # _last_strike still holds the previous episode's value until the first strike after a reset.
             last = torch.where(self._last_side >= 0, self._last_strike, self._window_start)
             since = now - torch.maximum(self._window_start, last)
-            self._missing[:] = ((self._tar_speed >= c.cadence_min_speed) & ~ctx.steering.cadence_valid
-                                & (since * self.env.dt >= grace))
+            walking = self._tar_speed >= c.cadence_min_speed
+            self._missing[:] = (walking & ~ctx.steering.cadence_valid & (since * self.env.dt >= grace))
+            self._missing_stats += torch.stack([walking.float().sum(), self._missing.float().sum()])
         ctx.steering.cadence_missing = self._missing
 
 

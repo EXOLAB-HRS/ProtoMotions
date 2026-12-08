@@ -818,6 +818,12 @@ class HumanJointModel:
             with torch.cuda.graph(self._graph):
                 self._graph_out = body()
             self._graph_key = key
+            # 2026-12-08 (v42 review): make the capture visible in the run log (once per capture key).
+            import logging
+            logging.getLogger(__name__).info(
+                "[human_model] CUDA graph captured (%s path, %d envs, %.0f Hz, see=%s, limit_damping=%s)",
+                "implicit" if implicit else "explicit", int(data.joint_pos.shape[0]), float(simulator.config.sim.fps),
+                self.see is not None, self.has_limit_damping)
         g = self._graph_io
         g["q_sim"].copy_(data.joint_pos)
         g["qd_sim"].copy_(data.joint_vel)

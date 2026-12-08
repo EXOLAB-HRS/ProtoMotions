@@ -119,7 +119,7 @@ def numerical_assays(model, seed):
             'fraction_by_component_or_dof':{key:value.double().mean(0).tolist() for key,value in flags.items()},
             'any_guard_sample_fraction':float(torch.cat(list(flags.values()),dim=-1).any(-1).double().mean()),
         }
-    injection = float((model.damping_torque(qd)*qd).clamp_min(0).max())
+    injection = float((model.damping_torque(qd, q)*qd).clamp_min(0).max())
     result["damping"] = gate(injection, 1e-10, evidence_kind="numerical", required_evidence="numerical")
     negative, positive, outside = model.strength_caps(q, qd)
     result["strength_outside_domain_fraction_random_rom_diagnostic"] = outside.double().mean(0).tolist()
@@ -149,7 +149,7 @@ def passive_impedance_assay(model, seed):
             step = torch.zeros_like(positions); step[:,j] = h
             reference[:,:,j] = -(model.elastic_torque(positions+step)-model.elastic_torque(positions-step))/(2*h)
         stiffness = tangent['stiffness_nm_per_rad']
-        damping = -(model.damping_torque(qd+h)-model.damping_torque(qd-h))/(2*h)
+        damping = -(model.damping_torque(qd+h, positions)-model.damping_torque(qd-h, positions))/(2*h)
         result['conditions'][label] = {
             'q_rad':positions.tolist(), 'qd_rad_s':qd.tolist(),
             'differentiable':tangent['differentiable'].tolist(),
@@ -179,7 +179,7 @@ def wrist_damping_assay(model):
         for f in frequencies:
             qd = torch.zeros((len(phase),len(model.names)),dtype=phase.dtype)
             qd[:,i] = amplitude*2*math.pi*f*torch.cos(phase)
-            torque = model.damping_torque(qd)[:,i]
+            torque = model.damping_torque(qd, torch.zeros_like(qd))[:,i]   # wrist assay: neutral pose (no limit damping)
             quadrature.append(float(-2*(torque*torch.cos(phase)).mean()/amplitude))
         slope, intercept = np.polyfit(frequencies,quadrature,1)
         result['wrists'][name] = {
@@ -970,7 +970,7 @@ def isaaclab_validation_video(output, seed, *, render=True, frames=480, physics_
                     acceleration[:,focus]+=16*velocity+feedforward
             if not population_joint:
                 command=(mass @ acceleration.unsqueeze(-1)).squeeze(-1)
-                command-=model.elastic_torque(state.dof_pos)+model.damping_torque(state.dof_vel)
+                command-=model.elastic_torque(state.dof_pos)+model.damping_torque(state.dof_vel,state.dof_pos)
                 if phase=='passive release':command[:,[k,w]]=0
                 if phase=='torque saturation':command[:,k]=300 if t<13 else -300
                 if population_load:command.zero_()
@@ -1018,7 +1018,7 @@ def isaaclab_validation_video(output, seed, *, render=True, frames=480, physics_
                 command=(mass@acceleration.unsqueeze(-1)).squeeze(-1)
                 command+=view.get_gravity_compensation_forces()[:,order]
                 command+=view.get_coriolis_and_centrifugal_compensation_forces()[:,order]
-                command-=model.elastic_torque(state.dof_pos)+model.damping_torque(state.dof_vel)
+                command-=model.elastic_torque(state.dof_pos)+model.damping_torque(state.dof_vel,state.dof_pos)
             sim._common_actions=command
             sim._apply_control();sim._scene.write_data_to_sim()
             if population_joint:

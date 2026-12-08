@@ -179,3 +179,56 @@ def test_sphere_load_log_assigns_points():
     sim = NS(get_bodies_state=lambda: NS(rigid_body_pos=pos, rigid_body_rot=rot))
     log.update(sim, {"L_Ankle": NS(contact_physx_view=View())}, 1 / 240)
     assert float(log.sum[log.labels.index("L_heel_med")]) == 100.0 and float(log.sum.sum()) == 100.0
+
+
+def _fake_pack(path, model_id, asset):
+    import hashlib
+    meta = {} if model_id is None else dict(model_id=model_id, asset_sha256=hashlib.sha256(Path(asset).read_bytes()).hexdigest())
+    torch.save({"gts": torch.zeros(1), **({"human_model_metadata": meta} if meta else {})}, path)
+    return str(path)
+
+
+def test_motion_pack_must_match_robot_model(tmp_path, monkeypatch):
+    """Review 12-08: pack model_id == robot profile's kinematic model in every recipe (build_all_components)."""
+    from protomotions.robot_configs.factory import robot_config
+    from protomotions.robot_configs.human_model.common.integration import check_motion_pack
+    monkeypatch.delenv("HC_V42_ALLOW_V2_PACK", raising=False)
+    monkeypatch.delenv("HC_SMOKE_RUN", raising=False)
+    v2 = _fake_pack(tmp_path / "v2.pt", "human_model_v2", HM / "human_model_v2/assets/human_model_v2.xml")
+    v42 = _fake_pack(tmp_path / "v42.pt", "human_model_v4_2", V42 / "assets/human_model_v4_2.xml")
+    bad = _fake_pack(tmp_path / "bad.pt", "human_model_v4_2", HM / "human_model_v2/assets/human_model_v2.xml")
+    none = _fake_pack(tmp_path / "none.pt", None, None)
+    r40, r42 = robot_config("human_model_v4.0"), robot_config("human_model_v4_2")
+    assert check_motion_pack(r40, v2) is None and check_motion_pack(r40, none) is None
+    assert check_motion_pack(r42, v42) is None
+    for robot, pack in ((r40, v42), (r42, v2), (r42, none), (r42, bad)):
+        with pytest.raises(ValueError):
+            check_motion_pack(robot, pack)
+    monkeypatch.setenv("HC_V42_ALLOW_V2_PACK", "1")          # bypass alone is not enough
+    with pytest.raises(ValueError):
+        check_motion_pack(r42, v2)
+    monkeypatch.setenv("HC_SMOKE_RUN", "1")
+    assert "SMOKE ONLY" in check_motion_pack(r42, v2)
+    with pytest.raises(ValueError):                         # only v2 pack -> v4_2 robot is bypassable
+        check_motion_pack(r40, v42)
+
+
+def test_pack_bypass_recorded_in_motion_lib_config(tmp_path, monkeypatch):
+    from protomotions.components.motion_lib import MotionLibConfig
+    from protomotions.robot_configs.factory import robot_config
+    from protomotions.robot_configs.human_model.common.integration import check_motion_pack
+    monkeypatch.setenv("HC_V42_ALLOW_V2_PACK", "1")
+    monkeypatch.setenv("HC_SMOKE_RUN", "1")
+    cfg = MotionLibConfig(motion_file=_fake_pack(tmp_path / "v2.pt", "human_model_v2",
+                                                 HM / "human_model_v2/assets/human_model_v2.xml"))
+    assert cfg.pack_model_bypass is None
+    cfg.pack_model_bypass = check_motion_pack(robot_config("human_model_v4_2"), cfg.motion_file)
+    assert dataclasses.asdict(cfg)["pack_model_bypass"].startswith("SMOKE ONLY")
+
+
+def test_legacy_restore_keeps_mjcf_effort():
+    from protomotions.robot_configs.factory import robot_config
+    a, b = robot_config("human_model_v4.0"), robot_config("human_model_v4_2")
+    assert b._human_model_original_limits[2] == a._human_model_original_limits[2]
+    i = b.kinematic_info.dof_names.index("R_Knee_y")
+    assert math.degrees(float(b._human_model_original_limits[0][i])) == pytest.approx(-9.0, abs=1e-5)

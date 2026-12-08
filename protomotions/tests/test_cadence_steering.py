@@ -265,3 +265,15 @@ def test_walk_stats_off_without_curriculum():
     c, env, pos, run = make_grace(1, grace=1.0, step_period=18)
     run(150)
     assert (c.pop_walk_stats() == 0).all()
+
+
+def test_missing_stats_count_walking_and_missing_steps():
+    """Review 12-08: per-epoch cadence_missing fraction (env.on_epoch_end logs it): 60 walking steps, missing from 1.0 s."""
+    c, env, pos, run = make_grace(2, grace=1.0)
+    out = run(60)
+    missing = int(torch.stack([m for _, m, _ in out]).sum())
+    n, k = c.pop_missing_stats().tolist()
+    assert n == 120 and k == missing and 0 < k < n
+    assert c.pop_missing_stats().tolist() == [0.0, 0.0]
+    c0, _, _ = make(1, step_period=18)
+    assert c0.pop_missing_stats() is None                        # grace off: nothing to log

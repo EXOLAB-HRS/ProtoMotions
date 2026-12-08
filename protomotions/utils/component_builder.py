@@ -179,6 +179,12 @@ def build_all_components(
         scene_lib_config, simulator_config.num_envs, device, terrain, scene_weights
     )
 
+    # human_model v2-family robots: the motion pack must be retargeted on the robot's kinematic model (2026-12-08).
+    from protomotions.robot_configs.human_model.common.integration import check_motion_pack
+    bypass = check_motion_pack(robot_config, motion_lib_config.motion_file)
+    if bypass is not None or getattr(motion_lib_config, "pack_model_bypass", None) is not None:
+        motion_lib_config.pack_model_bypass = bypass
+
     # Create motion_lib (always created, empty if motion_file is None)
     motion_lib = build_motion_lib_from_config(motion_lib_config, device)
 

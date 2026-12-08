@@ -765,6 +765,16 @@ class BaseEnv:
         Args:
             current_epoch: Current epoch number
         """
+        for component in self.control_manager.components.values():
+            pop_missing = getattr(component, "pop_missing_stats", None)
+            missing = pop_missing() if pop_missing is not None else None
+            if missing is not None:
+                # 2026-12-08 (v42 review): the cadence_missing path (cadence reward 0 when walking is commanded but no
+                # alternating strikes for the grace time) must be visible in a real run; one INFO line per epoch.
+                n, k = (float(x) for x in missing.tolist())
+                import logging
+                logging.getLogger(__name__).info("[cadence_missing] epoch %d walking env-steps %d, cadence_missing fraction %.4f",
+                         current_epoch, int(n), k / n if n > 0 else float("nan"))
         curriculum = getattr(self, "_reward_curriculum", None)
         if curriculum is None:
             return

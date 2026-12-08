@@ -83,6 +83,13 @@ class MotionLibConfig:
             "help": "Use interpolation for smooth motion queries between frames."
         },
     )
+    # 2026-12-08 (human_model_v4.2 review): set by component_builder.build_all_components when the pack / robot model
+    # check (human_model/common/integration.check_motion_pack) was bypassed for a smoke; None otherwise. Recorded so the
+    # bypass appears in resolved_configs.
+    pack_model_bypass: Optional[str] = field(
+        default=None,
+        metadata={"help": "Record of a smoke-only motion pack / robot model bypass (set automatically; None = checked)."},
+    )
 
 
 class MotionLib:

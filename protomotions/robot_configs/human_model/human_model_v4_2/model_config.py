@@ -71,8 +71,10 @@ def robot_config():
     if info.dof_names != robot.kinematic_info.dof_names or info.body_names != robot.kinematic_info.body_names:
         raise RuntimeError("human_model_v4.2 MJCF changed the DOF / body order")
     robot.kinematic_info = info
-    if hasattr(robot, "_human_model_original_limits"):
-        del robot._human_model_original_limits
+    # Legacy restore (PROTOMOTIONS_HUMAN_MODEL=legacy) puts back the MJCF limits and the MJCF effort limits: keep the
+    # MJCF efforts saved by the first apply_metadata (SmplRobotConfig.__post_init__), with the v4.2 MJCF limits.
+    _, _, mjcf_effort = robot._human_model_original_limits
+    robot._human_model_original_limits = (info.dof_limits_lower.clone(), info.dof_limits_upper.clone(), dict(mjcf_effort))
     robot.human_model_parameters = dict(robot.human_model_parameters, passive_exponentials=passive_exponentials(),
                                         limit_damping=limit_damping())
     apply_metadata(robot)

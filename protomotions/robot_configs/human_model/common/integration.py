@@ -51,6 +51,49 @@ USD_STACKS = {
 V3_PLANT_PROFILES = ("human_model_v3", "human_model_v4_2")
 
 
+# Motion pack <-> robot (2026-12-08, v4.2 review): kinematic model of the motion packs each v2-family profile accepts.
+# Every recipe goes through utils/component_builder.build_all_components, which calls check_motion_pack().
+PACK_KINEMATIC_MODEL = {"human_model_v2": "human_model_v2", "human_model_v3": "human_model_v2",
+                        "human_model_v4_2": "human_model_v4_2"}
+PACK_BYPASS_ENV, SMOKE_MARKER_ENV, SMOKE_MAX_TRANSITIONS = "HC_V42_ALLOW_V2_PACK", "HC_SMOKE_RUN", 2_000_000
+
+
+def check_motion_pack(robot_config, motion_file):
+    """Fail unless the pack's human_model_metadata (model_id + kinematic MJCF SHA) matches the robot profile's kinematic
+    model (PACK_KINEMATIC_MODEL). One explicit exception: a human_model_v2 pack on the human_model_v4_2 robot (before the
+    v4.2 re-retarget) when BOTH HC_V42_ALLOW_V2_PACK=1 and HC_SMOKE_RUN=1 are set; train_agent also caps such a run at
+    SMOKE_MAX_TRANSITIONS. Returns None (match / not a v2-family robot / no .pt pack) or the bypass record that the caller
+    stores in motion_lib_config.pack_model_bypass (saved in resolved_configs). A v2-family robot with a pack that has no
+    metadata is accepted only for human_model_v2 (old behaviour); human_model_v4_2 requires metadata."""
+    want = PACK_KINEMATIC_MODEL.get(selected_profile(robot_config))
+    if want is None or not motion_file or not str(motion_file).endswith(".pt") or not Path(motion_file).is_file():
+        return None
+    import torch
+    from ..human_model_v2.kinematic_models import KINEMATIC_MJCF, kinematic_mjcf
+    try:
+        pack = torch.load(motion_file, map_location="cpu", weights_only=False, mmap=True)
+    except RuntimeError:                            # old (non-zip) serialisation: no mmap
+        pack = torch.load(motion_file, map_location="cpu", weights_only=False)
+    meta = pack.get("human_model_metadata", {}) if isinstance(pack, dict) else {}
+    del pack
+    got = meta.get("model_id")
+    if got is None and want == "human_model_v2":
+        return None
+    sha_ok = got in KINEMATIC_MJCF and meta.get("asset_sha256") == hashlib.sha256(kinematic_mjcf(got).read_bytes()).hexdigest()
+    if got == want and sha_ok:
+        return None
+    if (got == "human_model_v2" and sha_ok and want == "human_model_v4_2"
+            and os.environ.get(PACK_BYPASS_ENV) == "1" and os.environ.get(SMOKE_MARKER_ENV) == "1"):
+        record = (f"SMOKE ONLY: human_model_v2 pack {Path(motion_file).name} on the human_model_v4_2 robot "
+                  f"({PACK_BYPASS_ENV}=1, {SMOKE_MARKER_ENV}=1)")
+        for _ in range(3):
+            log.warning("[human_model] %s", record)
+        return record
+    raise ValueError(f"motion pack {motion_file}: model {got!r} (asset sha ok={sha_ok}) does not match robot profile "
+                     f"{selected_profile(robot_config)!r} (needs a {want} pack). A v2 pack on human_model_v4_2 is allowed "
+                     f"only for a smoke: {PACK_BYPASS_ENV}=1 and {SMOKE_MARKER_ENV}=1, <= {SMOKE_MAX_TRANSITIONS} transitions")
+
+
 def _stack_path(entry):
     model_id, kind = entry
     return get_model(model_id).asset_path(kind)

@@ -779,6 +779,13 @@ def main():
     scene_lib = components["scene_lib"]
     motion_lib = components["motion_lib"]
     simulator = components["simulator"]
+    if getattr(motion_lib_config, "pack_model_bypass", None):
+        # 2026-12-08 (human_model_v4.2 review): the pack / robot model bypass is for smokes only.
+        from protomotions.robot_configs.human_model.common.integration import SMOKE_MAX_TRANSITIONS
+        budget = max(int(args.training_max_steps), int(getattr(agent_config, "training_max_steps", 0) or 0))
+        if budget > SMOKE_MAX_TRANSITIONS:
+            raise RuntimeError(f"{motion_lib_config.pack_model_bypass}: refused for a {budget}-transition "
+                               f"run (smoke limit {SMOKE_MAX_TRANSITIONS})")
 
     # ===================================================================
     # 5c. Create Environment (auto-initializes simulator)
