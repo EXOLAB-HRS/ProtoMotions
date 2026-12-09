@@ -1066,7 +1066,10 @@ class VicSteering(CadenceGaitPercentSteering):
     def reset(self, env_ids):
         if len(env_ids) and hasattr(self.env, "terminate_buf"):
             # Called before the env clears terminate_buf; skip envs that never ran (initial reset).
-            fell = self.env.terminate_buf[env_ids] & (self.env.progress_buf[env_ids] > 2)
+            # With EnvConfig.reset_progress_before_controls the env keeps the old step count in _ended_progress.
+            ended = getattr(self.env, "_ended_progress", None)
+            ended = self.env.progress_buf if ended is None else ended
+            fell = self.env.terminate_buf[env_ids] & (ended[env_ids] > 2)
             self._fall_acc = getattr(self, "_fall_acc", 0) + int(fell.sum().item())
         super().reset(env_ids)
         if len(env_ids):

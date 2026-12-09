@@ -1158,6 +1158,13 @@ class BaseEnv:
             env_ids, new_states, new_object_states
         )
 
+    def _zero_progress_before_controls(self) -> bool:
+        """EnvConfig.reset_progress_before_controls; None = only for the human_model_v5_0 plant."""
+        switch = getattr(self.config, "reset_progress_before_controls", None)     # absent in old pickled configs
+        if switch is None:
+            return getattr(self.robot_config, "human_model_profile", None) == "human_model_v5_0"
+        return bool(switch)
+
     def desync_first_timeouts(self):
         """First-episode timeout per env uniform in [1, max_episode_length] (agent.desync_initial_timeouts, 2026-10-30).
 
@@ -1244,7 +1251,14 @@ class BaseEnv:
             )
 
         # Reset control components after motion_manager has been reset
-        self.control_manager.reset(env_ids)
+        if self._zero_progress_before_controls():
+            # VicSteering.reset counts falls with the step count of the episode that just ended.
+            self._ended_progress = self.progress_buf.clone()
+            self.progress_buf[env_ids] = 0
+            self.control_manager.reset(env_ids)
+            self._ended_progress = None
+        else:
+            self.control_manager.reset(env_ids)
         if getattr(self, "joint_reflex", None) is not None:
             self.joint_reflex.reset(env_ids)
 

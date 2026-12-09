@@ -95,7 +95,8 @@ class CadenceSteering(ContinuousSteering):
         self._intervals[env_ids] = 1.
         self._strikes[env_ids] = 0
         self._measured[env_ids] = 0.
-        # The env zeroes progress_buf right after the control reset (base_env/env.py reset()), so the window starts at 0.
+        # progress_buf is 0 when the episode starts (zeroed before or right after this reset, base_env/env.py), so the
+        # window starts at 0.
         self._window_start[env_ids] = 0.
         self._was_walking[env_ids] = False
         self._missing[env_ids] = False

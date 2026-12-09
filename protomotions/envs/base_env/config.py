@@ -125,6 +125,13 @@ class EnvConfig:
                           "(robot_configs/human_model/common/joint_reflex.py). None or enabled=False = off."}
     )
 
+    reset_progress_before_controls: Optional[bool] = field(
+        default=None,
+        metadata={"help": "Zero progress_buf before the control components reset (2026-12-09). The old order resets them "
+                          "first, so after a timeout (or an evaluation) the steering timers start from the old step count "
+                          "and commands almost never change in the episode. None = on for human_model_v5_0 only."}
+    )
+
     reward_curriculum: Optional[RewardCurriculumConfig] = field(
         default=None,
         metadata={"help": "v42 candidate (2026-12-08): two-stage reward-weight curriculum in one run "
