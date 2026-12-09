@@ -11,15 +11,11 @@ def Xform "smpl_humanoid"
     def Xform "bodies"
     {
         def Xform "Pelvis" (
-            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsArticulationRootAPI", "PhysicsFilteredPairsAPI"]
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsArticulationRootAPI"]
         )
         {
             point3f physics:centerOfMass = (-0.0051725223, 0, -0.002289932)
             float3 physics:diagonalInertia = (0.051572025, 0.0503087, 0.042813417)
-            rel physics:filteredPairs = [
-                </smpl_humanoid/bodies/R_Hip>,
-                </smpl_humanoid/bodies/Torso>,
-            ]
             float physics:mass = 7.48446
             quatf physics:principalAxes = (0.7042189, 0.7042189, -0.0638411, 0.0638411)
             matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0.9731653356, 1) )
@@ -28,10 +24,14 @@ def Xform "smpl_humanoid"
             def Scope "collisions"
             {
                 def Cube "Pelvis_geom0" (
-                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
                 )
                 {
                     float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
                     uniform token purpose = "guide"
                     double size = 2
                     quatd xformOp:orient = (0.9959159746812964, 0, -0.09028494544830443, 0)
@@ -63,7 +63,7 @@ def Xform "smpl_humanoid"
             float3 physics:diagonalInertia = (0.16216744, 0.15999697, 0.032260276)
             rel physics:filteredPairs = [
                 </smpl_humanoid/bodies/L_Knee>,
-                </smpl_humanoid/bodies/Pelvis>,
+                </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
             ]
             float physics:mass = 9.161529
             quatf physics:principalAxes = (1, 0, 0, 0)
@@ -233,7 +233,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Ankle>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
@@ -270,7 +270,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Ankle>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
@@ -307,7 +307,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Ankle>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
@@ -344,7 +344,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Ankle>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
@@ -433,7 +433,7 @@ def Xform "smpl_humanoid"
                 </smpl_humanoid/bodies/L_Thorax>,
                 </smpl_humanoid/bodies/L_Wrist>,
                 </smpl_humanoid/bodies/Neck>,
-                </smpl_humanoid/bodies/Pelvis>,
+                </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                 </smpl_humanoid/bodies/R_Ankle>,
                 </smpl_humanoid/bodies/R_Elbow>,
                 </smpl_humanoid/bodies/R_Hand>,
@@ -696,7 +696,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
                         </smpl_humanoid/bodies/R_Hip>,
@@ -733,7 +733,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
                         </smpl_humanoid/bodies/R_Hip>,
@@ -770,7 +770,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
                         </smpl_humanoid/bodies/R_Hip>,
@@ -807,7 +807,7 @@ def Xform "smpl_humanoid"
                         </smpl_humanoid/bodies/L_Toe>,
                         </smpl_humanoid/bodies/L_Wrist>,
                         </smpl_humanoid/bodies/Neck>,
-                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                         </smpl_humanoid/bodies/R_Elbow>,
                         </smpl_humanoid/bodies/R_Hand>,
                         </smpl_humanoid/bodies/R_Hip>,
@@ -896,7 +896,7 @@ def Xform "smpl_humanoid"
                 </smpl_humanoid/bodies/L_Toe>,
                 </smpl_humanoid/bodies/L_Wrist>,
                 </smpl_humanoid/bodies/Neck>,
-                </smpl_humanoid/bodies/Pelvis>,
+                </smpl_humanoid/bodies/Pelvis/collisions/Pelvis_geom0>,
                 </smpl_humanoid/bodies/R_Ankle>,
                 </smpl_humanoid/bodies/R_Elbow>,
                 </smpl_humanoid/bodies/R_Hand>,

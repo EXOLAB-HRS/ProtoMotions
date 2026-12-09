@@ -120,3 +120,12 @@ def test_v42_pack_is_refused(tmp_path, robot):
         else:
             with pytest.raises(ValueError):
                 check_motion_pack(robot, str(f))
+
+
+def test_no_filter_names_the_articulation_root():
+    """PhysX applies a filter on the Pelvis link prim (articulation root) to the whole body, which switched off every
+    thigh and Torso self-contact (GPU test 2026-12-09; human_model_v3.1 - v4.2 have it)."""
+    text = get_model("human_model_v5_0").asset_path("usd").read_text()
+    assert text.count("/collisions/Pelvis_geom0>") >= 10 and text.count("</smpl_humanoid/bodies/Pelvis>,") == 0
+    pelvis = text.split('def Xform "Pelvis"')[1].split("{")[0]
+    assert "PhysicsArticulationRootAPI" in pelvis and "FilteredPairs" not in pelvis

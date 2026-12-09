@@ -7,7 +7,8 @@ v5.0 is one self-contained layer (no v2 / v3.x sublayers, because every body, jo
   bodies   26 links with explicit mass / CoM / principal inertia; multi-DOF joints are serial hinges through massless
            "_joint_frame_<body>_<i>" links (1e-6 kg, 1e-9 kg m^2), as in human_model_v2 / v4.2.
   colliders one prim per MJCF geom, named like the geom ("L_heel_med"; unnamed geoms "<body>_geom<i>").
-  filters  (a) link pairs: BODY_PAIRS (31 = usd_collision_spec_r3.json);
+  filters  (a) link pairs: BODY_PAIRS (31 = usd_collision_spec_r3.json); the Pelvis end is its collider shape, never the
+           Pelvis link prim, which is the articulation root and would filter the whole body;
            (b) ground-only shapes (MJCF contype 2 / conaffinity 0: 6 spheres + toe_box per foot): Toe links hold only such
                shapes, so they are filtered link-wise against every other link; the four spheres of an Ankle link sit next
                to foot_core (which must hit the other leg), so they carry a shape-wise filter against every other link.
@@ -142,13 +143,20 @@ def build_usd(facts, dst: Path) -> list:
                              offset_parent=[float(x) for x in off], source="human_model_v5_0.xml"))
 
     # ---- collision filters
+    # PhysX reads a filter on the articulation-root prim (Pelvis) as "the whole articulation": a Pelvis - L_Hip link pair
+    # switched off every self-contact of L_Hip (GPU test 2026-12-09). Filters therefore name the Pelvis collider shape.
     shaped = [b["name"] for b in facts["bodies"] if b["geoms"]]
+    base = facts["bodies"][0]
+    if len(base["geoms"]) != 1:
+        raise ValueError("expected one Pelvis shape")
+    ref = {n: P + n for n in shaped}
+    ref[base["name"]] = f"{P}{base['name']}/collisions/{base['geoms'][0]['name']}"
     targets = {}
     for a, c in BODY_PAIRS:
-        targets.setdefault(P + a, set()).add(P + c)
+        targets.setdefault(ref[a], set()).add(ref[c])
     for b in facts["bodies"]:
         ground = [g for g in b["geoms"] if g["ground_only"]]
-        others = {P + o for o in shaped if o != b["name"]}
+        others = {ref[o] for o in shaped if o != b["name"]}
         if ground and len(ground) == len(b["geoms"]):
             targets.setdefault(P + b["name"], set()).update(others)
         else:

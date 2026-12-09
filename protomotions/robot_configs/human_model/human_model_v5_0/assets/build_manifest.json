@@ -161,7 +161,7 @@
  "outputs": {
   "usd": {
    "path": "assets/human_model_v5_0.usda",
-   "sha256": "b01dfd2de74620dec8ad291414ff7d6ad4579ec4d9a1bfe1cc5a4a620c0d0047"
+   "sha256": "e2423b77e0e15f7e40c73e916b8105a62e6f4d21c69f58b32e72fce81980cdd4"
   },
   "joint_map": {
    "path": "joint_map.json",
