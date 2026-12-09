@@ -99,6 +99,8 @@ class AMP(PPO):
         self.num_cumulative_bad_transitions = torch.zeros(
             self.num_envs, device=self.device, dtype=torch.int32
         )
+        self._region_key = getattr(self.config.amp_parameters, "region_weight_key", None)
+        self._region_mean = None                                   # running style reward of well-covered commands
         if self.config.normalize_rewards:
             self.running_amp_reward_norm = RewardRunningMeanStd(
                 shape=(1,),
@@ -135,6 +137,8 @@ class AMP(PPO):
         self.disc_critic_optimizer.load_state_dict(
             state_dict["disc_critic_optimizer"]
         )
+        if self._region_key is not None and state_dict.get("amp_region_mean") is not None:
+            self._region_mean = state_dict["amp_region_mean"].to(self.device)
         if self.config.normalize_rewards:
             self.running_amp_reward_norm.load_state_dict(
                 state_dict["running_amp_reward_norm"]
@@ -146,6 +150,8 @@ class AMP(PPO):
             self.discriminator_optimizer.state_dict()
         )
         state_dict["disc_critic_optimizer"] = self.disc_critic_optimizer.state_dict()
+        if self._region_key is not None:
+            state_dict["amp_region_mean"] = self._region_mean
         if self.config.normalize_rewards:
             state_dict["running_amp_reward_norm"] = (
                 self.running_amp_reward_norm.state_dict()
@@ -199,13 +205,14 @@ class AMP(PPO):
 
     @torch.no_grad()
     def process_dataset(self, dataset):
-        discriminator_keys = self.model._discriminator.in_keys
+        discriminator_keys = list(self.model._discriminator.in_keys)
+        stored_keys = discriminator_keys + ([self._region_key] if self._region_key is not None else [])
 
         num_samples = dataset[discriminator_keys[0]].shape[0]
 
         if len(self.amp_replay_buffer) == 0:
             replay_disc_obs = {}
-            for key in discriminator_keys:
+            for key in stored_keys:
                 replay_disc_obs[key] = dataset[key]
         else:
             replay_disc_obs = self.amp_replay_buffer.sample(num_samples)
@@ -218,11 +225,15 @@ class AMP(PPO):
             discriminator_training_data_dict[f"replay_{key}"] = replay_disc_obs[key]
             discriminator_training_data_dict[f"expert_{key}"] = expert_disc_obs[key]
 
+        if self._region_key is not None:
+            discriminator_training_data_dict["region_w_current"] = dataset[self._region_key][:, 0]
+            discriminator_training_data_dict["region_w_stored"] = replay_disc_obs[self._region_key][:, 0]
+
         dataset.update(discriminator_training_data_dict)
 
         # Add observations to the disc replay buffer
         disc_data_dict = {}
-        for key in discriminator_keys:
+        for key in stored_keys:
             disc_data_dict[key] = dataset[key]
         self.update_disc_replay_buffer(disc_data_dict)
 
@@ -337,9 +348,22 @@ class AMP(PPO):
         next_disc_value = next_disc_value * (1 - terminated.float()).unsqueeze(-1)
         self.experience_buffer.update_data("next_disc_value", step, next_disc_value)
 
+        if self._region_key is not None:
+            amp_rewards = self.region_style_reward(amp_rewards, next_obs_td[self._region_key])
         if self.config.normalize_rewards:
             self.running_amp_reward_norm.record_reward(amp_rewards, terminated)
         self.experience_buffer.update_data("amp_rewards", step, amp_rewards)
+
+    def region_style_reward(self, reward: Tensor, region: Tensor) -> Tensor:
+        """gate * (w r + (1 - w) m); see AMPParametersConfig.region_weight_key."""
+        w, gate = region[:, 0], region[:, 1]
+        known = (w >= 0.5).float()
+        mean = (reward * known).sum() / known.sum().clamp_min(1.0)
+        if self._region_mean is None:
+            self._region_mean = torch.where(known.sum() > 0, mean, reward.mean())
+        else:
+            self._region_mean = torch.where(known.sum() > 0, 0.99 * self._region_mean + 0.01 * mean, self._region_mean)
+        return gate * (w * reward + (1 - w) * self._region_mean)
 
     @torch.no_grad()
     def normalize_rewards_in_buffer(self):
@@ -533,8 +557,15 @@ class AMP(PPO):
             ]
 
         expert_loss = -torch.nn.functional.logsigmoid(expert_logits).mean()
-        unlabeled_loss = torch.nn.functional.softplus(agent_logits).mean()
-        replay_loss = torch.nn.functional.softplus(replay_logits).mean()
+        if self._region_key is not None:
+            def weighted(logits, w):
+                w = w[: logits.shape[0]]
+                return (w * torch.nn.functional.softplus(logits).flatten()).sum() / w.sum().clamp_min(1e-6)
+            unlabeled_loss = weighted(agent_logits, batch_dict["region_w_current"])
+            replay_loss = weighted(replay_logits, batch_dict["region_w_stored"])
+        else:
+            unlabeled_loss = torch.nn.functional.softplus(agent_logits).mean()
+            replay_loss = torch.nn.functional.softplus(replay_logits).mean()
         if self.config.amp_parameters.conditional_discriminator:
             neg_loss = torch.nn.functional.softplus(negative_expert_logits).mean()
 
@@ -644,6 +675,12 @@ class AMP(PPO):
         training_log_dict["rewards/amp_rewards"] = (
             self.experience_buffer.amp_rewards.mean()
         )
+        if self._region_key is not None:
+            region = getattr(self.experience_buffer, self._region_key)
+            training_log_dict["amp_region/weight_mean"] = region[..., 0].mean().item()
+            training_log_dict["amp_region/low_weight_fraction"] = (region[..., 0] < 0.5).float().mean().item()
+            training_log_dict["amp_region/gated_fraction"] = (region[..., 1] < 0.5).float().mean().item()
+            training_log_dict["amp_region/reward_mean_known"] = float(self._region_mean)
         if self.config.normalize_rewards:
             training_log_dict["rewards/unnormalized_amp_rewards"] = (
                 self.experience_buffer.unnormalized_amp_rewards.mean().item()

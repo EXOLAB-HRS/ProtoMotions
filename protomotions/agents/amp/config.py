@@ -30,6 +30,7 @@ from protomotions.agents.ppo.config import (
     PPOAgentConfig,
     OptimizerConfig,
 )
+from typing import Optional
 from dataclasses import dataclass, field
 
 
@@ -75,6 +76,11 @@ class AMPParametersConfig:
     # 2026-10-30 (user decision, Human Controller): the upstream condition `len(buffer) > buffer_size` is never true
     # (ReplayBuffer.__len__ is capped at its size), so keep_prob never applied and the replay held only the newest
     # ~1.5 epochs. True (default for new runs) applies keep_prob once the buffer is full; False reproduces runs before it.
+    # human_model_v5.0 teacher (2026-12-09): observation key [N, 2] = (region weight w of the COMMAND, style gate). None = off.
+    # Style reward r' = gate * (w r + (1 - w) m), m = running mean (0.99) of r over samples with w >= 0.5. Discriminator loss of
+    # agent and replay samples = sum(w softplus(D)) / sum(w); expert samples and the gradient penalty are unchanged. w is stored
+    # in the replay buffer with its sample (e11_amass_pack_v50_r3 README section 6).
+    region_weight_key: Optional[str] = None
     discriminator_replay_fix: bool = field(
         default=True,
         metadata={"help": "Apply discriminator_replay_keep_prob once the replay buffer is full (False = old upstream bug)."}
