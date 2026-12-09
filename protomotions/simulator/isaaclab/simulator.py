@@ -575,6 +575,80 @@ class IsaacLabSimulator(Simulator):
             self._scene.update(dt=self._sim.get_physics_dt())
             if log_solver:
                 self._record_solver_torque(idx, qd0)
+            if getattr(self, "log_foot_force", False) and idx % 2 == 1:
+                self._record_foot_force(idx)
+
+    FOOT_SENSOR_BODIES = (("L_Ankle", "L_Toe"), ("R_Ankle", "R_Toe"))
+
+    def _foot_force_setup(self):
+        """Contact spheres of the foot links (robot MJCF) for the load split, and the ankle centre (Talus) indices."""
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        a = self.robot_config.asset
+        root = ET.parse(Path(a.asset_root) / a.asset_file_name).getroot()
+        bn, dev = list(self._robot.data.body_names), self.device
+        self._ff_talus = [bn.index(f"{s}_Talus") for s in "LR"]
+        self._ff_body = {b: bn.index(b) for side in self.FOOT_SENSOR_BODIES for b in side}
+        self._ff_spheres, self.foot_sphere_names = {}, []
+        for b in self._ff_body:
+            el = next(x for x in root.iter("body") if x.get("name") == b)
+            geo = [g for g in el.findall("geom") if g.get("type") == "sphere"]
+            first = len(self.foot_sphere_names)
+            self.foot_sphere_names += [g.get("name") for g in geo] + [f"{b}_other"]
+            self._ff_spheres[b] = (first, torch.tensor([[float(v) for v in g.get("pos").split()] for g in geo], device=dev),
+                                   torch.tensor([float(g.get("size")) for g in geo], device=dev))
+        self.foot_sphere_load = torch.zeros(len(self.foot_sphere_names), device=dev, dtype=torch.float64)
+
+    @staticmethod
+    def _contact_rows(count, start, total, capacity):
+        """Buffer rows [N, capacity] and mask of each sensor's points against filter 0 (terrain), without a host sync."""
+        k = torch.arange(capacity, device=count.device)
+        return (start[:, :1].long() + k).clamp(max=max(total - 1, 0)), k < count[:, :1].long()
+
+    def _record_foot_force(self, idx) -> None:
+        """human_model_v5.0 teacher (2026-12-09): ground force and CoP of each foot, mean over every second physics substep.
+
+        foot_force_w [N, 2, 3] (L, R; world N, ground on foot) = normal + friction of the Ankle and Toe links against the terrain.
+        foot_cop_rel_w [N, 2, 2] = normal-force weighted contact point minus the ankle centre (Talus origin) at the same
+        substep (world xy, m; 0 without contact). foot_sphere_load sums the normal force per contact sphere (last substep)."""
+        if not hasattr(self, "_ff_spheres"):
+            self._foot_force_setup()
+        dt, data = self._sim.get_physics_dt(), self._robot.data
+        n = data.body_pos_w.shape[0]
+        cap = int(getattr(self.robot_config, "contact_data_capacity", None) or 4)
+        if idx == 1:
+            self._ff_sum = torch.zeros(n, 2, 3, device=self.device)
+            self._ff_mom = torch.zeros(n, 2, 3, device=self.device)                       # fz * (point - ankle) xy, fz
+        last = idx + 1 == self.decimation
+        for leg, bodies in enumerate(self.FOOT_SENSOR_BODIES):
+            ankle = data.body_pos_w[:, self._ff_talus[leg]]
+            for b in bodies:
+                view = self._contact_sensor_map[b].contact_physx_view
+                force, point, normal, _, cnt, start = view.get_contact_data(dt)
+                row, ok = self._contact_rows(cnt, start, force.shape[0], cap)
+                f = torch.where(ok, force.reshape(-1)[row].float(), 0.0)                  # [N, cap]
+                p = torch.where(ok[..., None], point[row].float(), 0.0)
+                fric, _, fcnt, fstart = view.get_friction_data(dt)
+                frow, fok = self._contact_rows(fcnt, fstart, fric.shape[0], cap)
+                self._ff_sum[:, leg] += (f[..., None] * normal[row].float()).sum(1) + (fric[frow].float() * fok[..., None]).sum(1)
+                fz = f.abs()
+                self._ff_mom[:, leg, :2] += (fz[..., None] * (p[..., :2] - ankle[:, None, :2])).sum(1)
+                self._ff_mom[:, leg, 2] += fz.sum(1)
+                if last:
+                    first, c, r = self._ff_spheres[b]
+                    i = self._ff_body[b]
+                    quat = data.body_quat_w[:, i]                                          # wxyz
+                    u, w = -quat[:, None, 1:].expand(-1, cap, -1), quat[:, None, :1]
+                    d = p - data.body_pos_w[:, i][:, None]
+                    t = 2 * torch.cross(u, d, dim=-1)
+                    local = d + w * t + torch.cross(u, t, dim=-1)
+                    gap, j = ((local[:, :, None] - c).norm(dim=-1) - r).min(-1)
+                    lab = first + torch.where(gap < 0.005, j, len(r))
+                    self.foot_sphere_load.index_add_(0, lab.flatten(), fz.flatten().double())
+        if last:
+            k = self.decimation // 2
+            self.foot_force_w = self._ff_sum / k
+            self.foot_cop_rel_w = self._ff_mom[..., :2] / self._ff_mom[..., 2:].clamp_min(1e-3)
 
     def _record_solver_torque(self, idx, qd0) -> None:
         """human_model_v5.0 (M2): joint torque the PhysX solver transmitted, mean over the substeps of a control step.

@@ -39,6 +39,7 @@ class RewardCurriculumConfig:
     switch_epoch: Optional[int] = None            # mode "epoch": switch here
     min_epoch: int = 0                            # mode "criterion": not before this epoch
     max_epoch: Optional[int] = None               # mode "criterion": fallback switch here (None = never)
+    fail_at_max_epoch: bool = False               # v5.0: no forced switch; stage 1 at max_epoch stops the run (RuntimeError)
     speed_ratio_min: float = 0.7
     stepping_min: float = 0.8
     patience: int = 3
@@ -119,6 +120,9 @@ class RewardCurriculum:
                 self.streak = self.streak + 1 if ok else 0
                 if epoch >= c.min_epoch and self.streak >= c.patience:
                     self._switch(epoch, f"walking criterion held {self.streak} epochs: {self._fmt()}")
+                elif c.max_epoch is not None and epoch >= c.max_epoch and getattr(c, "fail_at_max_epoch", False):
+                    print(f"[reward_curriculum] FAILED epoch {epoch}: walking criterion not met ({self._fmt()})", flush=True)
+                    raise RuntimeError(f"reward_curriculum: walking criterion not met by epoch {c.max_epoch}; run failed")
                 elif c.max_epoch is not None and epoch >= c.max_epoch:
                     self._switch(epoch, f"fallback max_epoch {c.max_epoch}, criterion not met: {self._fmt()}")
         self._apply(epoch)

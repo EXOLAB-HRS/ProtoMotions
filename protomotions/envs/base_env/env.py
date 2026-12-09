@@ -766,6 +766,8 @@ class BaseEnv:
             current_epoch: Current epoch number
         """
         for component in self.control_manager.components.values():
+            if callable(getattr(component, "epoch_log", None)):
+                component.epoch_log(current_epoch)               # human_target_steering: per-epoch gait lines
             pop_missing = getattr(component, "pop_missing_stats", None)
             missing = pop_missing() if pop_missing is not None else None
             if missing is not None:
