@@ -1,0 +1,171 @@
+{
+ "model_id": "human_model_v5.0",
+ "status": "candidate",
+ "total_mass_kg": 63.313948614130794,
+ "body_pairs_filtered": [
+  [
+   "Chest",
+   "Head"
+  ],
+  [
+   "Chest",
+   "L_Shoulder"
+  ],
+  [
+   "Chest",
+   "L_Thorax"
+  ],
+  [
+   "Chest",
+   "Neck"
+  ],
+  [
+   "Chest",
+   "R_Shoulder"
+  ],
+  [
+   "Chest",
+   "R_Thorax"
+  ],
+  [
+   "Chest",
+   "Spine"
+  ],
+  [
+   "Chest",
+   "Torso"
+  ],
+  [
+   "Head",
+   "Neck"
+  ],
+  [
+   "L_Ankle",
+   "L_Knee"
+  ],
+  [
+   "L_Ankle",
+   "L_Toe"
+  ],
+  [
+   "L_Elbow",
+   "L_Shoulder"
+  ],
+  [
+   "L_Elbow",
+   "L_Wrist"
+  ],
+  [
+   "L_Hand",
+   "L_Wrist"
+  ],
+  [
+   "L_Hip",
+   "L_Knee"
+  ],
+  [
+   "L_Hip",
+   "Pelvis"
+  ],
+  [
+   "L_Knee",
+   "L_Toe"
+  ],
+  [
+   "L_Knee",
+   "R_Toe"
+  ],
+  [
+   "L_Shoulder",
+   "L_Thorax"
+  ],
+  [
+   "L_Toe",
+   "R_Knee"
+  ],
+  [
+   "Pelvis",
+   "R_Hip"
+  ],
+  [
+   "Pelvis",
+   "Torso"
+  ],
+  [
+   "R_Ankle",
+   "R_Knee"
+  ],
+  [
+   "R_Ankle",
+   "R_Toe"
+  ],
+  [
+   "R_Elbow",
+   "R_Shoulder"
+  ],
+  [
+   "R_Elbow",
+   "R_Wrist"
+  ],
+  [
+   "R_Hand",
+   "R_Wrist"
+  ],
+  [
+   "R_Hip",
+   "R_Knee"
+  ],
+  [
+   "R_Knee",
+   "R_Toe"
+  ],
+  [
+   "R_Shoulder",
+   "R_Thorax"
+  ],
+  [
+   "Spine",
+   "Torso"
+  ]
+ ],
+ "ground_only_shapes": [
+  "L_heel_med",
+  "L_heel_lat",
+  "L_met_med",
+  "L_met_lat",
+  "L_toe_box",
+  "L_toe_med",
+  "L_toe_lat",
+  "R_heel_med",
+  "R_heel_lat",
+  "R_met_med",
+  "R_met_lat",
+  "R_toe_box",
+  "R_toe_med",
+  "R_toe_lat"
+ ],
+ "inputs": {
+  "mjcf": {
+   "path": "assets/human_model_v5_0.xml",
+   "sha256": "2fa83d815e6d849db2edac25da1d64f73e018a21e07b844f23ad54aea7282684"
+  },
+  "profile": {
+   "path": "profiles/healthy_adult_v5_0.json",
+   "sha256": "6b55d3d2cddc0885fabf47efd65ced8099f514eb051125d8aea385865b5dbe29"
+  },
+  "pd_table": {
+   "path": "profiles/pd_v5_0.json",
+   "sha256": "ec338f6c47e43a71cc7c9a5d1eac31b07bb1813951c71f4a0e32208775c1d154"
+  }
+ },
+ "outputs": {
+  "usd": {
+   "path": "assets/human_model_v5_0.usda",
+   "sha256": "b01dfd2de74620dec8ad291414ff7d6ad4579ec4d9a1bfe1cc5a4a620c0d0047"
+  },
+  "joint_map": {
+   "path": "joint_map.json",
+   "sha256": "13973220fdde2b9f8cb926619fec43056124ca6fb978386e185176bfd5c2a99c"
+  }
+ }
+}

@@ -1,0 +1,3125 @@
+#usda 1.0
+(
+    defaultPrim = "smpl_humanoid"
+    kilogramsPerUnit = 1
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "smpl_humanoid"
+{
+    def Xform "bodies"
+    {
+        def Xform "Pelvis" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsArticulationRootAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.0051725223, 0, -0.002289932)
+            float3 physics:diagonalInertia = (0.051572025, 0.0503087, 0.042813417)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/R_Hip>,
+                </smpl_humanoid/bodies/Torso>,
+            ]
+            float physics:mass = 7.48446
+            quatf physics:principalAxes = (0.7042189, 0.7042189, -0.0638411, 0.0638411)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0.9731653356, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "Pelvis_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (0.9959159746812964, 0, -0.09028494544830443, 0)
+                    double3 xformOp:scale = (0.083, 0.1069, 0.0722)
+                    double3 xformOp:translate = (-0.003234362404, 0, -0.01289181523)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "Pelvis_geom0"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (0.9959159746812964, 0, -0.09028494544830443, 0)
+                    double3 xformOp:scale = (0.083, 0.1069, 0.0722)
+                    double3 xformOp:translate = (-0.003234362404, 0, -0.01289181523)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+        }
+
+        def Xform "L_Hip" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.17340437)
+            float3 physics:diagonalInertia = (0.16216744, 0.15999697, 0.032260276)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/L_Knee>,
+                </smpl_humanoid/bodies/Pelvis>,
+            ]
+            float physics:mass = 9.161529
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, 0.084, 0.8827000000199999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "L_Hip_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.06105, -0.06105, -0.18345), (0.06105, 0.06105, 0.18345)]
+                    double height = 0.24480000000000002
+                    uniform token purpose = "guide"
+                    double radius = 0.06105
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.20400000000000001)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "L_Hip_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.06105, -0.06105, -0.18345), (0.06105, 0.06105, 0.18345)]
+                    double height = 0.24480000000000002
+                    double radius = 0.06105
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.20400000000000001)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Knee" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.1731906)
+            float3 physics:diagonalInertia = (0.030437255, 0.02938878, 0.004269229)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/L_Toe>,
+                </smpl_humanoid/bodies/R_Toe>,
+            ]
+            float physics:mass = 2.8934474
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, 0.084, 0.47470000001999996, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "L_shank_calf" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.05, -0.05, -0.0896), (0.05, 0.05, 0.0896)]
+                    double height = 0.0792
+                    uniform token purpose = "guide"
+                    double radius = 0.05
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.11880000000000002)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Capsule "L_shank_ankle" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0339, -0.0339, -0.12894), (0.0339, 0.0339, 0.12894)]
+                    double height = 0.19008
+                    uniform token purpose = "guide"
+                    double radius = 0.0339
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.25344)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "L_shank_calf"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.05, -0.05, -0.0896), (0.05, 0.05, 0.0896)]
+                    double height = 0.0792
+                    double radius = 0.05
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.11880000000000002)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Capsule "L_shank_ankle"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0339, -0.0339, -0.12894), (0.0339, 0.0339, 0.12894)]
+                    double height = 0.19008
+                    double radius = 0.0339
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.25344)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Talus" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (0.0000043113387, 0.0000043113387, 0.0000043113387)
+            float physics:mass = 0.06724997
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, 0.084, 0.07870000001999994, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "L_Ankle" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.06436255, 0.0010129974, 0.008619884)
+            float3 physics:diagonalInertia = (0.002111794, 0.0020368786, 0.00094351865)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/L_Knee>,
+                </smpl_humanoid/bodies/L_Toe>,
+            ]
+            float physics:mass = 0.6052497
+            quatf physics:principalAxes = (-0.21520284, 0.6556989, -0.23203848, 0.6854961)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.02579964297, 0.089959224879, 0.03618567126999994, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "L_foot_core" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.07, 0.014, 0.0175)
+                    double3 xformOp:translate = (0.08469588351, -0.001459224879, 0.00131432875)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "L_heel_med" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Ankle>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, -0.01185922488, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_heel_lat" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Ankle>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, 0.008940775121, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_met_med" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Ankle>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1724002154, -0.02560922488, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_met_lat" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Ankle>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1498522242, 0.04139077512, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "L_foot_core"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.07, 0.014, 0.0175)
+                    double3 xformOp:translate = (0.08469588351, -0.001459224879, 0.00131432875)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "L_heel_med"
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, -0.01185922488, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_heel_lat"
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, 0.008940775121, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_met_med"
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1724002154, -0.02560922488, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_met_lat"
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1498522242, 0.04139077512, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Toe" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.02375, -0.0036, 0.005)
+            float3 physics:diagonalInertia = (0.0002676385, 0.00016272465, 0.00015393508)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/Chest>,
+                </smpl_humanoid/bodies/Head>,
+                </smpl_humanoid/bodies/L_Ankle>,
+                </smpl_humanoid/bodies/L_Elbow>,
+                </smpl_humanoid/bodies/L_Hand>,
+                </smpl_humanoid/bodies/L_Hip>,
+                </smpl_humanoid/bodies/L_Knee>,
+                </smpl_humanoid/bodies/L_Shoulder>,
+                </smpl_humanoid/bodies/L_Thorax>,
+                </smpl_humanoid/bodies/L_Wrist>,
+                </smpl_humanoid/bodies/Neck>,
+                </smpl_humanoid/bodies/Pelvis>,
+                </smpl_humanoid/bodies/R_Ankle>,
+                </smpl_humanoid/bodies/R_Elbow>,
+                </smpl_humanoid/bodies/R_Hand>,
+                </smpl_humanoid/bodies/R_Hip>,
+                </smpl_humanoid/bodies/R_Knee>,
+                </smpl_humanoid/bodies/R_Shoulder>,
+                </smpl_humanoid/bodies/R_Thorax>,
+                </smpl_humanoid/bodies/R_Toe>,
+                </smpl_humanoid/bodies/R_Wrist>,
+                </smpl_humanoid/bodies/Spine>,
+                </smpl_humanoid/bodies/Torso>,
+            ]
+            float physics:mass = 0.16957583
+            quatf physics:principalAxes = (0, 0.70710677, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.13532657683, 0.09785, 0.01580000001999994, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "L_toe_box" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.04028483186, 0.043, 0.0083)
+                    double3 xformOp:translate = (0.04028483186, -0.00235, 0.0175)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "L_toe_med" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    uniform token purpose = "guide"
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.06556966372, -0.02735, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_toe_lat" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    uniform token purpose = "guide"
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.05109856493, 0.01565, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "L_toe_box"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.04028483186, 0.043, 0.0083)
+                    double3 xformOp:translate = (0.04028483186, -0.00235, 0.0175)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "L_toe_med"
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.06556966372, -0.02735, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "L_toe_lat"
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.05109856493, 0.01565, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Hip" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.17340437)
+            float3 physics:diagonalInertia = (0.16216744, 0.15999697, 0.032260276)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/R_Knee>
+            float physics:mass = 9.161529
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, -0.084, 0.8827000000199999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "R_Hip_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.06105, -0.06105, -0.18345), (0.06105, 0.06105, 0.18345)]
+                    double height = 0.24480000000000002
+                    uniform token purpose = "guide"
+                    double radius = 0.06105
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.20400000000000001)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "R_Hip_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.06105, -0.06105, -0.18345), (0.06105, 0.06105, 0.18345)]
+                    double height = 0.24480000000000002
+                    double radius = 0.06105
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.20400000000000001)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Knee" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.1731906)
+            float3 physics:diagonalInertia = (0.030437255, 0.02938878, 0.004269229)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/R_Toe>
+            float physics:mass = 2.8934474
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, -0.084, 0.47470000001999996, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "R_shank_calf" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.05, -0.05, -0.0896), (0.05, 0.05, 0.0896)]
+                    double height = 0.0792
+                    uniform token purpose = "guide"
+                    double radius = 0.05
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.11880000000000002)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Capsule "R_shank_ankle" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0339, -0.0339, -0.12894), (0.0339, 0.0339, 0.12894)]
+                    double height = 0.19008
+                    uniform token purpose = "guide"
+                    double radius = 0.0339
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.25344)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "R_shank_calf"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.05, -0.05, -0.0896), (0.05, 0.05, 0.0896)]
+                    double height = 0.0792
+                    double radius = 0.05
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.11880000000000002)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Capsule "R_shank_ankle"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0339, -0.0339, -0.12894), (0.0339, 0.0339, 0.12894)]
+                    double height = 0.19008
+                    double radius = 0.0339
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.25344)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Talus" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (0.0000043113387, 0.0000043113387, 0.0000043113387)
+            float physics:mass = 0.06724997
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, -0.084, 0.07870000001999994, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "R_Ankle" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.06436255, -0.0010129974, 0.008619884)
+            float3 physics:diagonalInertia = (0.002111794, 0.0020368786, 0.00094351865)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/R_Knee>,
+                </smpl_humanoid/bodies/R_Toe>,
+            ]
+            float physics:mass = 0.6052497
+            quatf physics:principalAxes = (0.21520284, 0.6556989, 0.23203848, 0.6854961)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.02579964297, -0.089959224879, 0.03618567126999994, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "R_foot_core" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.07, 0.014, 0.0175)
+                    double3 xformOp:translate = (0.08469588351, 0.001459224879, 0.00131432875)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "R_heel_med" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Ankle>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, 0.01185922488, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_heel_lat" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Ankle>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, -0.008940775121, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_met_med" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Ankle>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1724002154, 0.02560922488, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_met_lat" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsFilteredPairsAPI"]
+                )
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    rel physics:filteredPairs = [
+                        </smpl_humanoid/bodies/Chest>,
+                        </smpl_humanoid/bodies/Head>,
+                        </smpl_humanoid/bodies/L_Ankle>,
+                        </smpl_humanoid/bodies/L_Elbow>,
+                        </smpl_humanoid/bodies/L_Hand>,
+                        </smpl_humanoid/bodies/L_Hip>,
+                        </smpl_humanoid/bodies/L_Knee>,
+                        </smpl_humanoid/bodies/L_Shoulder>,
+                        </smpl_humanoid/bodies/L_Thorax>,
+                        </smpl_humanoid/bodies/L_Toe>,
+                        </smpl_humanoid/bodies/L_Wrist>,
+                        </smpl_humanoid/bodies/Neck>,
+                        </smpl_humanoid/bodies/Pelvis>,
+                        </smpl_humanoid/bodies/R_Elbow>,
+                        </smpl_humanoid/bodies/R_Hand>,
+                        </smpl_humanoid/bodies/R_Hip>,
+                        </smpl_humanoid/bodies/R_Knee>,
+                        </smpl_humanoid/bodies/R_Shoulder>,
+                        </smpl_humanoid/bodies/R_Thorax>,
+                        </smpl_humanoid/bodies/R_Toe>,
+                        </smpl_humanoid/bodies/R_Wrist>,
+                        </smpl_humanoid/bodies/Spine>,
+                        </smpl_humanoid/bodies/Torso>,
+                    ]
+                    uniform token purpose = "guide"
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1498522242, -0.04139077512, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "R_foot_core"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.07, 0.014, 0.0175)
+                    double3 xformOp:translate = (0.08469588351, 0.001459224879, 0.00131432875)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "R_heel_med"
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, 0.01185922488, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_heel_lat"
+                {
+                    float3[] extent = [(-0.025, -0.025, -0.025), (0.025, 0.025, 0.025)]
+                    double radius = 0.025
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.00469588351, -0.008940775121, -0.01118567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_met_med"
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1724002154, 0.02560922488, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_met_lat"
+                {
+                    float3[] extent = [(-0.0158, -0.0158, -0.0158), (0.0158, 0.0158, 0.0158)]
+                    double radius = 0.0158
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.1498522242, -0.04139077512, -0.02038567125)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Toe" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.02375, 0.0036, 0.005)
+            float3 physics:diagonalInertia = (0.0002676385, 0.00016272465, 0.00015393508)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/Chest>,
+                </smpl_humanoid/bodies/Head>,
+                </smpl_humanoid/bodies/L_Ankle>,
+                </smpl_humanoid/bodies/L_Elbow>,
+                </smpl_humanoid/bodies/L_Hand>,
+                </smpl_humanoid/bodies/L_Hip>,
+                </smpl_humanoid/bodies/L_Knee>,
+                </smpl_humanoid/bodies/L_Shoulder>,
+                </smpl_humanoid/bodies/L_Thorax>,
+                </smpl_humanoid/bodies/L_Toe>,
+                </smpl_humanoid/bodies/L_Wrist>,
+                </smpl_humanoid/bodies/Neck>,
+                </smpl_humanoid/bodies/Pelvis>,
+                </smpl_humanoid/bodies/R_Ankle>,
+                </smpl_humanoid/bodies/R_Elbow>,
+                </smpl_humanoid/bodies/R_Hand>,
+                </smpl_humanoid/bodies/R_Hip>,
+                </smpl_humanoid/bodies/R_Knee>,
+                </smpl_humanoid/bodies/R_Shoulder>,
+                </smpl_humanoid/bodies/R_Thorax>,
+                </smpl_humanoid/bodies/R_Wrist>,
+                </smpl_humanoid/bodies/Spine>,
+                </smpl_humanoid/bodies/Torso>,
+            ]
+            float physics:mass = 0.16957583
+            quatf physics:principalAxes = (0, 0.70710677, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.13532657683, -0.09785, 0.01580000001999994, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "R_toe_box" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.04028483186, 0.043, 0.0083)
+                    double3 xformOp:translate = (0.04028483186, 0.00235, 0.0175)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "R_toe_med" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    uniform token purpose = "guide"
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.06556966372, 0.02735, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_toe_lat" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    uniform token purpose = "guide"
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.05109856493, -0.01565, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "R_toe_box"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.04028483186, 0.043, 0.0083)
+                    double3 xformOp:translate = (0.04028483186, 0.00235, 0.0175)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+
+                def Sphere "R_toe_med"
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.06556966372, 0.02735, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+
+                def Sphere "R_toe_lat"
+                {
+                    float3[] extent = [(-0.015, -0.015, -0.015), (0.015, 0.015, 0.015)]
+                    double radius = 0.015
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0.05109856493, -0.01565, -0.0008)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "Torso" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.00055, 0, 0.0676)
+            float3 physics:diagonalInertia = (0.05448874, 0.049201306, 0.026764972)
+            float physics:mass = 7.049889
+            quatf physics:principalAxes = (0.5, 0.5, -0.5, 0.5)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.04586645261, 0, 1.0755868105, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "Torso_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0769, -0.0769, -0.08365019), (0.0769, 0.0769, 0.08365019)]
+                    double height = 0.013500370365289989
+                    uniform token purpose = "guide"
+                    double radius = 0.0769
+                    quatd xformOp:orient = (0.003703627498508982, -0, -0.999993141548157, 0)
+                    double3 xformOp:translate = (0.0005499999999999999, 0, 0.06755)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "Torso_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0769, -0.0769, -0.08365019), (0.0769, 0.0769, 0.08365019)]
+                    double height = 0.013500370365289989
+                    double radius = 0.0769
+                    quatd xformOp:orient = (0.003703627498508982, -0, -0.999993141548157, 0)
+                    double3 xformOp:translate = (0.0005499999999999999, 0, 0.06755)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "Spine" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.0127, 0, 0.02645)
+            float3 physics:diagonalInertia = (0.02131993, 0.015692588, 0.006913875)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/Torso>
+            float physics:mass = 2.7584255
+            quatf physics:principalAxes = (0.5, 0.5, -0.5, 0.5)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.04476645261, 0, 1.2107868105, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "Spine_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0755, -0.0755, -0.07845169), (0.0755, 0.0755, 0.07845169)]
+                    double height = 0.005903388857258176
+                    uniform token purpose = "guide"
+                    double radius = 0.0755
+                    quatd xformOp:orient = (0.22606480249857178, -0, -0.9741122651272192, 0)
+                    double3 xformOp:translate = (0.0127, 0, 0.02645)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "Spine_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0755, -0.0755, -0.07845169), (0.0755, 0.0755, 0.07845169)]
+                    double height = 0.005903388857258176
+                    double radius = 0.0755
+                    quatd xformOp:orient = (0.22606480249857178, -0, -0.9741122651272192, 0)
+                    double3 xformOp:translate = (0.0127, 0, 0.02645)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "Chest" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.013327187, 0, 0.10658487)
+            float3 physics:diagonalInertia = (0.08989301, 0.07402509, 0.04975727)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/Head>,
+                </smpl_humanoid/bodies/L_Shoulder>,
+                </smpl_humanoid/bodies/L_Thorax>,
+                </smpl_humanoid/bodies/Neck>,
+                </smpl_humanoid/bodies/R_Shoulder>,
+                </smpl_humanoid/bodies/R_Thorax>,
+                </smpl_humanoid/bodies/Spine>,
+                </smpl_humanoid/bodies/Torso>,
+            ]
+            float physics:mass = 7.804442
+            quatf physics:principalAxes = (0.70710343, 0.70710343, 0.0021670717, -0.0021670717)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.01936645261, 0, 1.2636868104999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "Chest_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.1002, -0.1002, -0.10799775), (0.1002, 0.1002, 0.10799775)]
+                    double height = 0.015595512174981624
+                    uniform token purpose = "guide"
+                    double radius = 0.1002
+                    quatd xformOp:orient = (0.12604114680782103, -0, 0.992025014458491, 0)
+                    double3 xformOp:translate = (-0.01925, 0, 0.07575)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "Chest_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.1002, -0.1002, -0.10799775), (0.1002, 0.1002, 0.10799775)]
+                    double height = 0.015595512174981624
+                    double radius = 0.1002
+                    quatd xformOp:orient = (0.12604114680782103, -0, 0.992025014458491, 0)
+                    double3 xformOp:translate = (-0.01925, 0, 0.07575)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "Neck" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0.02565, 0, 0.0325)
+            float3 physics:diagonalInertia = (0.00061382214, 0.00038876652, 0.00038876652)
+            float physics:mass = 0.64580226
+            quatf physics:principalAxes = (0.5, 0.5, -0.5, 0.5)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06226645261, 0, 1.4775868104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "Neck_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0436, -0.0436, -0.06844774), (0.0436, 0.0436, 0.06844774)]
+                    double height = 0.04969547263081417
+                    uniform token purpose = "guide"
+                    double radius = 0.0436
+                    quatd xformOp:orient = (0.32803983128488134, -0, -0.9446638921280873, 0)
+                    double3 xformOp:translate = (0.0257, 0, 0.0325)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "Neck_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0436, -0.0436, -0.06844774), (0.0436, 0.0436, 0.06844774)]
+                    double height = 0.04969547263081417
+                    double radius = 0.0436
+                    quatd xformOp:orient = (0.32803983128488134, -0, -0.9446638921280873, 0)
+                    double3 xformOp:translate = (0.0257, 0, 0.0325)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "Head" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.007549128, 0, 0.07030539)
+            float3 physics:diagonalInertia = (0.016762916, 0.016602695, 0.013838215)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/Neck>
+            float physics:mass = 3.6663103
+            quatf physics:principalAxes = (0.38598552, 0.59246534, 0.59246534, 0.38598552)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.010966452610000003, 0, 1.5425868104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "Head_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.076, 0.0606, 0.1154)
+                    double3 xformOp:translate = (-0.0116, 0, 0.0577131895)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "Head_geom0"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.076, 0.0606, 0.1154)
+                    double3 xformOp:translate = (-0.0116, 0, 0.0577131895)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+        }
+
+        def Xform "L_Thorax" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.0045, 0.04675, -0.011968405)
+            float3 physics:diagonalInertia = (0.0014244772, 0.001013859, 0.001013859)
+            float physics:mass = 1.0700058
+            quatf physics:principalAxes = (0.6682, -0.08417516, 0.09238963, 0.7334081)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.05571645261, 0.0803, 1.3839368104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "L_Thorax_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0516, -0.0516, -0.08068023), (0.0516, 0.0516, 0.08068023)]
+                    double height = 0.05816046357157002
+                    uniform token purpose = "guide"
+                    double radius = 0.0516
+                    quatd xformOp:orient = (0.7896008462718012, 0.6107977112622704, 0.058793362581395024, -0)
+                    double3 xformOp:translate = (-0.0045, 0.04675, -0.0119684052505)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "L_Thorax_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0516, -0.0516, -0.08068023), (0.0516, 0.0516, 0.08068023)]
+                    double height = 0.05816046357157002
+                    double radius = 0.0516
+                    quatd xformOp:orient = (0.7896008462718012, 0.6107977112622704, 0.058793362581395024, -0)
+                    double3 xformOp:translate = (-0.0045, 0.04675, -0.0119684052505)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Shoulder" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.1584825)
+            float3 physics:diagonalInertia = (0.009978778, 0.008809919, 0.0029478366)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/L_Thorax>
+            float physics:mass = 1.6651568
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 1.3599999999999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "L_Shoulder_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0524, -0.0524, -0.1349), (0.0524, 0.0524, 0.1349)]
+                    double height = 0.165
+                    uniform token purpose = "guide"
+                    double radius = 0.0524
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1375)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "L_Shoulder_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0524, -0.0524, -0.1349), (0.0524, 0.0524, 0.1349)]
+                    double height = 0.165
+                    double radius = 0.0524
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1375)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Elbow" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.12009895)
+            float3 physics:diagonalInertia = (0.0047357716, 0.0044748983, 0.0007591351)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/L_Shoulder>,
+                </smpl_humanoid/bodies/L_Wrist>,
+            ]
+            float physics:mass = 0.94970924
+            quatf physics:principalAxes = (0.70710677, 0, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 1.085, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "L_Elbow_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.04065, -0.04065, -0.11955), (0.04065, 0.04065, 0.11955)]
+                    double height = 0.1578
+                    uniform token purpose = "guide"
+                    double radius = 0.04065
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1315)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "L_Elbow_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.04065, -0.04065, -0.11955), (0.04065, 0.04065, 0.11955)]
+                    double height = 0.1578
+                    double radius = 0.04065
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1315)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Wrist" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.00635, 0, -0.04215)
+            float3 physics:diagonalInertia = (0.00016487796, 0.00016349442, 0.000078210825)
+            float physics:mass = 0.16026486
+            quatf physics:principalAxes = (0.70710677, 0, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 0.822, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "L_Wrist_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0322, -0.0322, -0.057872076), (0.0322, 0.0322, 0.057872076)]
+                    double height = 0.05134414899999999
+                    uniform token purpose = "guide"
+                    double radius = 0.0322
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.04278679083)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "L_Wrist_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0322, -0.0322, -0.057872076), (0.0322, 0.0322, 0.057872076)]
+                    double height = 0.05134414899999999
+                    double radius = 0.0322
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.04278679083)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "L_Hand" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.00685, 0, -0.04775)
+            float3 physics:diagonalInertia = (0.0004390217, 0.0002514361, 0.00022389827)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/L_Wrist>
+            float physics:mass = 0.21012172
+            quatf physics:principalAxes = (0.70710677, 0, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 0.73642641834, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "L_Hand_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.0542, 0.0161, 0.0577)
+                    double3 xformOp:translate = (-0.00685, 0, -0.04775)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "L_Hand_geom0"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.0542, 0.0161, 0.0577)
+                    double3 xformOp:translate = (-0.00685, 0, -0.04775)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+        }
+
+        def Xform "R_Thorax" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.0045, -0.04675, -0.011968405)
+            float3 physics:diagonalInertia = (0.0014244772, 0.001013859, 0.001013859)
+            float physics:mass = 1.0700058
+            quatf physics:principalAxes = (0.7334081, 0.09238963, -0.08417516, 0.6682)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.05571645261, -0.0803, 1.3839368104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "R_Thorax_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0516, -0.0516, -0.08068023), (0.0516, 0.0516, 0.08068023)]
+                    double height = 0.05816046357157002
+                    uniform token purpose = "guide"
+                    double radius = 0.0516
+                    quatd xformOp:orient = (0.7896008462718012, -0.6107977112622704, 0.058793362581395024, 0)
+                    double3 xformOp:translate = (-0.0045, -0.04675, -0.0119684052505)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "R_Thorax_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0516, -0.0516, -0.08068023), (0.0516, 0.0516, 0.08068023)]
+                    double height = 0.05816046357157002
+                    double radius = 0.0516
+                    quatd xformOp:orient = (0.7896008462718012, -0.6107977112622704, 0.058793362581395024, 0)
+                    double3 xformOp:translate = (-0.0045, -0.04675, -0.0119684052505)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Shoulder" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.1584825)
+            float3 physics:diagonalInertia = (0.009978778, 0.008809919, 0.0029478366)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/R_Thorax>
+            float physics:mass = 1.6651568
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 1.3599999999999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "R_Shoulder_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0524, -0.0524, -0.1349), (0.0524, 0.0524, 0.1349)]
+                    double height = 0.165
+                    uniform token purpose = "guide"
+                    double radius = 0.0524
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1375)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "R_Shoulder_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0524, -0.0524, -0.1349), (0.0524, 0.0524, 0.1349)]
+                    double height = 0.165
+                    double radius = 0.0524
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1375)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Elbow" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, -0.12009895)
+            float3 physics:diagonalInertia = (0.0047357716, 0.0044748983, 0.0007591351)
+            rel physics:filteredPairs = [
+                </smpl_humanoid/bodies/R_Shoulder>,
+                </smpl_humanoid/bodies/R_Wrist>,
+            ]
+            float physics:mass = 0.94970924
+            quatf physics:principalAxes = (0.70710677, 0, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 1.085, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "R_Elbow_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.04065, -0.04065, -0.11955), (0.04065, 0.04065, 0.11955)]
+                    double height = 0.1578
+                    uniform token purpose = "guide"
+                    double radius = 0.04065
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1315)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "R_Elbow_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.04065, -0.04065, -0.11955), (0.04065, 0.04065, 0.11955)]
+                    double height = 0.1578
+                    double radius = 0.04065
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.1315)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Wrist" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.00635, 0, -0.04215)
+            float3 physics:diagonalInertia = (0.00016487796, 0.00016349442, 0.000078210825)
+            float physics:mass = 0.16026486
+            quatf physics:principalAxes = (0.70710677, 0, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 0.822, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Capsule "R_Wrist_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0322, -0.0322, -0.057872076), (0.0322, 0.0322, 0.057872076)]
+                    double height = 0.05134414899999999
+                    uniform token purpose = "guide"
+                    double radius = 0.0322
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.04278679083)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Capsule "R_Wrist_geom0"
+                {
+                    uniform token axis = "Z"
+                    float3[] extent = [(-0.0322, -0.0322, -0.057872076), (0.0322, 0.0322, 0.057872076)]
+                    double height = 0.05134414899999999
+                    double radius = 0.0322
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:translate = (0, 0, -0.04278679083)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+                }
+            }
+        }
+
+        def Xform "R_Hand" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI", "PhysicsFilteredPairsAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (-0.00685, 0, -0.04775)
+            float3 physics:diagonalInertia = (0.0004390217, 0.0002514361, 0.00022389827)
+            rel physics:filteredPairs = </smpl_humanoid/bodies/R_Wrist>
+            float physics:mass = 0.21012172
+            quatf physics:principalAxes = (0.70710677, 0, 0, 0.70710677)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 0.73642641834, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            def Scope "collisions"
+            {
+                def Cube "R_Hand_geom0" (
+                    prepend apiSchemas = ["PhysicsCollisionAPI"]
+                )
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    uniform token purpose = "guide"
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.0542, 0.0161, 0.0577)
+                    double3 xformOp:translate = (-0.00685, 0, -0.04775)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+
+            def Scope "visuals"
+            {
+                def Cube "R_Hand_geom0"
+                {
+                    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                    double size = 2
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (0.0542, 0.0161, 0.0577)
+                    double3 xformOp:translate = (-0.00685, 0, -0.04775)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
+            }
+        }
+
+        def Xform "_joint_frame_L_Hip_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, 0.084, 0.8827000000199999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Hip_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, 0.084, 0.8827000000199999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Hip_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, -0.084, 0.8827000000199999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Hip_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.01089624054, -0.084, 0.8827000000199999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Torso_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.04586645261, 0, 1.0755868105, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Torso_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.04586645261, 0, 1.0755868105, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Spine_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.04476645261, 0, 1.2107868105, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Spine_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.04476645261, 0, 1.2107868105, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Chest_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.01936645261, 0, 1.2636868104999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Chest_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.01936645261, 0, 1.2636868104999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Neck_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06226645261, 0, 1.4775868104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Neck_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06226645261, 0, 1.4775868104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Head_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.010966452610000003, 0, 1.5425868104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_Head_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.010966452610000003, 0, 1.5425868104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Thorax_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.05571645261, 0.0803, 1.3839368104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Thorax_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.05571645261, 0.0803, 1.3839368104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Shoulder_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 1.3599999999999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Shoulder_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 1.3599999999999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Elbow_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 1.085, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Elbow_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 1.085, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Wrist_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 0.822, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Wrist_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 0.822, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Hand_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 0.73642641834, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_L_Hand_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, 0.1738, 0.73642641834, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Thorax_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.05571645261, -0.0803, 1.3839368104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Thorax_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.05571645261, -0.0803, 1.3839368104999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Shoulder_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 1.3599999999999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Shoulder_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 1.3599999999999999, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Elbow_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 1.085, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Elbow_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 1.085, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Wrist_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 0.822, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Wrist_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 0.822, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Hand_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 0.73642641834, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Xform "_joint_frame_R_Hand_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            point3f physics:centerOfMass = (0, 0, 0)
+            float3 physics:diagonalInertia = (1e-9, 1e-9, 1e-9)
+            float physics:mass = 0.000001
+            quatf physics:principalAxes = (1, 0, 0, 0)
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.06471645261, -0.1738, 0.73642641834, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    def Scope "joints"
+    {
+        def PhysicsRevoluteJoint "L_Hip_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Pelvis>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Hip_0>
+            point3f physics:localPos0 = (0.01089624, 0.084, -0.09046534)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, -0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, -0, 0, 0.70710677)
+            float physics:lowerLimit = -142.5
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "L_Hip_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Hip_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Hip_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -30
+            float physics:upperLimit = 45
+        }
+
+        def PhysicsRevoluteJoint "L_Hip_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Hip_1>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Hip>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -45
+            float physics:upperLimit = 45
+        }
+
+        def PhysicsRevoluteJoint "L_Knee_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Hip>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Knee>
+            point3f physics:localPos0 = (0, 0, -0.408)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.050001696, 0.7053367)
+            quatf physics:localRot1 = (0.70710677, 0, -0.050001696, 0.7053367)
+            float physics:lowerLimit = -12
+            float physics:upperLimit = 139.8
+        }
+
+        def PhysicsRevoluteJoint "L_Ankle_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Knee>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Talus>
+            point3f physics:localPos0 = (0, 0, -0.396)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.6689492, -0, 0.13007121, 0.7318391)
+            quatf physics:localRot1 = (0.6689492, -0, 0.13007121, 0.7318391)
+            float physics:lowerLimit = -25
+            float physics:upperLimit = 58.35
+        }
+
+        def PhysicsRevoluteJoint "L_Subtalar_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Talus>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Ankle>
+            point3f physics:localPos0 = (-0.036695883, 0.005959225, -0.042514328)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.9452989, 0, -0.3198708, -0.06397395)
+            quatf physics:localRot1 = (0.9452989, 0, -0.3198708, -0.06397395)
+            float physics:lowerLimit = -30
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "L_Toe_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Ankle>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Toe>
+            point3f physics:localPos0 = (0.16112623, 0.007890775, -0.020385671)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.5835412, 0, -0, 0.81208354)
+            quatf physics:localRot1 = (0.5835412, 0, -0, 0.81208354)
+            float physics:lowerLimit = -70
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "R_Hip_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Pelvis>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Hip_0>
+            point3f physics:localPos0 = (0.01089624, -0.084, -0.09046534)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, -0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, -0, 0, 0.70710677)
+            float physics:lowerLimit = -142.5
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "R_Hip_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Hip_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Hip_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -45
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "R_Hip_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Hip_1>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Hip>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -45
+            float physics:upperLimit = 45
+        }
+
+        def PhysicsRevoluteJoint "R_Knee_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Hip>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Knee>
+            point3f physics:localPos0 = (0, 0, -0.408)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, -0, 0.050001696, 0.7053367)
+            quatf physics:localRot1 = (0.70710677, -0, 0.050001696, 0.7053367)
+            float physics:lowerLimit = -12
+            float physics:upperLimit = 139.8
+        }
+
+        def PhysicsRevoluteJoint "R_Ankle_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Knee>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Talus>
+            point3f physics:localPos0 = (0, 0, -0.396)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.7433082, 0, -0.117059164, 0.65862745)
+            quatf physics:localRot1 = (0.7433082, 0, -0.117059164, 0.65862745)
+            float physics:lowerLimit = -25
+            float physics:upperLimit = 58.35
+        }
+
+        def PhysicsRevoluteJoint "R_Subtalar_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Talus>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Ankle>
+            point3f physics:localPos0 = (-0.036695883, -0.005959225, -0.042514328)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.9452989, 0, -0.3198708, 0.06397395)
+            quatf physics:localRot1 = (0.9452989, 0, -0.3198708, 0.06397395)
+            float physics:lowerLimit = -30
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "R_Toe_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Ankle>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Toe>
+            point3f physics:localPos0 = (0.16112623, -0.007890775, -0.020385671)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.81208354, 0, 0, 0.5835412)
+            quatf physics:localRot1 = (0.81208354, 0, 0, 0.5835412)
+            float physics:lowerLimit = -70
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "Torso_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Pelvis>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Torso_0>
+            point3f physics:localPos0 = (-0.045866452, 0, 0.10242148)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -11.8
+            float physics:upperLimit = 16.5
+        }
+
+        def PhysicsRevoluteJoint "Torso_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Torso_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Torso_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -11.666667
+            float physics:upperLimit = 11.666667
+        }
+
+        def PhysicsRevoluteJoint "Torso_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Torso_1>
+            rel physics:body1 = </smpl_humanoid/bodies/Torso>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -15
+            float physics:upperLimit = 15
+        }
+
+        def PhysicsRevoluteJoint "Spine_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Torso>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Spine_0>
+            point3f physics:localPos0 = (0.0011, 0, 0.1352)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -11.8
+            float physics:upperLimit = 16.5
+        }
+
+        def PhysicsRevoluteJoint "Spine_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Spine_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Spine_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -11.666667
+            float physics:upperLimit = 11.666667
+        }
+
+        def PhysicsRevoluteJoint "Spine_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Spine_1>
+            rel physics:body1 = </smpl_humanoid/bodies/Spine>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -15
+            float physics:upperLimit = 15
+        }
+
+        def PhysicsRevoluteJoint "Chest_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Spine>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Chest_0>
+            point3f physics:localPos0 = (0.0254, 0, 0.0529)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -11.8
+            float physics:upperLimit = 16.5
+        }
+
+        def PhysicsRevoluteJoint "Chest_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Chest_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Chest_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -11.666667
+            float physics:upperLimit = 11.666667
+        }
+
+        def PhysicsRevoluteJoint "Chest_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Chest_1>
+            rel physics:body1 = </smpl_humanoid/bodies/Chest>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -15
+            float physics:upperLimit = 15
+        }
+
+        def PhysicsRevoluteJoint "Neck_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Chest>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Neck_0>
+            point3f physics:localPos0 = (-0.0429, 0, 0.2139)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -31.85
+            float physics:upperLimit = 31.85
+        }
+
+        def PhysicsRevoluteJoint "Neck_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Neck_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Neck_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -22.325
+            float physics:upperLimit = 22.325
+        }
+
+        def PhysicsRevoluteJoint "Neck_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Neck_1>
+            rel physics:body1 = </smpl_humanoid/bodies/Neck>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -36.6
+            float physics:upperLimit = 36.6
+        }
+
+        def PhysicsRevoluteJoint "Head_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Neck>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Head_0>
+            point3f physics:localPos0 = (0.0513, 0, 0.065)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -31.85
+            float physics:upperLimit = 31.85
+        }
+
+        def PhysicsRevoluteJoint "Head_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Head_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_Head_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -22.325
+            float physics:upperLimit = 22.325
+        }
+
+        def PhysicsRevoluteJoint "Head_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_Head_1>
+            rel physics:body1 = </smpl_humanoid/bodies/Head>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -36.6
+            float physics:upperLimit = 36.6
+        }
+
+        def PhysicsRevoluteJoint "L_Thorax_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Chest>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Thorax_0>
+            point3f physics:localPos0 = (-0.03635, 0.0803, 0.12025)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -20
+            float physics:upperLimit = 48
+        }
+
+        def PhysicsRevoluteJoint "L_Thorax_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Thorax_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Thorax_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -15
+            float physics:upperLimit = 20
+        }
+
+        def PhysicsRevoluteJoint "L_Thorax_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Thorax_1>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Thorax>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -20
+            float physics:upperLimit = 15
+        }
+
+        def PhysicsRevoluteJoint "L_Shoulder_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Thorax>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Shoulder_0>
+            point3f physics:localPos0 = (-0.009, 0.0935, -0.02393681)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -170.4
+            float physics:upperLimit = 60
+        }
+
+        def PhysicsRevoluteJoint "L_Shoulder_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Shoulder_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Shoulder_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -45
+            float physics:upperLimit = 120
+        }
+
+        def PhysicsRevoluteJoint "L_Shoulder_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Shoulder_1>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Shoulder>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -90
+            float physics:upperLimit = 90
+        }
+
+        def PhysicsRevoluteJoint "L_Elbow_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Shoulder>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Elbow_0>
+            point3f physics:localPos0 = (0, 0, -0.275)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -147.3
+            float physics:upperLimit = 2.75
+        }
+
+        def PhysicsRevoluteJoint "L_Elbow_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Elbow_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Elbow_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "L_Elbow_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Elbow_1>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Elbow>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "L_Wrist_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Elbow>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Wrist_0>
+            point3f physics:localPos0 = (0, 0, -0.263)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -79.45
+            float physics:upperLimit = 87.8
+        }
+
+        def PhysicsRevoluteJoint "L_Wrist_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Wrist_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Wrist_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -87.59
+            float physics:upperLimit = 68.23
+        }
+
+        def PhysicsRevoluteJoint "L_Wrist_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Wrist_1>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Wrist>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -25
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "L_Hand_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/L_Wrist>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Hand_0>
+            point3f physics:localPos0 = (0, 0, -0.085573584)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "L_Hand_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Hand_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_L_Hand_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "L_Hand_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_L_Hand_1>
+            rel physics:body1 = </smpl_humanoid/bodies/L_Hand>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "R_Thorax_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/Chest>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Thorax_0>
+            point3f physics:localPos0 = (-0.03635, -0.0803, 0.12025)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -48
+            float physics:upperLimit = 20
+        }
+
+        def PhysicsRevoluteJoint "R_Thorax_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Thorax_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Thorax_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -15
+            float physics:upperLimit = 20
+        }
+
+        def PhysicsRevoluteJoint "R_Thorax_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Thorax_1>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Thorax>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -15
+            float physics:upperLimit = 20
+        }
+
+        def PhysicsRevoluteJoint "R_Shoulder_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Thorax>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Shoulder_0>
+            point3f physics:localPos0 = (-0.009, -0.0935, -0.02393681)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -170.4
+            float physics:upperLimit = 60
+        }
+
+        def PhysicsRevoluteJoint "R_Shoulder_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Shoulder_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Shoulder_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -120
+            float physics:upperLimit = 45
+        }
+
+        def PhysicsRevoluteJoint "R_Shoulder_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Shoulder_1>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Shoulder>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -90
+            float physics:upperLimit = 90
+        }
+
+        def PhysicsRevoluteJoint "R_Elbow_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Shoulder>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Elbow_0>
+            point3f physics:localPos0 = (0, 0, -0.275)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -147.3
+            float physics:upperLimit = 2.75
+        }
+
+        def PhysicsRevoluteJoint "R_Elbow_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Elbow_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Elbow_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "R_Elbow_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Elbow_1>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Elbow>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "R_Wrist_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Elbow>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Wrist_0>
+            point3f physics:localPos0 = (0, 0, -0.263)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -87.8
+            float physics:upperLimit = 79.45
+        }
+
+        def PhysicsRevoluteJoint "R_Wrist_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Wrist_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Wrist_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -68.23
+            float physics:upperLimit = 87.59
+        }
+
+        def PhysicsRevoluteJoint "R_Wrist_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Wrist_1>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Wrist>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -25
+            float physics:upperLimit = 30
+        }
+
+        def PhysicsRevoluteJoint "R_Hand_x" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/R_Wrist>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Hand_0>
+            point3f physics:localPos0 = (0, 0, -0.085573584)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (1, 0, 0, 0)
+            quatf physics:localRot1 = (1, 0, 0, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "R_Hand_y" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Hand_0>
+            rel physics:body1 = </smpl_humanoid/bodies/_joint_frame_R_Hand_1>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, 0, 0.70710677)
+            quatf physics:localRot1 = (0.70710677, 0, 0, 0.70710677)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+
+        def PhysicsRevoluteJoint "R_Hand_z" (
+            prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+        )
+        {
+            float drive:angular:physics:damping = 0
+            float drive:angular:physics:stiffness = 0
+            uniform token drive:angular:physics:type = "force"
+            uniform token physics:axis = "X"
+            rel physics:body0 = </smpl_humanoid/bodies/_joint_frame_R_Hand_1>
+            rel physics:body1 = </smpl_humanoid/bodies/R_Hand>
+            point3f physics:localPos0 = (0, 0, 0)
+            point3f physics:localPos1 = (0, 0, 0)
+            quatf physics:localRot0 = (0.70710677, 0, -0.70710677, 0)
+            quatf physics:localRot1 = (0.70710677, 0, -0.70710677, 0)
+            float physics:lowerLimit = -0.5
+            float physics:upperLimit = 0.5
+        }
+    }
+}
+

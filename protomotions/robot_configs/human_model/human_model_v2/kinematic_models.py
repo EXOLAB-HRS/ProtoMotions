@@ -10,6 +10,7 @@ from ..common.paths import PACKAGE_ROOT
 KINEMATIC_MJCF = {
     "human_model_v2": "human_model_v2/assets/human_model_v2.xml",
     "human_model_v4_2": "human_model_v4_2/assets/human_model_v4_2.xml",
+    "human_model_v5_0": "human_model_v5_0/assets/human_model_v5_0.xml",
 }
 
 

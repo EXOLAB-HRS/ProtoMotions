@@ -794,8 +794,11 @@ class Simulator(RecordingMixin, ABC):
         # Root pose
         root_pos = torch.zeros(num_envs, 3, device=device, dtype=torch.float32)
         root_pos[:, 2] = self.robot_config.default_root_height
+        # human_model_v5.0 stands with the pelvis tilted: robot_config.default_root_rot (xyzw); other robots identity
+        default_rot = getattr(self.robot_config, "default_root_rot", None)
         root_rot = (
-            torch.tensor([0.0, 0.0, 0.0, 1.0], device=device, dtype=torch.float32)
+            torch.as_tensor([0.0, 0.0, 0.0, 1.0] if default_rot is None else default_rot,
+                            device=device, dtype=torch.float32)
             .unsqueeze(0)
             .repeat(num_envs, 1)
         )  # xyzw

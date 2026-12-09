@@ -310,6 +310,11 @@ def make_pd_action_config(
         torch.device("cpu"),
     )
 
+    table = getattr(robot_config, "pd_action_table", None)
+    if table is not None:
+        # human_model_v5.0: fixed offset (stand pose) / scale table, independent of the joint limits and action_scale
+        pd_action_offset, pd_action_scale = table["offset"].clone(), table["scale"].clone()
+
     joint_names = robot_config.kinematic_info.dof_names
     stiffness = torch.tensor(
         [robot_config.control.control_info[j].stiffness for j in joint_names],
