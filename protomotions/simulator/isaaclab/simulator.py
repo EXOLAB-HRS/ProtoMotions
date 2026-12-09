@@ -560,9 +560,12 @@ class IsaacLabSimulator(Simulator):
         """
         Advance the simulation by stepping for a number of iterations equal to the decimation factor.
         """
+        log_solver = getattr(self, "log_solver_torque", False)
         for idx in range(self.decimation):
             self._apply_control()
             self._scene.write_data_to_sim()
+            if log_solver:
+                qd0 = self._robot.data.joint_vel.clone()
             self._sim.step(render=False)
             if (idx + 1) % self.decimation == 0 and (
                 not self.headless
@@ -570,6 +573,33 @@ class IsaacLabSimulator(Simulator):
             ):
                 self._sim.render()
             self._scene.update(dt=self._sim.get_physics_dt())
+            if log_solver:
+                self._record_solver_torque(idx, qd0)
+
+    def _record_solver_torque(self, idx, qd0) -> None:
+        """human_model_v5.0 (M2): joint torque the PhysX solver transmitted, mean over the substeps of a control step.
+
+        human_solver_torques [N, DOF], common order = get_dof_projected_joint_forces(). PhysX 5.5 manual, "Link incoming
+        joint force": drives, joint limits, joint friction and applied joint forces are included, armature is excluded.
+        So it already is drive + explicit effort + hard-limit reaction - armature * qdd = the human inverse-dynamics moment.
+        human_solver_residual (log_solver_terms = True) = solver - (end-of-substep implicit drive + explicit effort
+        - armature * qdd): expected ~0 away from the joint limits, the hard-limit reaction at a limit.
+        """
+        data, to_common = self._robot.data, self.data_conversion.dof_convert_to_common
+        tau = self._robot.root_physx_view.get_dof_projected_joint_forces()[:, to_common]
+        w = 1.0 / self.decimation
+        self._solver_sum = tau * w if idx == 0 else self._solver_sum + tau * w
+        if getattr(self, "log_solver_terms", False):
+            q, qd, cap = data.joint_pos[:, to_common], data.joint_vel[:, to_common], data.joint_effort_limits[:, to_common]
+            drive = self._common_p_gains * (data.joint_pos_target[:, to_common] - q) - self._common_d_gains * qd
+            drive = torch.maximum(torch.minimum(drive, cap), -cap)
+            qdd = (data.joint_vel - qd0)[:, to_common] / self._sim.get_physics_dt()
+            res = (tau - drive - self.human_passive_torques + data.joint_armature[:, to_common] * qdd) * w
+            self._solver_res = res if idx == 0 else self._solver_res + res
+            if idx + 1 == self.decimation:
+                self.human_solver_residual = self._solver_res
+        if idx + 1 == self.decimation:
+            self.human_solver_torques = self._solver_sum
 
     def _apply_simulator_pd_targets(self, pd_targets: torch.Tensor) -> None:
         """Applies PD position targets using IsaacLab's internal PD controller."""

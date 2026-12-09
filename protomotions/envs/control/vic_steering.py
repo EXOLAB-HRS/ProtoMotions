@@ -736,6 +736,11 @@ class VicSteeringConfig(CadenceGaitPercentSteeringConfig):
     # per vic joint. Empty = the joint effort limit (as before). v3.6 raises the effort limits to young-adult maximal
     # strength; the recipe pins this to the v3.5 limits so the same action gives the same torque and cost.
     v4_tau_norm: tuple = ()
+    # human_model_v5.0 (M2): tau_max of the v4 co-contraction level and effort cost only (empty = the action scale above).
+    v4_cost_tau_norm: tuple = ()
+    # human_model_v5.0 (M2): leg moment of the moment / kinetic / strategy rewards. "estimate" = start-of-substep active
+    # estimate + passive springs (unchanged); "solver" = simulator.human_solver_torques (isaaclab _record_solver_torque).
+    v4_moment_source: str = "estimate"
     # 2026-11-07 candidate (user: "팔이랑 머리는 왜 저렇게 이상하게 움직이지? ... 다음 학습부터는 이것도 잘 맞추게"; default off):
     # human arm-swing profile reward vic_upper_prior (Lencioni 2019 train5 table, rad), off when v4_upper_table is "".
     v4_upper_table: str = ""
@@ -774,6 +779,16 @@ class VicSteering(CadenceGaitPercentSteering):
             assert len(c.v4_tau_norm) == J, "v4_tau_norm needs one value per vic joint"
             tau_max = torch.tensor(c.v4_tau_norm, device=dev, dtype=torch.float)
         self._k_old, self._b_old, self._tau_max = k_old, b_old, tau_max
+        self._tau_cost = tau_max
+        if c.v4_cost_tau_norm:
+            assert len(c.v4_cost_tau_norm) == J, "v4_cost_tau_norm needs one value per vic joint"
+            self._tau_cost = torch.tensor(c.v4_cost_tau_norm, device=dev, dtype=torch.float)
+        if c.v4_moment_source not in ("estimate", "solver"):
+            raise ValueError("v4_moment_source must be 'estimate' or 'solver'")
+        if c.v4_moment_source == "solver":
+            if not hasattr(sim, "_record_solver_torque"):
+                raise ValueError("v4_moment_source 'solver' runs on IsaacLab only")
+            sim.log_solver_torque = True
         lk_h = torch.zeros(J, 3, device=dev)
         lb_h = torch.zeros(J, 3, device=dev)
         half = torch.zeros(J, 3, device=dev)       # log half-width of the tolerated band
@@ -1536,7 +1551,7 @@ class VicSteering(CadenceGaitPercentSteering):
         src = getattr(sim, "human_active_torques", None)
         tau_abs = src[:, self._idx].detach().abs() if src is not None and src.shape[0] == len(fresh) \
             else torch.zeros_like(q)
-        tau_co, self._v4_u = vic4_coactivation(kp, self._v4_c, tau_abs, self._tau_max)
+        tau_co, self._v4_u = vic4_coactivation(kp, self._v4_c, tau_abs, self._tau_cost)
         k_eff, b_eff = (self._see_series_k(kp) if c.v4_imp_see_series else kp) + k_pass, kd + b_pass
         out = vic4_dead_zone(torch.log(k_eff), lk_c, h)
         self._band = (out / math.log(2.0)).clamp(max=4.0).mean(-1)
@@ -1549,7 +1564,7 @@ class VicSteering(CadenceGaitPercentSteering):
             self._imp = torch.exp(-((out / c.v4_imp_scale) ** 2).mean(-1))
         self._cocon = self._v4_u.mean(-1)
         tau = kp * err - kd * qd + self._bv() * prior + sim.vic_ff_res[:, self._idx]
-        self._effort = ((tau / self._tau_max) ** 2).clamp(max=4.0).mean(-1)
+        self._effort = ((tau / self._tau_cost) ** 2).clamp(max=4.0).mean(-1)
         pw = self._joint_power(tau, qd)[:, self._sag]
         self._metab = (pw.clamp(min=0).sum(-1) / 0.25 + (-pw).clamp(min=0).sum(-1) / 1.20) / self._bw
         state = w.argmax(-1)                                     # for logs only (dominant weight)
@@ -1620,6 +1635,9 @@ class VicSteering(CadenceGaitPercentSteering):
             self._mom_idx = torch.tensor([[c.vic_joints.index(f"{l}_{j}") for j in ("Hip_y", "Knee_y", "Ankle_y")]
                                           for l in ("L", "R")], device=self._tar_speed.device)
         sim = self.env.simulator
+        if c.v4_moment_source == "solver":
+            src = getattr(sim, "human_solver_torques", None)
+            return None if src is None else src[:, self._idx].float()[:, self._mom_idx] / c.body_mass
         src = getattr(sim, "human_active_torques", None)
         if src is None or src.shape[0] != n:
             return None
