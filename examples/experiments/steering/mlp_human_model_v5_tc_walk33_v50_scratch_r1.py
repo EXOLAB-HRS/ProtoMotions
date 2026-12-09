@@ -8,6 +8,8 @@ Commands are the v4.2 run's (COMMANDS below, compared with its record by the lau
 protomotions/envs/control/human_target_steering.py. Arm and head terms are on in both stages (project rule 2026-11-09); the arm
 term keeps the name vic_upper_prior but now scores the e10 arm amplitude band and arm timing, not the old Lencioni arm table.
 
+Review r1 (2026-12-09): human_angles and step_width are in stage 1 (the gate already zeroes standing and marching, and stage 1
+otherwise had no leg-shape signal); commands start at 0.3 m/s (v4.2: 0.2) so every walking command is gated.
 Stage 1 -> 2 when, after epoch 200, steady walking samples have speed ratio > 0.7 and stepping > 0.8 for 20 epochs; the human
 target terms then ramp in over 300 epochs. No forced switch: still stage 1 at epoch 3000 = the run stops and counts as failed.
 
@@ -35,7 +37,7 @@ FOOT_SENSORS = ["L_Ankle", "L_Toe", "R_Ankle", "R_Toe"]
 DISC_DROP = ("Torso", "Spine", "Chest", "Neck", "L_Thorax", "R_Thorax", "L_Shoulder", "R_Shoulder")
 RATIO_RANGE, MIN_SPEED, CADENCE_LAW = (0.8, 1.35), 0.3, (0.810, 0.791)
 COMMANDS = dict(
-    tar_speed_min=0.2, tar_speed_max=1.6, heading_change_steps_min=90, heading_change_steps_max=181, random_heading_probability=0.0,
+    tar_speed_min=0.3, tar_speed_max=1.6, heading_change_steps_min=90, heading_change_steps_max=181, random_heading_probability=0.0,
     standard_heading_change=0.5, standard_speed_change=0.5, stop_probability=0.3, enable_rand_facing=False, fixed_fraction=0.3,
     turn_fraction=0.1, acceleration_min=0.4, acceleration_max=0.8, speed_anchor_targets=(0.4, 1.0, 1.4, 1.6),
     speed_anchor_probability=0.5, acceleration_anchor_targets=(0.4, 0.8), acceleration_anchor_probability=0.7,
@@ -53,11 +55,11 @@ REWARDS = {
     "cadence_phase_contact": ("ht_clock", 0.1, 1, "gait clock, v4.2 weight"),
     "vic_upper_prior": ("ht_arm", 0.3, 1, "arm amplitude band and timing, v4.2 arm weight (arm rule)"),
     "trunk_posture": ("ht_trunk", 0.3, 1, "same as arms; on from stage 1 because AMP no longer sees the trunk"),
-    "human_angles": ("ht_angles", 0.5, 2, "joint and pelvis angles"),
+    "human_angles": ("ht_angles", 0.5, 1, "joint and pelvis angles"),
     "human_moments": ("ht_moments", 0.5, 2, "joint moments, equal to the angles"),
     "ground_force": ("ht_ground", 0.4, 2, "GRF and CoP; a little less because moments already depend on them"),
     "knee_landing": ("ht_knee_landing", 0.2, 2, "one number per stride"),
-    "step_width": ("ht_step_width", 0.3, 2, "one number per step, raised because the last policy was at twice the human width"),
+    "step_width": ("ht_step_width", 0.3, 1, "one number per step, raised because the last policy was at twice the human width"),
 }
 HEADING_WEIGHT, HEAD_WEIGHT = 0.3, 0.15               # both as v4.2 (heading: direction, facing, sideways drift)
 

@@ -17,8 +17,10 @@ Earlier human priors returned 1 for an invalid phase, so standing under a walkin
 Kernel: K = 1 / (1 + z^2 / 2), z = error / tolerance; 1 SD 0.67, 2 SD 0.33, 6 SD 0.05, so far errors keep a gradient.
 Angles, moments and trunk: 2/3 K(shape) + 1/3 K(offset), with z^2 averaged over the joints first, so one joint far off is not
 hidden by the others. offset = mean of the last whole stride, shape = value - that mean, each with its own tolerance.
-Tolerances are multiplied by the e10 validity factor of the commanded speed (0 = score off = 1, still gated) and by
-1 + 2 |rho* - 1| for an unnatural commanded cadence (engineering choice: the targets hold for natural cadence).
+Tolerances are multiplied by the e10 validity factor of the commanded speed and by 1 + 2 |rho* - 1| for an unnatural commanded
+cadence (engineering choice: the targets hold for natural cadence). Below LOW_SPEED_FLOOR (0.4-0.5 m/s, where e10 switches the
+targets off) the 0.6 m/s targets are used with LOW_SPEED_TOL x tolerance (engineering choice, review_r1 item 2; the target file
+is unchanged).
 """
 from dataclasses import dataclass
 import csv
@@ -37,6 +39,7 @@ RING = 96                                                       # control steps 
 SPEED_BINS = (0.3, 0.5, 0.8, 1.0, 1.2, 1.4, 1.61)
 AMP_V, AMP_RHO, AMP_YAW = (0., .4, .65, .9, 1.1, 1.3, 1.5), (.875, 1., 1.125, 1.275), (.125, .5)
 N_ANG, N_MOM, N_TRK = 7, 4, 4
+LOW_SPEED_FLOOR, LOW_SPEED_TOL = 0.6, 1.5
 # offsets scored in the angle term: hip, knee, ankle, pelvis tilt. Not adduction (step width decides it: the model's hips are
 # narrower than people's) and not pelvis obliquity / rotation (0 by symmetry).
 ANGLE_OFFSETS = (0, 1, 2, 4)
@@ -336,7 +339,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         # forces and torques are means over the last control step; kinematics are read at its end (half a step later)
         pk = ((pct + 0.5 / stride).clamp(0, 1) * 100).round().long()
         pf = (pct.clamp(0, 1) * 100).round().long()
-        sp = self._tar_speed.clamp(T["speed"][0], T["speed"][-1])
+        sp = self._tar_speed.clamp(max(float(T["speed"][0]), LOW_SPEED_FLOOR), float(T["speed"][-1]))
         i = (torch.bucketize(sp, T["speed"], right=True) - 1).clamp(0, len(T["speed"]) - 2)
         a = (sp - T["speed"][i]) / (T["speed"][i + 1] - T["speed"][i])
         near = torch.where(a < 0.5, i, i + 1)
@@ -348,6 +351,8 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
 
         wide = 1 + c.ratio_tolerance_gain * (self.target_ratio() - 1).abs()
         fa, fk = T["factor_angle"][near], T["factor_kinetic"][near]
+        low = self._tar_speed < LOW_SPEED_FLOOR - 0.05                 # nearest table speed would be 0.4 / 0.5 (factor 0 there)
+        fa, fk = torch.where(low, LOW_SPEED_TOL, fa), torch.where(low, LOW_SPEED_TOL, fk)
         on_a, on_k = (fa > 0)[:, None], (fk > 0)[:, None]
         ka, kk = (fa.clamp_min(1) * wide)[:, None, None], (fk.clamp_min(1) * wide)[:, None, None]
         ang, mom, trk = self._sig.split((N_ANG, N_MOM, N_TRK), -1)
