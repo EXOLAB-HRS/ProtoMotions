@@ -205,11 +205,12 @@
    "gain_source_v42": "Head_z"
   },
   "L_Thorax_x": {
-   "offset_deg": 0.0,
+   "offset_deg": 2.0,
    "scale_deg": 52.8,
-   "kp": 13.333333333333334,
-   "kd": 1.3333333333333335,
-   "gain_source_v42": "L_Thorax_x"
+   "kp": 100.0,
+   "kd": 10.0,
+   "gain_source_v42": "L_Thorax_x",
+   "note": "engineering choice 2026-12-09 (e09 review_r1 item 2): holds the arm weight (3.4 N m) with about 2 deg sag; not a human measurement"
   },
   "L_Thorax_y": {
    "offset_deg": 0.0,
@@ -233,11 +234,12 @@
    "gain_source_v42": "L_Shoulder_z"
   },
   "L_Shoulder_x": {
-   "offset_deg": 0.7,
+   "offset_deg": 8.0,
    "scale_deg": 180.0,
    "kp": 53.86666666666667,
    "kd": 5.386666666666667,
-   "gain_source_v42": "L_Shoulder_x"
+   "gain_source_v42": "L_Shoulder_x",
+   "note": "engineering choice 2026-12-09 (e09 review_r1 item 2): 8 deg abduction keeps the wrist off the thigh; not a human measurement"
   },
   "L_Shoulder_z": {
    "offset_deg": 0.0,
@@ -310,11 +312,12 @@
    "gain_source_v42": "L_Hand_y"
   },
   "R_Thorax_x": {
-   "offset_deg": 0.0,
+   "offset_deg": -2.0,
    "scale_deg": 52.8,
-   "kp": 13.333333333333334,
-   "kd": 1.3333333333333335,
-   "gain_source_v42": "R_Thorax_x"
+   "kp": 100.0,
+   "kd": 10.0,
+   "gain_source_v42": "R_Thorax_x",
+   "note": "engineering choice 2026-12-09 (e09 review_r1 item 2): holds the arm weight (3.4 N m) with about 2 deg sag; not a human measurement"
   },
   "R_Thorax_y": {
    "offset_deg": 0.0,
@@ -338,11 +341,12 @@
    "gain_source_v42": "R_Shoulder_z"
   },
   "R_Shoulder_x": {
-   "offset_deg": -0.7,
+   "offset_deg": -8.0,
    "scale_deg": 180.0,
    "kp": 53.86666666666667,
    "kd": 5.386666666666667,
-   "gain_source_v42": "R_Shoulder_x"
+   "gain_source_v42": "R_Shoulder_x",
+   "note": "engineering choice 2026-12-09 (e09 review_r1 item 2): 8 deg abduction keeps the wrist off the thigh; not a human measurement"
   },
   "R_Shoulder_z": {
    "offset_deg": 0.0,

@@ -16,6 +16,7 @@ Assets: assets/human_model_v5_0.xml (kinematic + dynamic MJCF, also the robot as
 assets/human_model_v5_0.usda written from it by build_assets.py.
 """
 import json
+import math
 import os
 from copy import deepcopy
 from pathlib import Path
@@ -30,6 +31,10 @@ MODEL = {
     "kinematic_model_id": PROFILE_ID,
 }
 CONTACT_CAPACITY = 16                     # contact points buffered per foot link (4 spheres + foot_core on an Ankle link)
+# Engineering choice, not a human measurement (2026-12-09, e09 review_r1 item 2): the stand / reset pose holds the arms at 8 deg
+# abduction, like the PD offset in pd_v5_0.json, so the wrist clears the thigh. The MJCF keyframe keeps 0.8 deg (its SHA is
+# pinned by the motion pack).
+STAND_SHOULDER_ABDUCTION_DEG = 8.0
 OLD_BODY_ENV = ("HC_TRAIN_ARM_SHIFT_END", "HC_ARM_FIX")      # move Shoulder_x in the old T-pose zero
 
 
@@ -80,6 +85,8 @@ def robot_config():
     from protomotions.robot_configs.smpl import SmplRobotConfig
     from ..common.integration import apply_metadata
     height, quat, pose = stand_keyframe()
+    pose["L_Shoulder_x"] = math.radians(STAND_SHOULDER_ABDUCTION_DEG)
+    pose["R_Shoulder_x"] = -math.radians(STAND_SHOULDER_ABDUCTION_DEG)
     robot = SmplRobotConfig(
         human_model_profile=PROFILE_ID, human_model_usd_joint_mode="anatomical",
         human_model_parameters=human_model_parameters(),

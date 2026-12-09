@@ -46,7 +46,10 @@ def test_stand_pose_and_dof_order(robot):
     key = m.key("stand").qpos
     names = robot.kinematic_info.dof_names
     assert names == [m.joint(j).name for j in range(m.njnt) if m.jnt_type[j] == 3]
-    assert torch.allclose(robot.default_dof_pos.double(), torch.tensor(key[7:]), atol=1e-7)
+    want = torch.tensor(key[7:])                             # keyframe, except the 8 deg arm abduction (engineering choice)
+    for side, sign in (("L", 1), ("R", -1)):
+        want[names.index(f"{side}_Shoulder_x")] = sign * math.radians(MC.STAND_SHOULDER_ABDUCTION_DEG)
+    assert torch.allclose(robot.default_dof_pos.double(), want, atol=1e-7)
     assert robot.default_root_height == pytest.approx(key[2])
     assert torch.allclose(robot.default_root_rot.double(), torch.tensor(key[[4, 5, 6, 3]]), atol=1e-7)
     deg = {n: math.degrees(float(robot.default_dof_pos[i])) for i, n in enumerate(names)}
@@ -95,7 +98,12 @@ def test_pd_action_table_and_gains(robot):
     target = normalized_pd_fixed_gains_action(torch.zeros(1, 59), **cfg)["processed_action"][0]
     table, names = MC.pd_table(), robot.kinematic_info.dof_names
     assert torch.allclose(torch.rad2deg(target), torch.tensor([table[n]["offset_deg"] for n in names]), atol=1e-4)
-    assert float((target - robot.default_dof_pos).abs().max()) < math.radians(0.11)       # 0.7 vs 0.8 deg shoulder
+    gap = torch.rad2deg(target - robot.default_dof_pos).abs()
+    thorax = [names.index(f"{s}_Thorax_x") for s in "LR"]                # 2 deg elevation target against the arm weight
+    assert torch.allclose(gap[thorax], torch.tensor(2.0), atol=1e-4)
+    gap[thorax] = 0
+    assert float(gap.max()) < 0.01
+    assert robot.control.control_info["L_Thorax_x"].stiffness == 100 and robot.control.control_info["R_Thorax_x"].damping == 10
     info = robot.control.control_info
     assert info["L_Elbow_y"].stiffness == pytest.approx(35.467, abs=.01) and info["L_Elbow_z"].stiffness == 0
     assert info["R_Wrist_z"].stiffness == pytest.approx(6.52) and info["Neck_y"].damping == pytest.approx(4.0)
@@ -129,3 +137,25 @@ def test_no_filter_names_the_articulation_root():
     assert text.count("/collisions/Pelvis_geom0>") >= 10 and text.count("</smpl_humanoid/bodies/Pelvis>,") == 0
     pelvis = text.split('def Xform "Pelvis"')[1].split("{")[0]
     assert "PhysicsArticulationRootAPI" in pelvis and "FilteredPairs" not in pelvis
+
+
+def test_tendon_substep_takes_fixed_pd_gains(robot):
+    """Fixed PD keeps [DOF] gains: the ankle tendon substep must give the same result as with expanded [N, DOF] gains."""
+    from types import SimpleNamespace
+    from protomotions.robot_configs.human_model.common import series_elastic
+    from protomotions.robot_configs.human_model.common.dynamics import HumanJointModel
+    names = list(robot.kinematic_info.dof_names)
+    out = []
+    for expand in (False, True):
+        see = series_elastic.build(robot.human_model_parameters["series_elastic"], names, 3, "cpu")
+        torch.manual_seed(0)
+        q, qd, cmd = (0.1 * torch.randn(3, 59) for _ in range(3))
+        kp = torch.tensor([robot.control.control_info[n].stiffness for n in names], dtype=torch.float32)
+        kd = 0.1 * kp
+        if expand:
+            kp, kd = kp.expand(3, 59).clone(), kd.expand(3, 59).clone()
+        cap = torch.full((3, 59), 100.0)
+        z = torch.zeros(3, 59)
+        out.append(HumanJointModel._see_substep(SimpleNamespace(see=see), q, qd, cmd, kp, kd, None, None, None, cap, cap, cap, z, z, z, 1 / 240))
+    for a, b in zip(*out):
+        assert torch.equal(a, b)

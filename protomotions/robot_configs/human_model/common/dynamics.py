@@ -682,6 +682,7 @@ class HumanJointModel:
         Returns (drive cap, active joint torque, explicit effort) with the SEE columns replaced.
         """
         i = self.see.idx
+        kp, kd = kp.expand_as(q), kd.expand_as(q)      # fixed PD keeps [DOF] gains; the VIC path already has [N, DOF]
         ff_ce = torch.zeros_like(q) if ff is None else ff
         kp_ce, kd_ce = kp, kd
         if kgap is not None:

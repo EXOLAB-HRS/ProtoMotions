@@ -155,7 +155,7 @@
   },
   "pd_table": {
    "path": "profiles/pd_v5_0.json",
-   "sha256": "ec338f6c47e43a71cc7c9a5d1eac31b07bb1813951c71f4a0e32208775c1d154"
+   "sha256": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"
   }
  },
  "outputs": {
