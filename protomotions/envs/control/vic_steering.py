@@ -1554,7 +1554,7 @@ class VicSteering(CadenceGaitPercentSteering):
         src = getattr(sim, "human_active_torques", None)
         tau_abs = src[:, self._idx].detach().abs() if src is not None and src.shape[0] == len(fresh) \
             else torch.zeros_like(q)
-        tau_co, self._v4_u = vic4_coactivation(kp, self._v4_c, tau_abs, self._tau_cost)
+        tau_co, self._v4_u = vic4_coactivation(kp, self._v4_c, tau_abs, getattr(self, "_tau_cost", self._tau_max))
         k_eff, b_eff = (self._see_series_k(kp) if c.v4_imp_see_series else kp) + k_pass, kd + b_pass
         out = vic4_dead_zone(torch.log(k_eff), lk_c, h)
         self._band = (out / math.log(2.0)).clamp(max=4.0).mean(-1)
@@ -1567,7 +1567,7 @@ class VicSteering(CadenceGaitPercentSteering):
             self._imp = torch.exp(-((out / c.v4_imp_scale) ** 2).mean(-1))
         self._cocon = self._v4_u.mean(-1)
         tau = kp * err - kd * qd + self._bv() * prior + sim.vic_ff_res[:, self._idx]
-        self._effort = ((tau / self._tau_cost) ** 2).clamp(max=4.0).mean(-1)
+        self._effort = ((tau / getattr(self, "_tau_cost", self._tau_max)) ** 2).clamp(max=4.0).mean(-1)
         pw = self._joint_power(tau, qd)[:, self._sag]
         self._metab = (pw.clamp(min=0).sum(-1) / 0.25 + (-pw).clamp(min=0).sum(-1) / 1.20) / self._bw
         state = w.argmax(-1)                                     # for logs only (dominant weight)
