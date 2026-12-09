@@ -114,6 +114,11 @@ class HumanTargetSteeringConfig(CadenceGaitPercentSteeringConfig):
     max_pct: float = 1.3
     ratio_tolerance_gain: float = 2.0
     human_f0: tuple = (0.838, 0.838)        # people's cadence steps/s = a v + b (e10 r2, SD 0.089): logged only
+    # Fine-tune option (v50 ft, 2026-12-10; default = the v5.0 scratch r1 reward):
+    # cadence_linear_mix m > 0: cadence score = (1 - m) exp(-z^2) + m clamp(1 - |f - f*| / f*, 0, 1), z = (f - f*) / (0.15 f*).
+    #   Why: s3101 steps at 2.1 /s at every speed; at <= 1.0 m/s z = 2-6, exp(-z^2) < 0.02 with no gradient, so a larger weight alone
+    #   cannot pull it back. Same form as speed_tracking (0.5 linear + 0.5 Gaussian).
+    cadence_linear_mix: float = 0.0
 
 
 class HumanTargetSteering(CadenceGaitPercentSteering):
@@ -383,11 +388,18 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         f_ratio = (self._measured - f_cmd) / (0.15 * f_cmd)
         self._scores = dict(
             speed_tracking=0.5 * match + 0.5 * torch.exp(-(err / 0.1) ** 2),
-            cadence=self.gate(torch.exp(-f_ratio ** 2), self._strikes >= max(2, c.cadence_intervals)),
+            cadence=self.gate(self._cadence_score(f_ratio, f_cmd), self._strikes >= max(2, c.cadence_intervals)),
             arm=self.gate(arm, valid), trunk=self.gate(trunk, valid, upright),
             angles=self.gate(angles, valid), knee_landing=self.gate(knee, valid), moments=self.gate(moments, valid),
             ground=self.gate(ground, valid), step_width=self.gate(width, self._flat_ok.all(-1) & valid.any(-1)))
         return self._scores
+
+    def _cadence_score(self, f_ratio: Tensor, f_cmd: Tensor) -> Tensor:
+        m = self.config.cadence_linear_mix
+        g = torch.exp(-f_ratio ** 2)
+        if m <= 0:
+            return g
+        return (1 - m) * g + m * (1 - (self._measured - f_cmd).abs() / f_cmd.clamp_min(1e-6)).clamp(0, 1)
 
     def populate_context(self, ctx):
         super().populate_context(ctx)
