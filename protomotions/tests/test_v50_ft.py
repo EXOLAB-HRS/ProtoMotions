@@ -48,3 +48,13 @@ def test_symmetry_reuses_v4_methods_and_v50_joints():
         else:
             assert rng[f"R_{j}"] == (lo, hi), j
     assert ("Elbow_y", 1.0, 6.0) in V50_SYM_JOINTS and rng["L_Elbow_z"] == (-0.5, 0.5)
+
+
+def test_elbow_term_off_by_default_and_band():
+    from protomotions.envs.control.human_target_steering import elbow_score
+    assert HumanTargetSteeringConfig().elbow_free == ()
+    e = torch.tensor([[0.0, 2.0], [22.0, 41.0], [32.0, 47.0]])              # s3101 (straight), band edges, people mean and +6
+    assert torch.all(elbow_score(e, (), 6.0) == 1.0)                         # off: scratch r1 reward unchanged
+    s = elbow_score(e, (22.0, 41.0), 6.0)
+    assert torch.all(s[1] == 1.0) and float(s[2, 0]) == 1.0 and math.isclose(float(s[2, 1]), 1 / 1.5, rel_tol=1e-6)
+    assert float(s[0, 0]) < 0.15 and s[0, 1] > s[0, 0]                       # straight elbow scores low, with a slope toward the band

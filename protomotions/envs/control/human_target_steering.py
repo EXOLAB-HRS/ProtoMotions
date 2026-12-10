@@ -55,6 +55,14 @@ def split_score(z_shape: Tensor, z_offset: Tensor) -> Tensor:
     return (2 * k(z_shape) + k(z_offset)) / 3
 
 
+def elbow_score(mean_deg: Tensor, free, sd: float) -> Tensor:
+    """1 inside the free band of the stride-mean elbow flexion, K(distance / sd) outside; all 1 when the band is empty (off)."""
+    if not free:
+        return torch.ones_like(mean_deg)
+    lo, hi = free
+    return kernel((torch.relu(lo - mean_deg) + torch.relu(mean_deg - hi)) / sd)
+
+
 def value_reward(value: Tensor) -> Tensor:
     return value
 
@@ -119,6 +127,12 @@ class HumanTargetSteeringConfig(CadenceGaitPercentSteeringConfig):
     #   Why: s3101 steps at 2.1 /s at every speed; at <= 1.0 m/s z = 2-6, exp(-z^2) < 0.02 with no gradient, so a larger weight alone
     #   cannot pull it back. Same form as speed_tracking (0.5 linear + 0.5 Gaussian).
     cadence_linear_mix: float = 0.0
+    # Elbow option (v50 elbow, 2026-12-11; default () = term off, score 1): elbow_free = (lo, hi) deg of elbow flexion
+    # (-Elbow_y), no penalty inside; outside, score = K(distance / elbow_sd). Scored on the mean over the last stride of each arm
+    # (the arm opposite to the landing leg, as the amplitude). Why: the arm term reads only the shoulder (amplitude, timing);
+    # scratch r1 s3101 walks with straight elbows (cycle mean 0-2 deg, at the extension limit), people 32 +- 6 deg.
+    elbow_free: tuple = ()
+    elbow_sd: float = 6.0
 
 
 class HumanTargetSteering(CadenceGaitPercentSteering):
@@ -145,6 +159,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._trk_sign = torch.cat([tr, torch.ones(2, 1, device=dev)], 1)                                     # + lean_world
         self._trk_dof = torch.tensor([[names.index(f"{b}_{a}") for b in d["trunk_hinges"]] for a in "yxz"], device=dev)
         self._sh_dof = torch.tensor([names.index(f"{s}_Shoulder_y") for s in SIDES], device=dev)
+        self._el_dof = torch.tensor([names.index(f"{s}_Elbow_y") for s in SIDES], device=dev)
         self._talus = torch.tensor([bodies.index(f"{s}_Talus") for s in SIDES], device=dev)
         if config.amp_weight_file:
             self._amp_tab = tuple(t.to(dev) for t in amp_weight_table(config.amp_weight_file))
@@ -158,14 +173,15 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._stance_n, self._stance_pct = z(2), z(2)
         self._frc = z(2, 5)                                        # GRF fwd, medial, up (BW); CoP fwd, medial (m)
         self._knee_land, self._arm_amp, self._arm_lag = z(2), z(2), z(2)
+        self._elbow_mean = z(2)                                    # deg flexion, last stride, [landing leg] = opposite arm
         self._flat_xy, self._flat_ok, self._flat_done = z(2, 2), torch.zeros(n, 2, dtype=torch.bool, device=dev), torch.zeros(n, 2, dtype=torch.bool, device=dev)
         self._width = z()
-        self._ring, self._ring_i = z(RING, 4), 0
+        self._ring, self._ring_i = z(RING, 6), 0
         self._prev_theta, self._yaw_rate = z(), z()
         self._scores = {}
         self._log_n = len(SPEED_BINS) - 1
         self._bins = torch.zeros(self._log_n, 5, device=dev)       # count, v, v*, cadence, no-step
-        self._acc = torch.zeros(14, device=dev, dtype=torch.float64)
+        self._acc = torch.zeros(15, device=dev, dtype=torch.float64)
         self._log_cache = {}
         self._sim_ready = False
 
@@ -196,7 +212,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
             return
         self._cmd_history[env_ids] = self._tar_speed[env_ids, None]
         for b in (self._walk_start, self._unloaded, self._cyc_sum, self._cyc_n, self._cyc_mean, self._stance_n, self._stance_pct,
-                  self._knee_land, self._arm_amp, self._arm_lag, self._width, self._ring, self._yaw_rate, self._frc, self._sig):
+                  self._knee_land, self._arm_amp, self._arm_lag, self._elbow_mean, self._width, self._ring, self._yaw_rate, self._frc, self._sig):
             b[env_ids] = 0.0
         self._flat_ok[env_ids] = False
         self._flat_done[env_ids] = False
@@ -274,7 +290,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._cyc_mean[:] = torch.where(whole[..., None], self._cyc_sum / self._cyc_n.clamp_min(1)[..., None], self._cyc_mean)
         self._stance_pct[:] = torch.where(whole, 100 * self._stance_n / stride.clamp_min(1), self._stance_pct)
         self._knee_land[:] = torch.where(landed, ang[..., 1], self._knee_land)
-        self._ring[:, self._ring_i] = torch.cat([-deg[:, self._sh_dof], ang[..., 0]], -1)                     # shoulder, hip flexion
+        self._ring[:, self._ring_i] = torch.cat([-deg[:, self._sh_dof], ang[..., 0], -deg[:, self._el_dof]], -1)   # shoulder, hip, elbow flexion
         self._arm_events(whole & (stride <= RING), stride)
         self._ring_i = (self._ring_i + 1) % RING
         keep = (~landed).float()
@@ -312,6 +328,8 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
             ok = whole[:, leg]
             self._arm_amp[:, leg] = torch.where(ok, amp, self._arm_amp[:, leg])
             self._arm_lag[:, leg] = torch.where(ok, lag, self._arm_lag[:, leg])
+            elbow = (self._ring[:, :, 5 - leg] * m).sum(1) / m.sum(1).clamp_min(1)
+            self._elbow_mean[:, leg] = torch.where(ok, elbow, self._elbow_mean[:, leg])
 
     # ---- scores -------------------------------------------------------------------------------------------------------------
     def speed_means(self):
@@ -382,6 +400,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         lo, hi = T["arm_amplitude_free"]
         arm = 0.5 * kernel((torch.relu(lo - self._arm_amp) + torch.relu(self._arm_amp - hi)) / T["arm_amplitude"][1]) \
             + 0.5 * kernel((self._arm_lag - T["arm_lag"][0]) / T["arm_lag"][1])
+        elbow = elbow_score(self._elbow_mean, c.elbow_free, c.elbow_sd)
         trunk = split_score((trk - mt - T["trunk_shape"][pk]) / (T["trunk_tol_shape"][pk] * wide[:, None, None]),
                             (mt - T["trunk_offset"]) / T["trunk_tol_offset"])
         upright = kernel((trk[:, 0] - T["trunk_offset"]) / T["trunk_tol_offset"])[:, 1:].mean(-1)             # bend, turn, lean_world
@@ -389,7 +408,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._scores = dict(
             speed_tracking=0.5 * match + 0.5 * torch.exp(-(err / 0.1) ** 2),
             cadence=self.gate(self._cadence_score(f_ratio, f_cmd), self._strikes >= max(2, c.cadence_intervals)),
-            arm=self.gate(arm, valid), trunk=self.gate(trunk, valid, upright),
+            arm=self.gate(arm, valid), elbow=self.gate(elbow, valid), trunk=self.gate(trunk, valid, upright),
             angles=self.gate(angles, valid), knee_landing=self.gate(knee, valid), moments=self.gate(moments, valid),
             ground=self.gate(ground, valid), step_width=self.gate(width, self._flat_ok.all(-1) & valid.any(-1)))
         return self._scores
@@ -443,6 +462,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
                             self._knee_land.mean(-1), self._arm_amp.mean(-1), self._arm_lag.mean(-1), self._stance_pct.mean(-1)], -1).double()
         self._acc[2] += ok.sum()
         self._acc[3:13] += (cols * ok[:, None]).sum(0)
+        self._acc[14] += (self._elbow_mean.mean(-1).double() * ok).sum()
         sim = self.env.simulator
         act, lo, hi = (getattr(sim, k, None) for k in ("human_active_torques", "human_negative_caps", "human_positive_caps"))
         if act is not None and lo is not None and torch.is_tensor(lo):
@@ -461,6 +481,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
                  "knee_landing_deg", "arm_amplitude_deg", "arm_lag_pct", "stance_pct")
         out = {"no_step_fraction": a[1] / a[0] if a[0] else float("nan"), "leg_torque_at_cap": sat}
         out.update({k: (x / n if a[2] else float("nan")) for k, x in zip(names, a[3:13])})
+        out["elbow_flexion_deg"] = a[14] / n if a[2] else float("nan")
         txt = []
         for (lo, hi), (c, v, vc, f, no) in zip(zip(SPEED_BINS[:-1], SPEED_BINS[1:]), b):
             if c < 1:
@@ -483,7 +504,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
                 print(f"[v50_sphere] epoch {epoch} " + " ".join(f"{k} {x:.3f}" for k, x in share.items()), flush=True)
             sph.zero_()
         print(f"[v50_speed] epoch {epoch} commanded->actual m/s: " + ("; ".join(txt) or "no steady walking samples"), flush=True)
-        print(f"[v50_gait] epoch {epoch} " + " ".join(f"{k} {out[k]:.3f}" for k in ("no_step_fraction", "leg_torque_at_cap", *names)), flush=True)
+        print(f"[v50_gait] epoch {epoch} " + " ".join(f"{k} {out[k]:.3f}" for k in ("no_step_fraction", "leg_torque_at_cap", *names, "elbow_flexion_deg")), flush=True)
         # tensorboard: every key is always present (NaN is dropped to the previous value, 0 at the start)
         dev = self._tar_speed.device
         for k, v in out.items():
