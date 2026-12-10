@@ -58,3 +58,12 @@ def test_elbow_term_off_by_default_and_band():
     s = elbow_score(e, (22.0, 41.0), 6.0)
     assert torch.all(s[1] == 1.0) and float(s[2, 0]) == 1.0 and math.isclose(float(s[2, 1]), 1 / 1.5, rel_tol=1e-6)
     assert float(s[0, 0]) < 0.15 and s[0, 1] > s[0, 0]                       # straight elbow scores low, with a slope toward the band
+
+
+def test_elbow_linear_mix_keeps_a_slope_far_from_the_band():
+    from protomotions.envs.control.human_target_steering import elbow_score
+    e = torch.tensor([0.0, 2.0, 12.0, 22.0, 30.0, 51.0])
+    assert torch.equal(elbow_score(e, (22.0, 41.0), 6.0, 0.0), elbow_score(e, (22.0, 41.0), 6.0))      # mix 0 = r1
+    s = elbow_score(e, (22.0, 41.0), 6.0, 0.5, 22.0)
+    assert torch.all(s[1:4] > s[:3]) and float(s[3]) == 1.0 and float(s[4]) == 1.0
+    assert math.isclose(float(s[1] - s[0]), 0.5 * 2 / 22 + 0.5 * float(elbow_score(e[1:2], (22.0, 41.0), 6.0) - elbow_score(e[:1], (22.0, 41.0), 6.0)), rel_tol=1e-5)

@@ -55,12 +55,15 @@ def split_score(z_shape: Tensor, z_offset: Tensor) -> Tensor:
     return (2 * k(z_shape) + k(z_offset)) / 3
 
 
-def elbow_score(mean_deg: Tensor, free, sd: float) -> Tensor:
-    """1 inside the free band of the stride-mean elbow flexion, K(distance / sd) outside; all 1 when the band is empty (off)."""
+def elbow_score(mean_deg: Tensor, free, sd: float, mix: float = 0.0, span: float = 22.0) -> Tensor:
+    """1 inside the free band of the stride-mean elbow flexion, K(distance / sd) outside; all 1 when the band is empty (off).
+    mix > 0 adds a linear part (1 - distance / span, clamped) that keeps a slope far from the band."""
     if not free:
         return torch.ones_like(mean_deg)
     lo, hi = free
-    return kernel((torch.relu(lo - mean_deg) + torch.relu(mean_deg - hi)) / sd)
+    d = torch.relu(lo - mean_deg) + torch.relu(mean_deg - hi)
+    k = kernel(d / sd)
+    return k if mix <= 0 else (1 - mix) * k + mix * (1 - d / span).clamp(0, 1)
 
 
 def value_reward(value: Tensor) -> Tensor:
@@ -133,6 +136,12 @@ class HumanTargetSteeringConfig(CadenceGaitPercentSteeringConfig):
     # scratch r1 s3101 walks with straight elbows (cycle mean 0-2 deg, at the extension limit), people 32 +- 6 deg.
     elbow_free: tuple = ()
     elbow_sd: float = 6.0
+    # elbow_linear_mix m > 0 (r2, 2026-12-11): score = (1 - m) K(d / sd) + m clamp(1 - d / elbow_span, 0, 1). Why: in elbow r1
+    #   (job 9745) the elbow stayed at 2-4 deg for 550 epochs; 20 deg from the band K changes by 0.014 per degree (x weight 0.15),
+    #   too flat to climb. Same remedy and form as speed_tracking and cadence_linear_mix. elbow_span = lower band edge (22 deg):
+    #   a straight elbow gets 0 from the linear part.
+    elbow_linear_mix: float = 0.0
+    elbow_span: float = 22.0
 
 
 class HumanTargetSteering(CadenceGaitPercentSteering):
@@ -400,7 +409,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         lo, hi = T["arm_amplitude_free"]
         arm = 0.5 * kernel((torch.relu(lo - self._arm_amp) + torch.relu(self._arm_amp - hi)) / T["arm_amplitude"][1]) \
             + 0.5 * kernel((self._arm_lag - T["arm_lag"][0]) / T["arm_lag"][1])
-        elbow = elbow_score(self._elbow_mean, c.elbow_free, c.elbow_sd)
+        elbow = elbow_score(self._elbow_mean, c.elbow_free, c.elbow_sd, c.elbow_linear_mix, c.elbow_span)
         trunk = split_score((trk - mt - T["trunk_shape"][pk]) / (T["trunk_tol_shape"][pk] * wide[:, None, None]),
                             (mt - T["trunk_offset"]) / T["trunk_tol_offset"])
         upright = kernel((trk[:, 0] - T["trunk_offset"]) / T["trunk_tol_offset"])[:, 1:].mean(-1)             # bend, turn, lean_world
