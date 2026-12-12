@@ -1,0 +1,188 @@
+{
+ "model_id": "human_model_v5.1",
+ "status": "candidate",
+ "total_mass_kg": 63.313948614130794,
+ "derived_from": {
+  "path": "../human_model_v5_0/assets/human_model_v5_0.xml",
+  "sha256": "2fa83d815e6d849db2edac25da1d64f73e018a21e07b844f23ad54aea7282684"
+ },
+ "changes": {
+  "J4_ankle_df_limit_deg": [
+   25.0,
+   30.0
+  ],
+  "J6_foot_armature": {
+   "Subtalar_x": 0.0012
+  }
+ },
+ "body_pairs_filtered": [
+  [
+   "Chest",
+   "Head"
+  ],
+  [
+   "Chest",
+   "L_Shoulder"
+  ],
+  [
+   "Chest",
+   "L_Thorax"
+  ],
+  [
+   "Chest",
+   "Neck"
+  ],
+  [
+   "Chest",
+   "R_Shoulder"
+  ],
+  [
+   "Chest",
+   "R_Thorax"
+  ],
+  [
+   "Chest",
+   "Spine"
+  ],
+  [
+   "Chest",
+   "Torso"
+  ],
+  [
+   "Head",
+   "Neck"
+  ],
+  [
+   "L_Ankle",
+   "L_Knee"
+  ],
+  [
+   "L_Ankle",
+   "L_Toe"
+  ],
+  [
+   "L_Elbow",
+   "L_Shoulder"
+  ],
+  [
+   "L_Elbow",
+   "L_Wrist"
+  ],
+  [
+   "L_Hand",
+   "L_Wrist"
+  ],
+  [
+   "L_Hip",
+   "L_Knee"
+  ],
+  [
+   "L_Hip",
+   "Pelvis"
+  ],
+  [
+   "L_Knee",
+   "L_Toe"
+  ],
+  [
+   "L_Knee",
+   "R_Toe"
+  ],
+  [
+   "L_Shoulder",
+   "L_Thorax"
+  ],
+  [
+   "L_Toe",
+   "R_Knee"
+  ],
+  [
+   "Pelvis",
+   "R_Hip"
+  ],
+  [
+   "Pelvis",
+   "Torso"
+  ],
+  [
+   "R_Ankle",
+   "R_Knee"
+  ],
+  [
+   "R_Ankle",
+   "R_Toe"
+  ],
+  [
+   "R_Elbow",
+   "R_Shoulder"
+  ],
+  [
+   "R_Elbow",
+   "R_Wrist"
+  ],
+  [
+   "R_Hand",
+   "R_Wrist"
+  ],
+  [
+   "R_Hip",
+   "R_Knee"
+  ],
+  [
+   "R_Knee",
+   "R_Toe"
+  ],
+  [
+   "R_Shoulder",
+   "R_Thorax"
+  ],
+  [
+   "Spine",
+   "Torso"
+  ]
+ ],
+ "ground_only_shapes": [
+  "L_heel_med",
+  "L_heel_lat",
+  "L_met_med",
+  "L_met_lat",
+  "L_toe_box",
+  "L_toe_med",
+  "L_toe_lat",
+  "R_heel_med",
+  "R_heel_lat",
+  "R_met_med",
+  "R_met_lat",
+  "R_toe_box",
+  "R_toe_med",
+  "R_toe_lat"
+ ],
+ "inputs": {
+  "mjcf_v50": {
+   "path": "../human_model_v5_0/assets/human_model_v5_0.xml",
+   "sha256": "2fa83d815e6d849db2edac25da1d64f73e018a21e07b844f23ad54aea7282684"
+  },
+  "profile": {
+   "path": "profiles/healthy_adult_v5_1.json",
+   "sha256": "f18a40395164946c0cf7a6105a274d23607de4059ea69b4224f07253734b2c67"
+  },
+  "pd_table": {
+   "path": "profiles/pd_v5_1.json",
+   "sha256": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"
+  }
+ },
+ "outputs": {
+  "mjcf": {
+   "path": "assets/human_model_v5_1.xml",
+   "sha256": "7b1a1ba9f3ddb51d9c0b16b5b4f8c785c38a99b92171f4e6f0779997ad69779f"
+  },
+  "usd": {
+   "path": "assets/human_model_v5_1.usda",
+   "sha256": "157c364a50a8062244a75e9fa9bb349f5f1b914df6a99843ccf25992a0e42b80"
+  },
+  "joint_map": {
+   "path": "joint_map.json",
+   "sha256": "46d08bd7fc553ca2a7dace489500d5548980629e1124b18384fc6523289ec630"
+  }
+ }
+}

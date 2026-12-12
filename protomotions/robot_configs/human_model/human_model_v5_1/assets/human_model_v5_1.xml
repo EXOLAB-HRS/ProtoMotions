@@ -1,0 +1,267 @@
+<mujoco model="human_model_v5_1_candidate">
+  <compiler coordinate="local" />
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1=".4 .5 .6" rgb2="0 0 0" width="100" height="100" />
+    <texture builtin="flat" height="1278" mark="cross" markrgb="1 1 1" name="texgeom" random="0.01" rgb1="0.8 0.6 0.4" rgb2="0.8 0.6 0.4" type="cube" width="127" />
+    <texture builtin="checker" height="100" name="texplane" rgb1="0 0 0" rgb2="0.8 0.8 0.8" type="2d" width="100" />
+    <material name="MatPlane" reflectance="0.5" shininess="1" specular="1" texrepeat="60 60" texture="texplane" />
+    <material name="geom" texture="texgeom" texuniform="true" />
+  </asset>
+  <worldbody>
+    <light cutoff="100" diffuse="1 1 1" dir="-0 0 -1.3" directional="true" exponent="1" pos="0 0 1.3" specular=".1 .1 .1" />
+    <body name="Pelvis" pos="0 0 0.9731653356">
+      <inertial pos="-0.00517252225 0 -0.002289931963" mass="7.48445972556" fullinertia="0.05153116795 0.04281341515 0.05034955769 0 0.0002234823629 0" />
+      <geom type="box" pos="-0.003234362404 0 -0.01289181523" size="0.083 0.1069 0.0722" quat="0.9959159747 0 -0.09028494545 0" density="1000" conaffinity="1" condim="3" contype="7" margin="0.001" rgba="0.8 0.6 .4 1" />
+      <body name="L_Hip" pos="0.01089624054 0.084 -0.09046533558">
+        <inertial pos="0 0 -0.17340437" mass="9.16152836446" fullinertia="0.1621674393 0.1599969682 0.03226027575 0 0 0" />
+        <geom type="capsule" contype="1" conaffinity="1" density="2040.816327" fromto="0 0 -0.0816 0 0 -0.3264" size="0.06105" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+        <body name="L_Knee" pos="0 0 -0.408">
+          <inertial pos="0 0 -0.1731906" mass="2.89344745167" fullinertia="0.03043725617 0.02938877911 0.004269228892 0 0 0" />
+          <geom type="capsule" contype="1" conaffinity="1" density="1234.567901" fromto="0 0 -0.0792 0 0 -0.1584" size="0.05" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" name="L_shank_calf" />
+          <geom type="capsule" contype="1" conaffinity="1" density="1234.567901" fromto="0 0 -0.1584 0 0 -0.34848" size="0.0339" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" name="L_shank_ankle" />
+          <body name="L_Talus" pos="0 0 -0.396">
+            <body name="L_Ankle" pos="-0.03669588351 0.005959224879 -0.04251432875">
+              <geom type="box" pos="0.08469588351 -0.001459224879 0.00131432875" size="0.07 0.014 0.0175" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="1" condim="3" contype="7" margin="0.001" rgba="0.8 0.6 .4 1" name="L_foot_core" />
+              <geom name="L_heel_med" type="sphere" size="0.025" pos="0.00469588351 -0.01185922488 -0.01118567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <geom name="L_heel_lat" type="sphere" size="0.025" pos="0.00469588351 0.008940775121 -0.01118567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <geom name="L_met_med" type="sphere" size="0.0158" pos="0.1724002154 -0.02560922488 -0.02038567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <geom name="L_met_lat" type="sphere" size="0.0158" pos="0.1498522242 0.04139077512 -0.02038567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <body name="L_Toe" pos="0.1611262198 0.007890775121 -0.02038567125">
+                <inertial pos="0.02375 -0.0036 0.005" mass="0.169575818554" fullinertia="0.0001539350835 0.0001627246591 0.0002676384966 0 0 0" />
+                <geom type="box" pos="0.04028483186 -0.00235 0.0175" size="0.04028483186 0.043 0.0083" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="0" condim="3" contype="2" margin="0.001" rgba="0.8 0.6 .4 1" name="L_toe_box" />
+                <geom name="L_toe_med" type="sphere" size="0.015" pos="0.06556966372 -0.02735 -0.0008" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+                <geom name="L_toe_lat" type="sphere" size="0.015" pos="0.05109856493 0.01565 -0.0008" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+                <joint name="L_Toe_y" type="hinge" pos="0 0 0" axis="-0.3189593093 0.94776841 0" armature="0.02" stiffness="0" damping="0" range="-70 30" limited="true" />
+              </body>
+              <joint name="L_Subtalar_x" type="hinge" pos="0 0 0" axis="0.787180020856335 -0.1209490032045439 0.6047470160227725" armature="0.0012" stiffness="0" damping="0" range="-30 30" limited="true" />
+              <inertial pos="0.0643625491 0.0010129974 0.00861988398" mass="0.605249728193" fullinertia="0.0009462474463 0.002062378811 0.002083564851 4.134509846e-05 -3.826394296e-05 -3.460525436e-05" />
+            </body>
+            <joint name="L_Ankle_y" type="hinge" pos="0 0 0" axis="-0.10501403567558429 0.9791263326308125 -0.17402205911913202" armature="0.02" stiffness="0" damping="0" range="-30 58.35" limited="true" />
+            <inertial pos="0 0 0" mass="0.0672499698214" fullinertia="4.311338876e-06 4.311338876e-06 4.311338876e-06 0 0 0" />
+          </body>
+          <joint name="L_Knee_y" type="hinge" pos="0 0 0" axis="0 0.997496697 0.0707130785" armature="0.02" stiffness="0" damping="0" range="-12 139.8" limited="true" />
+        </body>
+        <joint name="L_Hip_y" type="hinge" pos="0 0 0" axis="-0.0 1.0 -0.0" armature="0.02" stiffness="0" damping="0" range="-142.5 30" limited="true" />
+        <joint name="L_Hip_x" type="hinge" pos="0 0 0" axis="1.0 -0.0 -0.0" armature="0.02" stiffness="0" damping="0" range="-30 45" limited="true" />
+        <joint name="L_Hip_z" type="hinge" pos="0 0 0" axis="-0.0 -0.0 1.0" armature="0.02" stiffness="0" damping="0" range="-45 45" limited="true" />
+      </body>
+      <body name="R_Hip" pos="0.01089624054 -0.084 -0.09046533558">
+        <inertial pos="0 0 -0.17340437" mass="9.16152836446" fullinertia="0.1621674393 0.1599969682 0.03226027575 0 0 0" />
+        <geom type="capsule" contype="1" conaffinity="1" density="2040.816327" fromto="0 0 -0.0816 0 0 -0.3264" size="0.06105" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+        <body name="R_Knee" pos="0 0 -0.408">
+          <inertial pos="0 0 -0.1731906" mass="2.89344745167" fullinertia="0.03043725617 0.02938877911 0.004269228892 0 0 0" />
+          <geom type="capsule" contype="1" conaffinity="1" density="1234.567901" fromto="0 0 -0.0792 0 0 -0.1584" size="0.05" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" name="R_shank_calf" />
+          <geom type="capsule" contype="1" conaffinity="1" density="1234.567901" fromto="0 0 -0.1584 0 0 -0.34848" size="0.0339" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" name="R_shank_ankle" />
+          <body name="R_Talus" pos="0 0 -0.396">
+            <body name="R_Ankle" pos="-0.03669588351 -0.005959224879 -0.04251432875">
+              <geom type="box" pos="0.08469588351 0.001459224879 0.00131432875" size="0.07 0.014 0.0175" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="1" condim="3" contype="7" margin="0.001" rgba="0.8 0.6 .4 1" name="R_foot_core" />
+              <geom name="R_heel_med" type="sphere" size="0.025" pos="0.00469588351 0.01185922488 -0.01118567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <geom name="R_heel_lat" type="sphere" size="0.025" pos="0.00469588351 -0.008940775121 -0.01118567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <geom name="R_met_med" type="sphere" size="0.0158" pos="0.1724002154 0.02560922488 -0.02038567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <geom name="R_met_lat" type="sphere" size="0.0158" pos="0.1498522242 -0.04139077512 -0.02038567125" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+              <body name="R_Toe" pos="0.1611262198 -0.007890775121 -0.02038567125">
+                <inertial pos="0.02375 0.0036 0.005" mass="0.169575818554" fullinertia="0.0001539350835 0.0001627246591 0.0002676384966 0 0 0" />
+                <geom type="box" pos="0.04028483186 0.00235 0.0175" size="0.04028483186 0.043 0.0083" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="0" condim="3" contype="2" margin="0.001" rgba="0.8 0.6 .4 1" name="R_toe_box" />
+                <geom name="R_toe_med" type="sphere" size="0.015" pos="0.06556966372 0.02735 -0.0008" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+                <geom name="R_toe_lat" type="sphere" size="0.015" pos="0.05109856493 -0.01565 -0.0008" density="0" contype="2" conaffinity="0" condim="3" margin="0.001" rgba="0.2 0.5 0.8 1" />
+                <joint name="R_Toe_y" type="hinge" pos="0 0 0" axis="0.3189593093 0.94776841 0" armature="0.02" stiffness="0" damping="0" range="-70 30" limited="true" />
+              </body>
+              <joint name="R_Subtalar_x" type="hinge" pos="0 0 0" axis="0.787180020856335 0.1209490032045439 0.6047470160227725" armature="0.0012" stiffness="0" damping="0" range="-30 30" limited="true" />
+              <inertial pos="0.0643625491 -0.0010129974 0.00861988398" mass="0.605249728193" fullinertia="0.0009462474463 0.002062378811 0.002083564851 -4.134509846e-05 -3.826394296e-05 3.460525436e-05" />
+            </body>
+            <joint name="R_Ankle_y" type="hinge" pos="0 0 0" axis="0.10501403567558429 0.9791263326308125 0.17402205911913202" armature="0.02" stiffness="0" damping="0" range="-30 58.35" limited="true" />
+            <inertial pos="0 0 0" mass="0.0672499698214" fullinertia="4.311338876e-06 4.311338876e-06 4.311338876e-06 0 0 0" />
+          </body>
+          <joint name="R_Knee_y" type="hinge" pos="0 0 0" axis="0 0.997496697 -0.0707130785" armature="0.02" stiffness="0" damping="0" range="-12 139.8" limited="true" />
+        </body>
+        <joint name="R_Hip_y" type="hinge" pos="0 0 0" axis="-0.0 1.0 -0.0" armature="0.02" stiffness="0" damping="0" range="-142.5 30" limited="true" />
+        <joint name="R_Hip_x" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" armature="0.02" stiffness="0" damping="0" range="-45 30" limited="true" />
+        <joint name="R_Hip_z" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" armature="0.02" stiffness="0" damping="0" range="-45 45" limited="true" />
+      </body>
+      <body name="Torso" pos="-0.04586645261 0 0.1024214749">
+        <inertial pos="0.00055 0 0.0676" mass="7.04988922592" fullinertia="0.04920130536 0.0267649716 0.05448874243 0 0 0" />
+        <joint name="Torso_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-11.8 16.5" limited="true" />
+        <joint name="Torso_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-11.666666666666666 11.666666666666666" limited="true" />
+        <joint name="Torso_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-15.0 15.0" limited="true" />
+        <geom type="capsule" contype="1" conaffinity="1" density="2040.816327" fromto="0.0005 0 0.0608 0.0006 0 0.0743" size="0.0769" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+        <body name="Spine" pos="0.0011 0 0.1352">
+          <inertial pos="0.0127 0 0.02645" mass="2.75842559209" fullinertia="0.01569258864 0.006913875203 0.02131992955 0 0 0" />
+          <joint name="Spine_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-11.8 16.5" limited="true" />
+          <joint name="Spine_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-11.666666666666666 11.666666666666666" limited="true" />
+          <joint name="Spine_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-15.0 15.0" limited="true" />
+          <geom type="capsule" contype="1" conaffinity="1" density="2040.816327" fromto="0.0114 0 0.0238 0.014 0 0.0291" size="0.0755" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+          <body name="Chest" pos="0.0254 0 0.0529">
+            <inertial pos="-0.01332718738 0 0.106584871" mass="7.80444200469" fullinertia="0.08989241635 0.04975726653 0.07402568605 0 -9.725863175e-05 0" />
+            <joint name="Chest_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-11.8 16.5" limited="true" />
+            <joint name="Chest_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-11.666666666666666 11.666666666666666" limited="true" />
+            <joint name="Chest_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-15.0 15.0" limited="true" />
+            <geom type="capsule" contype="1" conaffinity="1" density="2040.816327" fromto="-0.0173 0 0.0682 -0.0212 0 0.0833" size="0.1002" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+            <body name="Neck" pos="-0.0429 0 0.2139">
+              <inertial pos="0.02565 0 0.0325" mass="0.645802275864" fullinertia="0.000388766512 0.000388766512 0.0006138221472 0 0 0" />
+              <joint name="Neck_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-31.85 31.85" limited="true" />
+              <joint name="Neck_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-22.325 22.325" limited="true" />
+              <joint name="Neck_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-36.6 36.6" limited="true" />
+              <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0.0103 0 0.013 0.0411 0 0.052" size="0.0436" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+              <body name="Head" pos="0.0513 0 0.065">
+                <inertial pos="-0.007549128253 0 0.07030539228" mass="3.66631030714" fullinertia="0.01428955746 0.01676291625 0.01615135169 0 0.001021772208 0" />
+                <joint name="Head_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-31.85 31.85" limited="true" />
+                <joint name="Head_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-22.325 22.325" limited="true" />
+                <joint name="Head_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-36.6 36.6" limited="true" />
+                <geom type="box" pos="-0.0116 0 0.0577131895" size="0.076 0.0606 0.1154" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="1" condim="3" contype="7" margin="0.001" rgba="0.8 0.6 .4 1" />
+              </body>
+            </body>
+            <body name="L_Thorax" pos="-0.03635 0.0803 0.12025">
+              <inertial pos="-0.0045 0.04675 -0.01196840525" mass="1.07000573158" fullinertia="0.001017398651 0.001395898462 0.001038897961 -3.677385947e-05 9.414426797e-06 -9.780543395e-05" />
+              <joint name="L_Thorax_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-20 48" limited="true" />
+              <joint name="L_Thorax_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-15 20" limited="true" />
+              <joint name="L_Thorax_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-20 15" limited="true" />
+              <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="-0.0018 0.0187 -0.004787362101 -0.0072 0.0748 -0.0191494484" size="0.0516" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+              <body name="L_Shoulder" pos="-0.009 0.0935 -0.0239368105">
+                <inertial pos="0 0 -0.1584825" mass="1.66515684855" fullinertia="0.009978777381 0.008809918449 0.002947836535 0 0 0" />
+                <joint name="L_Shoulder_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-170.4 60" limited="true" />
+                <joint name="L_Shoulder_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-45 120" limited="true" />
+                <joint name="L_Shoulder_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-90 90" limited="true" />
+                <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0 0 -0.055 0 0 -0.22" size="0.0524" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+                <body name="L_Elbow" pos="0 0 -0.275">
+                  <inertial pos="0 0 -0.12009895" mass="0.949709229212" fullinertia="0.004474898305 0.004735771456 0.0007591351204 0 0 0" />
+                  <joint name="L_Elbow_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-147.3 2.75" limited="true" />
+                  <joint name="L_Elbow_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                  <joint name="L_Elbow_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                  <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0 0 -0.0526 0 0 -0.2104" size="0.04065" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+                  <body name="L_Wrist" pos="0 0 -0.263">
+                    <inertial pos="-0.00635 0 -0.04215" mass="0.160264870954" fullinertia="0.000163494418 0.000164877962 7.821082813e-05 0 0 0" />
+                    <joint name="L_Wrist_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-79.45 87.8" limited="true" />
+                    <joint name="L_Wrist_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-87.59 68.23" limited="true" />
+                    <joint name="L_Wrist_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-25 30" limited="true" />
+                    <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0 0 -0.01711471633 0 0 -0.06845886533" size="0.0322" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+                    <body name="L_Hand" pos="0 0 -0.08557358166">
+                      <inertial pos="-0.00685 0 -0.04775" mass="0.210121728439" fullinertia="0.0002514361049 0.0004390216999 0.0002238982674 0 0 0" />
+                      <joint name="L_Hand_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                      <joint name="L_Hand_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                      <joint name="L_Hand_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                      <geom type="box" pos="-0.00685 0 -0.04775" size="0.0542 0.0161 0.0577" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="1" condim="3" contype="7" margin="0.001" rgba="0.8 0.6 .4 1" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+            <body name="R_Thorax" pos="-0.03635 -0.0803 0.12025">
+              <inertial pos="-0.0045 -0.04675 -0.01196840525" mass="1.07000573158" fullinertia="0.001017398651 0.001395898462 0.001038897961 3.677385947e-05 9.414426797e-06 9.780543395e-05" />
+              <joint name="R_Thorax_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-48 20" limited="true" />
+              <joint name="R_Thorax_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-15 20" limited="true" />
+              <joint name="R_Thorax_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-15 20" limited="true" />
+              <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="-0.0018 -0.0187 -0.004787362101 -0.0072 -0.0748 -0.0191494484" size="0.0516" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+              <body name="R_Shoulder" pos="-0.009 -0.0935 -0.0239368105">
+                <inertial pos="0 0 -0.1584825" mass="1.66515684855" fullinertia="0.009978777381 0.008809918449 0.002947836535 0 0 0" />
+                <joint name="R_Shoulder_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-170.4 60" limited="true" />
+                <joint name="R_Shoulder_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-120 45" limited="true" />
+                <joint name="R_Shoulder_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-90 90" limited="true" />
+                <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0 0 -0.055 0 0 -0.22" size="0.0524" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+                <body name="R_Elbow" pos="0 0 -0.275">
+                  <inertial pos="0 0 -0.12009895" mass="0.949709229212" fullinertia="0.004474898305 0.004735771456 0.0007591351204 0 0 0" />
+                  <joint name="R_Elbow_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-147.3 2.75" limited="true" />
+                  <joint name="R_Elbow_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                  <joint name="R_Elbow_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                  <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0 0 -0.0526 0 0 -0.2104" size="0.04065" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+                  <body name="R_Wrist" pos="0 0 -0.263">
+                    <inertial pos="-0.00635 0 -0.04215" mass="0.160264870954" fullinertia="0.000163494418 0.000164877962 7.821082813e-05 0 0 0" />
+                    <joint name="R_Wrist_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-87.8 79.45" limited="true" />
+                    <joint name="R_Wrist_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-68.23 87.59" limited="true" />
+                    <joint name="R_Wrist_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-25 30" limited="true" />
+                    <geom type="capsule" contype="1" conaffinity="1" density="1000" fromto="0 0 -0.01711471633 0 0 -0.06845886533" size="0.0322" condim="3" margin="0.001" rgba="0.8 0.6 .4 1" />
+                    <body name="R_Hand" pos="0 0 -0.08557358166">
+                      <inertial pos="-0.00685 0 -0.04775" mass="0.210121728439" fullinertia="0.0002514361049 0.0004390216999 0.0002238982674 0 0 0" />
+                      <joint name="R_Hand_x" type="hinge" pos="0 0 0" axis="1 0 0" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                      <joint name="R_Hand_y" type="hinge" pos="0 0 0" axis="0 1 0" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                      <joint name="R_Hand_z" type="hinge" pos="0 0 0" axis="0 0 1" stiffness="0" damping="0" armature="0.02" range="-0.5 0.5" limited="true" />
+                      <geom type="box" pos="-0.00685 0 -0.04775" size="0.0542 0.0161 0.0577" quat="1.0000 0.0000 0.0000 0.0000" density="1000" conaffinity="1" condim="3" contype="7" margin="0.001" rgba="0.8 0.6 .4 1" />
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <joint type="free" name="Pelvis" limited="false" actuatorfrclimited="false" />
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="L_Toe_y" joint="L_Toe_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Subtalar_x" joint="L_Subtalar_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Ankle_y" joint="L_Ankle_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Knee_y" joint="L_Knee_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Hip_y" joint="L_Hip_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Hip_x" joint="L_Hip_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Hip_z" joint="L_Hip_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Toe_y" joint="R_Toe_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Subtalar_x" joint="R_Subtalar_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Ankle_y" joint="R_Ankle_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Knee_y" joint="R_Knee_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Hip_y" joint="R_Hip_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Hip_x" joint="R_Hip_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Hip_z" joint="R_Hip_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Torso_y" joint="Torso_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Torso_x" joint="Torso_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Torso_z" joint="Torso_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Spine_y" joint="Spine_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Spine_x" joint="Spine_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Spine_z" joint="Spine_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Chest_y" joint="Chest_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Chest_x" joint="Chest_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Chest_z" joint="Chest_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Neck_y" joint="Neck_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Neck_x" joint="Neck_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Neck_z" joint="Neck_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Head_y" joint="Head_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Head_x" joint="Head_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="Head_z" joint="Head_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Thorax_x" joint="L_Thorax_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Thorax_y" joint="L_Thorax_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Thorax_z" joint="L_Thorax_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Shoulder_y" joint="L_Shoulder_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Shoulder_x" joint="L_Shoulder_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Shoulder_z" joint="L_Shoulder_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Elbow_y" joint="L_Elbow_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Elbow_x" joint="L_Elbow_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Elbow_z" joint="L_Elbow_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Wrist_z" joint="L_Wrist_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Wrist_x" joint="L_Wrist_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Wrist_y" joint="L_Wrist_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Hand_x" joint="L_Hand_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Hand_y" joint="L_Hand_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="L_Hand_z" joint="L_Hand_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Thorax_x" joint="R_Thorax_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Thorax_y" joint="R_Thorax_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Thorax_z" joint="R_Thorax_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Shoulder_y" joint="R_Shoulder_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Shoulder_x" joint="R_Shoulder_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Shoulder_z" joint="R_Shoulder_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Elbow_y" joint="R_Elbow_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Elbow_x" joint="R_Elbow_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Elbow_z" joint="R_Elbow_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Wrist_z" joint="R_Wrist_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Wrist_x" joint="R_Wrist_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Wrist_y" joint="R_Wrist_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Hand_x" joint="R_Hand_x" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Hand_y" joint="R_Hand_y" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+    <motor name="R_Hand_z" joint="R_Hand_z" gear="1" ctrllimited="true" ctrlrange="-5000 5000" />
+  </actuator>
+  <contact>
+    <exclude body1="Torso" body2="Chest" />
+    <exclude body1="Head" body2="Chest" />
+    <exclude body1="R_Knee" body2="R_Toe" />
+    <exclude body1="R_Knee" body2="L_Toe" />
+    <exclude body1="L_Knee" body2="L_Toe" />
+    <exclude body1="L_Knee" body2="R_Toe" />
+    <exclude body1="L_Shoulder" body2="Chest" />
+    <exclude body1="R_Shoulder" body2="Chest" />
+    <exclude body1="L_Knee" body2="L_Ankle" />
+    <exclude body1="R_Knee" body2="R_Ankle" />
+  </contact>
+  <sensor />
+  <size njmax="700" nconmax="700" />
+  <keyframe>
+    <key name="stand" qpos="0 0 0.9722286181 0.9958843986 0 0.0906325802 0 -0.1029744259 0 0 0 -0.07504915784 0 0 -0.1029744259 0 0 0 -0.07504915784 0 0 -0.0605047474 0 0 -0.0605047474 0 0 -0.0605047474 0 0 0 0 0 0 0 0 0 0 0 0 0.01396263402 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -0.01396263402 0 0 0 0 0 0 0 0 0 0" />
+  </keyframe>
+</mujoco>

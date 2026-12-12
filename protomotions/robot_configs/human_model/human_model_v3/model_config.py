@@ -39,6 +39,9 @@ def _configure_gains(robot):
     if robot.human_model_profile == 'human_model_v5_0':      # arm DOFs changed meaning: v5.0 has its own table
         from ..human_model_v5_0.model_config import configure_gains
         return configure_gains(robot)
+    if robot.human_model_profile == 'human_model_v5_1':      # v5.1 candidate: same gain table as v5.0 (pd_v5_1.json copy)
+        from ..human_model_v5_1.model_config import configure_gains
+        return configure_gains(robot)
     from protomotions.robot_configs.base import ControlType
     settings=json.loads((Path(__file__).parent/'profiles/strength_scenarios.json').read_text())
     robot.control.control_type=ControlType.PROPORTIONAL

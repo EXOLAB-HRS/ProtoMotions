@@ -73,7 +73,7 @@ def fatigue_compartment_step(state, target, *, fatigue_rate, recovery_rate, dt, 
 
 
 class HumanJointModel:
-    def __init__(self, profile, dof_names, device="cpu", dtype=torch.float32, *, features=(), strength_cohort='equal_sex', strength_reference_size=None, active_strength_scale=None, fatigue_regions=None, fatigue_rest_multiplier=1.0, passive_joint_parameters=None, pose_strength_model=None, passive_exponentials=None, limit_damping=None):
+    def __init__(self, profile, dof_names, device="cpu", dtype=torch.float32, *, features=(), strength_cohort='equal_sex', strength_reference_size=None, active_strength_scale=None, fatigue_regions=None, fatigue_rest_multiplier=1.0, passive_joint_parameters=None, pose_strength_model=None, passive_exponentials=None, limit_damping=None, knee_plantarflexion_coupling=None):
         validate_profile(profile)
         self.features = frozenset(features)
         if (not math.isfinite(fatigue_rest_multiplier) or fatigue_rest_multiplier < 1
@@ -196,6 +196,16 @@ class HumanJointModel:
         # Tangent continuation of each convex energy keeps extrapolated forces
         # bounded WITHOUT clipping coupled joint torques independently.
         self.exp_cap = numerical["exponential_force_cap_nm"]
+        # human_model_v5.1 candidate (2026-12-12, J3): optional per-component exponent ceiling "exp_argument_max". Past it the
+        # component energy continues along its tangent (constant torque), like the global force cap. Components without
+        # the key keep the global ceiling; when no component has it the force path below is the unchanged v5.0 code.
+        ceilings = [c.get("exp_argument_max") for c in components]
+        self.has_component_ceiling = any(t is not None for t in ceilings)
+        if self.has_component_ceiling:
+            if not all(t is None or math.isfinite(t) for t in ceilings):
+                raise ValueError("exp_argument_max must be finite")
+            self.z_max = tensor([math.log(self.exp_cap) if t is None else min(float(t), math.log(self.exp_cap))
+                                 for t in ceilings])
         self.spring_cap = numerical["linear_spring_force_cap_nm"]
         self.damping_cap = numerical["damping_force_cap_nm"]
         # For this parameterization energy_scale * primary beta == 1.
@@ -249,6 +259,27 @@ class HumanJointModel:
                 self._pose_strength_rows.append((joint, conditioning, weights, direction, angles, torques))
                 (self.positive if direction else self.negative)[joint] = torques.max()
                 self.backend_limit[joint] = torch.maximum(self.backend_limit[joint], torques.max())
+        # human_model_v5.1 candidate (2026-12-12, J1): knee-dependent plantarflexion cap without the v1 'features'
+        # path (features switch the strength model and disable the implicit-PD / CUDA-graph force paths).
+        # PF cap x exp(-beta (knee - reference)), knee held inside knee_domain_rad. None = off (v5.0 behaviour).
+        self.kpf_coupling = None
+        if knee_plantarflexion_coupling is not None:
+            c = dict(knee_plantarflexion_coupling)
+            if (set(c) - {"source", "note"}) != {"beta_per_rad", "reference_knee_rad", "knee_domain_rad"} \
+                    or not (math.isfinite(c["beta_per_rad"]) and c["beta_per_rad"] >= 0) or len(c["knee_domain_rad"]) != 2:
+                raise ValueError("knee_plantarflexion_coupling needs beta_per_rad >= 0, reference_knee_rad, knee_domain_rad")
+            if 'strength_coupling' in self.features:
+                raise ValueError("knee_plantarflexion_coupling and the strength_coupling feature are exclusive")
+            self.kpf_coupling = c
+            gain = math.exp(-c["beta_per_rad"] * (c["knee_domain_rad"][0] - c["reference_knee_rad"]))
+            for side in ("L", "R"):
+                i = self.names.index(f"{side}_Ankle_y")
+                bound = torch.maximum(self.positive[i], self.negative[i]).clone()
+                for j, row, coefficients in self._strength_rows:
+                    if j == i and row["sign"] > 0:
+                        bound = torch.maximum(bound, (self.strength_cohort_weights * coefficients[:, 0] * (
+                            1 + coefficients[:, 5] * row["eccentric_limit_rad_s"])).sum() * self.active_strength_scale[i, 1])
+                self.backend_limit[i] += (bound * gain - bound).clamp_min(0)
         self._packed_strength = None
         self.see = None   # human_model_v4.0 ankle series elastic element, set by integration.prepare_simulator
 
@@ -444,6 +475,19 @@ class HumanJointModel:
                     outside[...,ankle,1] |= flag  # Only plantarflexion uses this coupling.
                 else:
                     outside[...,ankle] |= flag
+        elif self.kpf_coupling is not None:
+            c = self.kpf_coupling
+            lo, hi = c["knee_domain_rad"]
+            for side in ('L', 'R'):
+                knee = self.names.index(f'{side}_Knee_y'); ankle = self.names.index(f'{side}_Ankle_y')
+                angle = q[..., knee]
+                positive[..., ankle] = positive[..., ankle] * torch.exp(
+                    -c["beta_per_rad"] * (angle.clamp(lo, hi) - c["reference_knee_rad"]))
+                flag = (angle < lo) | (angle > hi)       # knee outside the measured range (factor held at the edge)
+                if directional_domain:
+                    outside[..., ankle, 1] |= flag
+                else:
+                    outside[..., ankle] |= flag
         return negative, positive, outside
 
     def reset(self, env_ids=None):
@@ -468,7 +512,10 @@ class HumanJointModel:
 
     def elastic_torque(self, q):
         z = q @ self.a.T + self.offset
-        f = torch.exp(z.clamp(max=math.log(self.exp_cap)))
+        if self.has_component_ceiling:
+            f = torch.exp(torch.minimum(z, self.z_max))
+        else:
+            f = torch.exp(z.clamp(max=math.log(self.exp_cap)))
         coupled = -(f * self.energy_scale) @ self.a
         displacement = q - self.rest
         k = torch.where(displacement < 0, self.k_negative, self.k_positive)
@@ -501,7 +548,7 @@ class HumanJointModel:
         displacement=q-self.rest
         k=torch.where(displacement<0,self.k_negative,self.k_positive)
         return {
-            'exponential':((q@self.a.T+self.offset)>=math.log(self.exp_cap))&(self.energy_scale>0),
+            'exponential':((q@self.a.T+self.offset)>=(self.z_max if self.has_component_ceiling else math.log(self.exp_cap)))&(self.energy_scale>0),
             'spring':(k*displacement).abs()>=self.spring_cap,
             'damping':(self.damping*qd).abs()>=self.damping_cap,
             'limit_damping':(self.limit_damping_coeff(q)*qd).abs()>=self.damping_cap,
@@ -519,8 +566,12 @@ class HumanJointModel:
         if q.shape != qd.shape or q.shape[-1] != len(self.names):
             raise ValueError('q and qd must share [..., dof] shape')
         z = q @ self.a.T + self.offset
-        threshold = math.log(self.exp_cap)
-        weight = self.energy_scale * torch.exp(z.clamp(max=threshold)) * (z < threshold)
+        if self.has_component_ceiling:
+            threshold = self.z_max
+            weight = self.energy_scale * torch.exp(torch.minimum(z, threshold)) * (z < threshold)
+        else:
+            threshold = math.log(self.exp_cap)
+            weight = self.energy_scale * torch.exp(z.clamp(max=threshold)) * (z < threshold)
         stiffness = torch.einsum('...c,ci,cj->...ij', weight, self.a, self.a)
         displacement = q - self.rest
         k = torch.where(displacement < 0, self.k_negative, self.k_positive)
@@ -532,7 +583,10 @@ class HumanJointModel:
             limit_b = self.limit_damping_coeff(q)
             damping = damping + limit_b * ((limit_b * qd).abs() < self.damping_cap)
         tolerance = 32 * torch.finfo(q.dtype).eps
-        corners = ((z - threshold).abs() <= tolerance * (1 + abs(threshold))).any(-1)
+        if self.has_component_ceiling:
+            corners = ((z - threshold).abs() <= tolerance * (1 + threshold.abs())).any(-1)
+        else:
+            corners = ((z - threshold).abs() <= tolerance * (1 + abs(threshold))).any(-1)
         corners |= ((displacement.abs() <= tolerance) & (self.k_negative != self.k_positive)).any(-1)
         corners |= ((spring_load.abs() - self.spring_cap).abs() <= tolerance * (1 + self.spring_cap)).any(-1)
         corners |= ((damping_load.abs() - self.damping_cap).abs() <= tolerance * (1 + self.damping_cap)).any(-1)
@@ -542,8 +596,11 @@ class HumanJointModel:
     def potential_energy(self, q):
         """Analytic energy for auditing passivity, including extrapolation guards."""
         z = q @ self.a.T + self.offset
-        threshold = math.log(self.exp_cap)
-        e = torch.exp(z.clamp(max=threshold)) + self.exp_cap * (z - threshold).clamp_min(0)
+        if self.has_component_ceiling:
+            e = torch.exp(torch.minimum(z, self.z_max)) + torch.exp(self.z_max) * (z - self.z_max).clamp_min(0)
+        else:
+            threshold = math.log(self.exp_cap)
+            e = torch.exp(z.clamp(max=threshold)) + self.exp_cap * (z - threshold).clamp_min(0)
         displacement = q - self.rest
         k = torch.where(displacement < 0, self.k_negative, self.k_positive)
         transition = self.spring_cap / k.clamp_min(torch.finfo(q.dtype).eps)
