@@ -67,3 +67,14 @@ def test_elbow_linear_mix_keeps_a_slope_far_from_the_band():
     s = elbow_score(e, (22.0, 41.0), 6.0, 0.5, 22.0)
     assert torch.all(s[1:4] > s[:3]) and float(s[3]) == 1.0 and float(s[4]) == 1.0
     assert math.isclose(float(s[1] - s[0]), 0.5 * 2 / 22 + 0.5 * float(elbow_score(e[1:2], (22.0, 41.0), 6.0) - elbow_score(e[:1], (22.0, 41.0), 6.0)), rel_tol=1e-5)
+
+
+def test_v51_scratch_recipe_constants():
+    """v5.1 scratch r1 (2026-12-14): cadence stage A law / fixed ratio and the elbow r2 numbers are the decided ones."""
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "examples/experiments/steering/mlp_human_model_v5_tc_walk33_v51_scratch_r1.py")).read()
+    assert 'ROBOT = "human_model_v5_1"' in src and "CADENCE_LAW = (0.824, 0.894)" in src
+    assert "CADENCE_RATIO_FIXED, CADENCE_WEIGHT, CADENCE_LINEAR_MIX = 1.0, 0.8, 0.5" in src
+    assert "ELBOW_FREE, ELBOW_SD, ELBOW_WEIGHT, ELBOW_LINEAR_MIX, ELBOW_SPAN = (22.0, 41.0), 6.0, 0.3, 0.5, 22.0" in src
+    f = torch.tensor([2.10, 1.90, 1.72])                                     # v5.0 policies at 1.0 m/s -> the WBDS law 1.718
+    s = _score(0.5, f.tolist(), [0.824 + 0.894] * 3)
+    assert torch.all(s[1:] > s[:-1]) and s[0] > 0.35
