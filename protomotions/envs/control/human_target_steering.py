@@ -43,6 +43,9 @@ LOW_SPEED_FLOOR, LOW_SPEED_TOL = 0.6, 1.5
 # offsets scored in the angle term: hip, knee, ankle, pelvis tilt. Not adduction (step width decides it: the model's hips are
 # narrower than people's) and not pelvis obliquity / rotation (0 by symmetry).
 ANGLE_OFFSETS = (0, 1, 2, 4)
+# stride means scored by the posture term (indices into the signal vector): hip flexion, pelvis tilt, trunk lean against the
+# pelvis, thorax lean against vertical
+POSTURE_ANGLES, POSTURE_TRUNK = (0, 4), (0, 3)
 
 
 def kernel(z: Tensor) -> Tensor:
@@ -64,6 +67,12 @@ def elbow_score(mean_deg: Tensor, free, sd: float, mix: float = 0.0, span: float
     d = torch.relu(lo - mean_deg) + torch.relu(mean_deg - hi)
     k = kernel(d / sd)
     return k if mix <= 0 else (1 - mix) * k + mix * (1 - d / span).clamp(0, 1)
+
+
+def posture_score(z: Tensor, mix: float = 0.5, span: float = 4.0) -> Tensor:
+    """Per-signal score of a stride mean, z = (mean - human mean) / human between-person SD:
+    (1 - mix) K(z) + mix clamp(1 - |z| / span, 0, 1). Not averaged over signals here."""
+    return (1 - mix) * kernel(z) + mix * (1 - z.abs() / span).clamp(0, 1)
 
 
 def value_reward(value: Tensor) -> Tensor:
@@ -142,6 +151,14 @@ class HumanTargetSteeringConfig(CadenceGaitPercentSteeringConfig):
     #   a straight elbow gets 0 from the linear part.
     elbow_linear_mix: float = 0.0
     elbow_span: float = 22.0
+    # Posture option (v51 posture, 2026-12-16; the score ht_posture is always computed, a recipe turns it on by adding a reward
+    # component): mean over four stride means (hip flexion, pelvis tilt, trunk lean against the pelvis, thorax lean against
+    # vertical) of posture_score(z), z = (stride mean - target offset) / offset tolerance (the angle ones with the speed
+    # validity factor, as in human_angles). Why: the offsets are 1/3 of human_angles (0.5) and trunk_posture (0.3) with z^2
+    # averaged over 4 signals, so one signal 1.5 SD off costs 0.02 of 5.3. v5.0 run 9749 walked with pelvis tilt 0.2 deg
+    # (target 8.8), v5.1 s3202 with the thorax 9.3 deg forward (target 3.4, SD 3.9). Each signal is scored on its own here.
+    posture_linear_mix: float = 0.5
+    posture_span: float = 4.0
 
 
 class HumanTargetSteering(CadenceGaitPercentSteering):
@@ -190,7 +207,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._scores = {}
         self._log_n = len(SPEED_BINS) - 1
         self._bins = torch.zeros(self._log_n, 5, device=dev)       # count, v, v*, cadence, no-step
-        self._acc = torch.zeros(15, device=dev, dtype=torch.float64)
+        self._acc = torch.zeros(19, device=dev, dtype=torch.float64)
         self._log_cache = {}
         self._sim_ready = False
 
@@ -390,8 +407,9 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         ang, mom, trk = self._sig.split((N_ANG, N_MOM, N_TRK), -1)
         ma, mm, mt = self._cyc_mean.split((N_ANG, N_MOM, N_TRK), -1)
         off = list(ANGLE_OFFSETS)
-        angles = split_score((ang - ma - at(T["angle_shape"], pk)) / (T["angle_tol_shape"][pk] * ka),
-                             ((ma - at(T["angle_offset"])[:, None]) / (T["angle_tol_offset"] * ka))[..., off])
+        za_off = (ma - at(T["angle_offset"])[:, None]) / (T["angle_tol_offset"] * ka)
+        zt_off = (mt - T["trunk_offset"]) / T["trunk_tol_offset"]
+        angles = split_score((ang - ma - at(T["angle_shape"], pk)) / (T["angle_tol_shape"][pk] * ka), za_off[..., off])
         angles = torch.where(on_a, angles, 1.0)
         moments = split_score((mom - mm - at(T["moment_shape"], pf)) / (T["moment_tol_shape"][pf] * kk),
                               (mm - at(T["moment_offset"])[:, None]) / (T["moment_tol_offset"] * kk))
@@ -410,14 +428,17 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         arm = 0.5 * kernel((torch.relu(lo - self._arm_amp) + torch.relu(self._arm_amp - hi)) / T["arm_amplitude"][1]) \
             + 0.5 * kernel((self._arm_lag - T["arm_lag"][0]) / T["arm_lag"][1])
         elbow = elbow_score(self._elbow_mean, c.elbow_free, c.elbow_sd, c.elbow_linear_mix, c.elbow_span)
-        trunk = split_score((trk - mt - T["trunk_shape"][pk]) / (T["trunk_tol_shape"][pk] * wide[:, None, None]),
-                            (mt - T["trunk_offset"]) / T["trunk_tol_offset"])
+        trunk = split_score((trk - mt - T["trunk_shape"][pk]) / (T["trunk_tol_shape"][pk] * wide[:, None, None]), zt_off)
+        pa = posture_score(za_off[..., list(POSTURE_ANGLES)], c.posture_linear_mix, c.posture_span)
+        pt = posture_score(zt_off[..., list(POSTURE_TRUNK)], c.posture_linear_mix, c.posture_span)
+        posture = torch.cat([torch.where(on_a[..., None], pa, 1.0), pt], -1).mean(-1)                         # [N, 2]
         upright = kernel((trk[:, 0] - T["trunk_offset"]) / T["trunk_tol_offset"])[:, 1:].mean(-1)             # bend, turn, lean_world
         f_ratio = (self._measured - f_cmd) / (0.15 * f_cmd)
         self._scores = dict(
             speed_tracking=0.5 * match + 0.5 * torch.exp(-(err / 0.1) ** 2),
             cadence=self.gate(self._cadence_score(f_ratio, f_cmd), self._strikes >= max(2, c.cadence_intervals)),
             arm=self.gate(arm, valid), elbow=self.gate(elbow, valid), trunk=self.gate(trunk, valid, upright),
+            posture=self.gate(posture, valid),
             angles=self.gate(angles, valid), knee_landing=self.gate(knee, valid), moments=self.gate(moments, valid),
             ground=self.gate(ground, valid), step_width=self.gate(width, self._flat_ok.all(-1) & valid.any(-1)))
         return self._scores
@@ -472,6 +493,8 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._acc[2] += ok.sum()
         self._acc[3:13] += (cols * ok[:, None]).sum(0)
         self._acc[14] += (self._elbow_mean.mean(-1).double() * ok).sum()
+        pm = self._cyc_mean.mean(1)[:, [POSTURE_ANGLES[0], POSTURE_ANGLES[1], N_ANG + N_MOM + POSTURE_TRUNK[0], N_ANG + N_MOM + POSTURE_TRUNK[1]]]
+        self._acc[15:19] += (pm.double() * ok[:, None]).sum(0)
         sim = self.env.simulator
         act, lo, hi = (getattr(sim, k, None) for k in ("human_active_torques", "human_negative_caps", "human_positive_caps"))
         if act is not None and lo is not None and torch.is_tensor(lo):
@@ -491,6 +514,8 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         out = {"no_step_fraction": a[1] / a[0] if a[0] else float("nan"), "leg_torque_at_cap": sat}
         out.update({k: (x / n if a[2] else float("nan")) for k, x in zip(names, a[3:13])})
         out["elbow_flexion_deg"] = a[14] / n if a[2] else float("nan")
+        pn = ("hip_flexion_mean_deg", "pelvis_tilt_deg", "trunk_lean_deg", "lean_world_deg")
+        out.update({k: (x / n if a[2] else float("nan")) for k, x in zip(pn, a[15:19])})
         txt = []
         for (lo, hi), (c, v, vc, f, no) in zip(zip(SPEED_BINS[:-1], SPEED_BINS[1:]), b):
             if c < 1:
@@ -514,6 +539,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
             sph.zero_()
         print(f"[v50_speed] epoch {epoch} commanded->actual m/s: " + ("; ".join(txt) or "no steady walking samples"), flush=True)
         print(f"[v50_gait] epoch {epoch} " + " ".join(f"{k} {out[k]:.3f}" for k in ("no_step_fraction", "leg_torque_at_cap", *names, "elbow_flexion_deg")), flush=True)
+        print(f"[v50_posture] epoch {epoch} " + " ".join(f"{k} {out[k]:.2f}" for k in pn), flush=True)
         # tensorboard: every key is always present (NaN is dropped to the previous value, 0 at the start)
         dev = self._tar_speed.device
         for k, v in out.items():

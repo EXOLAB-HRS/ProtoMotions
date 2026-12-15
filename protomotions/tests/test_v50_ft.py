@@ -78,3 +78,19 @@ def test_v51_scratch_recipe_constants():
     f = torch.tensor([2.10, 1.90, 1.72])                                     # v5.0 policies at 1.0 m/s -> the WBDS law 1.718
     s = _score(0.5, f.tolist(), [0.824 + 0.894] * 3)
     assert torch.all(s[1:] > s[:-1]) and s[0] > 0.35
+
+
+def test_posture_score_per_signal_slope():
+    """v5.1 posture term (2026-12-16): per-signal score, 1 at the human mean, a slope at 1.5 SD and far off, symmetric."""
+    from protomotions.envs.control.human_target_steering import POSTURE_ANGLES, POSTURE_TRUNK, posture_score
+    assert (POSTURE_ANGLES, POSTURE_TRUNK) == ((0, 4), (0, 3)) and HumanTargetSteeringConfig().posture_linear_mix == 0.5
+    z = torch.tensor([0.0, 0.5, 1.5, 3.0, 4.0, 6.0])
+    s = posture_score(z, 0.5, 4.0)
+    assert float(s[0]) == 1.0 and torch.all(s[1:] < s[:-1]) and torch.equal(s, posture_score(-z, 0.5, 4.0))
+    assert math.isclose(float(s[2]), 0.5 / (1 + 0.5 * 1.5 ** 2) + 0.5 * (1 - 1.5 / 4), rel_tol=1e-6)
+    assert math.isclose(float(s[5]), 0.5 / (1 + 0.5 * 36), rel_tol=1e-6)      # beyond the span only the kernel is left
+    # s3202: thorax 9.3 deg against 3.4 (SD 3.9), the other three within 0.4 SD: the term loses about 0.1 of its weight
+    zz = torch.tensor([0.03, 0.38, 0.19, 1.51])
+    assert 0.08 < 1 - float(posture_score(zz).mean()) < 0.16
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "examples/experiments/steering/mlp_human_model_v5_tc_walk33_v51_scratch_r2.py")).read()
+    assert "POSTURE_WEIGHT, POSTURE_LINEAR_MIX, POSTURE_SPAN = 0.8, 0.5, 4.0" in src and '"ht_posture"' in src
