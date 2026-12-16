@@ -417,11 +417,19 @@ class AMP(PPO):
 
         self.experience_buffer.batch_update_data("disc_returns", disc_returns)
 
-        advantages_dict["advantages"] = (
-            advantages_dict["advantages"]
-            + disc_advantages * self.config.amp_parameters.discriminator_reward_w
-        )
+        # log only (2026-12-16): size of the two advantage streams before they are added (both in raw reward units and
+        # already multiplied by task_reward_w / discriminator_reward_w); the sum is normalised once in pre_process_dataset
+        amp_part = disc_advantages * self.config.amp_parameters.discriminator_reward_w
+        self._stream_log = {"adv_norm/task_stream_std": advantages_dict["advantages"].std().item(),
+                            "adv_norm/amp_stream_std": amp_part.std().item()}
+        advantages_dict["advantages"] = advantages_dict["advantages"] + amp_part
         return advantages_dict
+
+    @torch.no_grad()
+    def pre_process_dataset(self):
+        super().pre_process_dataset()
+        if hasattr(self, "_adv_norm_log") and hasattr(self, "_stream_log"):
+            self._adv_norm_log.update(self._stream_log)
 
     # -----------------------------
     # Optimization
