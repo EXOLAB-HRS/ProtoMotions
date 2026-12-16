@@ -20,10 +20,11 @@ K5  ROM: ankle dorsiflexion hard limit 30 -> 40 deg (raw Ankle_y lower bound -30
     gives 100 N m at 10 deg, so the wall now comes before the 200 N m solver cap (v5.1: cap at 11.7 deg, wall 12 deg); the
     knee limit damping (3 -> 7 deg ramp) stays inside. Hip extension unchanged (30 deg). The clinical passive ROM (CDC knee
     1.3 deg) is matched by the passive torque, not by the wall.
-K6 zero bias (K6_ZERO_BIAS_REST): for the trunk segments the linear-spring rest_deg is set so that spring + K6 terms give exactly
-    0 N m at q = 0 on every axis (closed form; the spring stays linear, so the plant stays conservative). For Torso_y / Spine_y /
-    Chest_y this also removes the v5.1 spring bias (rest -3.45 deg = "old spring zero at the same pose", e05 spec, low
-    confidence): rest -3.45 -> +0.62 deg. Neck / Head / Shoulder / Elbow have no spring; their K6 tails give < 1e-8 N m at 0.
+K6 rest (K6_KEEP_V51_REST_TORQUE): for the trunk segments the linear-spring rest_deg is shifted so that spring + K6 terms give
+    the same elastic torque at q = 0 as v5.1 (closed form; the spring stays linear, so the plant stays conservative). Only the
+    K6-added bias is cancelled; the v5.1 spring bias (rest -3.45 deg, -1.87 N m at q = 0 on Torso/Spine/Chest_y) is kept because
+    the v5.1 posture / trunk-tilt runs depend on it (coordinator decision 2026-12-16, one change per version): y rest -3.45 ->
+    about -2.83 deg. Neck / Head / Shoulder / Elbow have no spring; their K6 tails give < 1e-8 N m at 0.
 Unchanged v5.1 MJCF items: bodies, joints, geoms, keyframe, armature (J6), collision filters, USD writer (v5.0 builder).
 
   /home/ghlee/scratch/smpl2hm_venv/bin/python -m protomotions.robot_configs.human_model.human_model_v5_2.build_assets [--check]
@@ -69,7 +70,7 @@ K5_ROM = True
 ROM_LOWER_DEG = {"Ankle_y": (-30.0, -40.0, "KONOR2012_HMV52_K5"),     # raw lower bound v5.1 -> v5.2 (dorsiflexion = -Ankle_y)
                  "Knee_y": (-12.0, -10.0, "GAIT2392_HMV52_K5")}       # hyperextension = -Knee_y
 
-K6_ZERO_BIAS_REST = True    # trunk segments: linear-spring rest_deg so that spring + K6 terms give exactly 0 N m at q = 0
+K6_KEEP_V51_REST_TORQUE = True    # trunk segments: spring rest_deg shifted so spring + K6 terms give the v5.1 torque at q = 0
 
 
 def k6_net_torque_at_zero():
@@ -86,17 +87,19 @@ def k6_net_torque_at_zero():
     return out
 
 
-def zero_bias_rest_deg(row, k6_net):
-    """rest (deg) with -k (0 - rest) ... i.e. spring torque at q = 0 equal to k * rest, cancelling k6_net (closed form)."""
+def rest_keeping_v51_torque_deg(row, k6_net):
+    """New rest (deg): spring torque at q = 0 (= k rest, k = k_negative if rest > 0 else k_positive) equals the v5.1 spring
+    torque there minus the K6 terms' torque, so the total elastic torque at q = 0 is the v5.1 value (closed form)."""
     import math
     k_neg, k_pos = row["stiffness_nm_per_rad"]
-    # spring torque at q = 0: -k (0 - rest) = k rest, k = k_negative if (0 - rest) < 0 (rest > 0) else k_positive
+    r0 = math.radians(row["rest_deg"])
+    target = (k_neg if r0 > 0 else k_pos) * r0 - k6_net
     for k, ok in ((k_neg, lambda r: r > 0), (k_pos, lambda r: r <= 0)):
         if k > 0:
-            r = -k6_net / k
+            r = target / k
             if ok(r):
                 return math.degrees(r)
-    raise RuntimeError("no spring branch cancels the K6 bias")
+    raise RuntimeError("no spring branch keeps the v5.1 torque at q = 0")
 
 
 SOURCES_V52 = {
@@ -165,13 +168,13 @@ def derive_profile(prof: dict) -> dict:
                     raise RuntimeError(f"{n} lower bound {J[n]['rom_deg'][0]} != v5.1 {old}")
                 J[n]["rom_deg"][0] = new
                 J[n]["evidence"]["rom"] = tag; used.add(tag)
-    if K6_ZERO_BIAS_REST:
+    if K6_KEEP_V51_REST_TORQUE:
         for dof, net in k6_net_torque_at_zero().items():
             row = J[dof]
             if dof.split("_")[0] in ("Torso", "Spine", "Chest") and max(row["stiffness_nm_per_rad"]) > 0:
                 old = row["rest_deg"]
-                row["rest_deg"] = zero_bias_rest_deg(row, net)
-                row["note"] += f"; v5.2 K6 rest {old:g} -> {row['rest_deg']:.6f} deg (net elastic torque 0 at q = 0)"
+                row["rest_deg"] = rest_keeping_v51_torque_deg(row, net)
+                row["note"] += f"; v5.2 K6 rest {old:g} -> {row['rest_deg']:.6f} deg (elastic torque at q = 0 kept at the v5.1 value)"
     for k in sorted(used & set(SOURCES_V52)):
         prof["sources"][k] = SOURCES_V52[k]
     return prof
@@ -216,7 +219,7 @@ def build(out_dir: Path) -> dict:
                changes=dict(K3_hip_abduction_cap_nm=list(HIP_ABDUCTION_CAP_NM) if K3_HIP_ABDUCTION_CAP else None,
                             K4_damping_nms_per_rad={k: v[0] for k, v in DAMPING_NMS_PER_RAD.items()} if K4_DAMPING else None,
                             K5_rom_lower_deg={k: list(v[:2]) for k, v in ROM_LOWER_DEG.items()} if K5_ROM else None,
-                            K6_zero_bias_rest_deg={n: [json.loads((HERE / INPUTS["profile_v51"]).read_text())["joints"][n]["rest_deg"], r["rest_deg"]]
+                            K6_rest_keep_v51_torque_deg={n: [json.loads((HERE / INPUTS["profile_v51"]).read_text())["joints"][n]["rest_deg"], r["rest_deg"]]
                                                    for n, r in prof_all["joints"].items() if "v5.2 K6 rest" in r.get("note", "")} or None),
                body_pairs_filtered=[list(p) for p in B50.BODY_PAIRS],
                ground_only_shapes=[g["name"] for b in facts["bodies"] for g in b["geoms"] if g["ground_only"]],
