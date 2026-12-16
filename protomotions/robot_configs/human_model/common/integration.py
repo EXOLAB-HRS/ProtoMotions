@@ -46,13 +46,14 @@ USD_STACKS = {
     # v5.0: one self-contained layer (its own masses and collision filters), so no overlay revisions.
     "human_model_v5_0": dict(base=("human_model_v5_0", "usd"), joint_map=("human_model_v5_0", "joint_map"), collision={}, inertia={}),
     "human_model_v5_1": dict(base=("human_model_v5_1", "usd"), joint_map=("human_model_v5_1", "joint_map"), collision={}, inertia={}),
+    "human_model_v5_2": dict(base=("human_model_v5_2", "usd"), joint_map=("human_model_v5_2", "joint_map"), collision={}, inertia={}),
 }
 
 
 # Profiles of the v3 plant family: v3 strength tables (human_model_v3/profiles) and v3 PD gains; human_model_v4_2 differs
 # only in ROM (its own profile JSON) and body assets. Recipes that require "the v3 plant" accept these.
 # human_model_v5_0 is accepted too: configure_pd() then sets its own gain table (human_model_v5_0/profiles/pd_v5_0.json).
-V3_PLANT_PROFILES = ("human_model_v3", "human_model_v4_2", "human_model_v5_0", "human_model_v5_1")
+V3_PLANT_PROFILES = ("human_model_v3", "human_model_v4_2", "human_model_v5_0", "human_model_v5_1", "human_model_v5_2")
 
 
 # Motion pack <-> robot (2026-12-08, v4.2 review): kinematic model of the motion packs each v2-family profile accepts.
@@ -60,7 +61,9 @@ V3_PLANT_PROFILES = ("human_model_v3", "human_model_v4_2", "human_model_v5_0", "
 PACK_KINEMATIC_MODEL = {"human_model_v2": "human_model_v2", "human_model_v3": "human_model_v2",
                         "human_model_v4_2": "human_model_v4_2", "human_model_v5_0": "human_model_v5_0",
                         # v5.1 candidate: same bodies / joints / order as v5.0 (only limits, armature, forces differ): v5.0 packs
-                        "human_model_v5_1": "human_model_v5_0"}
+                        "human_model_v5_1": "human_model_v5_0",
+                        # v5.2 candidate: same bodies / joints / order as v5.0 (limits, damping, forces differ): v5.0 packs
+                        "human_model_v5_2": "human_model_v5_0"}
 PACK_BYPASS_ENV, SMOKE_MARKER_ENV, SMOKE_MAX_TRANSITIONS = "HC_V42_ALLOW_V2_PACK", "HC_SMOKE_RUN", 2_000_000
 
 
@@ -178,6 +181,9 @@ def prepare_simulator(robot_config, simulator_config, device):
         runtime_checks()
     elif name == "human_model_v5_1":
         from ..human_model_v5_1.model_config import runtime_checks
+        runtime_checks()
+    elif name == "human_model_v5_2":
+        from ..human_model_v5_2.model_config import runtime_checks
         runtime_checks()
     apply_metadata(robot_config)
     backend = deepcopy(robot_config)
