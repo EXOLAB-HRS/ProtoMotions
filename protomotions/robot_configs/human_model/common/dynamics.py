@@ -520,6 +520,11 @@ class HumanJointModel:
                 self._fatigue[env_ids] = 0
                 self._fatigue[env_ids,...,0] = 1
 
+    def pd_reference(self, q, command):
+        """Angle the PD law acts on, for the K7 pre-clip: q, with the SEE (ankle) columns replaced by the engaged CE angle
+        (series_elastic.pd_reference_angle). Pass the result as filter_command's q on SEE models."""
+        return q if self.see is None else self.see.pd_reference_angle(q, command)
+
     def filter_command(self, command, q, qd, kp, kd, negative, positive, dt):
         """human_model_v5.3 K7 referent-command lag: one physics substep of the filtered PD target (rad).
 
@@ -529,6 +534,8 @@ class HumanJointModel:
         episode starts without a transient from the previous one. kd / qd are part of the contract (the drive's damping acts
         on c_f unchanged) but the pre-clip uses the stiffness term only (isometric saturation). With command_lag_s None the
         command is returned unchanged and no state is touched (v5.2 torques). dt: physics substep (s, Python float).
+        q: the angle the PD law acts on = joint angle, except SEE columns: the engaged CE angle (pd_reference), else the tendon
+        stretch would hold the ankle's tendon torque below its cap (2026-12-16 K8 review).
         Updated in place, so it runs inside the captured CUDA graph (static state buffers)."""
         if self.command_lag_s is None:
             return command
@@ -733,8 +740,8 @@ class HumanJointModel:
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
         negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
         if self.command_lag_s is not None:     # v5.3 K7: drive target (and SEE / VIC target) = filtered referent command
-            command = self.filter_command(command, q, qd, simulator._common_p_gains, simulator._common_d_gains,
-                                          negative, positive, 1.0 / simulator.config.sim.fps)
+            command = self.filter_command(command, self.pd_reference(q, command), qd, simulator._common_p_gains,
+                                          simulator._common_d_gains, negative, positive, 1.0 / simulator.config.sim.fps)
             requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
             simulator.human_lag_command = command
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
@@ -857,7 +864,8 @@ class HumanJointModel:
         negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
         command = g["command"]
         if self.command_lag_s is not None:     # v5.3 K7 (same code path as _apply_implicit)
-            command = self.filter_command(command, q, qd, g["p_gains"], g["d_gains"], negative, positive, g["dt"])
+            command = self.filter_command(command, self.pd_reference(q, command), qd, g["p_gains"], g["d_gains"],
+                                          negative, positive, g["dt"])
             requested = g["p_gains"] * (command - q) - g["d_gains"] * qd
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)

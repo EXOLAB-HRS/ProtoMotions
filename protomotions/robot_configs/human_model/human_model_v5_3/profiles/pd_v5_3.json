@@ -1,5 +1,5 @@
 {
- "note": "PD target = offset + scale * tanh(a). offset / scale: e05 pd_target_table_v50.csv; kp / kd: human_model_v3 gains (Neck / Head kd x2 of v3.1) moved with dof_map_v50.csv",
+ "note": "PD target = offset + scale * tanh(a). offset / scale: e05 pd_target_table_v50.csv; kp / kd: human_model_v3 gains (Neck / Head kd x2 of v3.1) moved with dof_map_v50.csv; v5.3 K8 (2026-12-16): scale_deg raised so the command range reaches the strength cap at the neutral posture (human_model_v5_3/build_assets.py, rounded up to 3 significant digits): L_Ankle_y 74.4 -> 139, L_Subtalar_x 50 -> 126, L_Toe_y 90 -> 129, R_Ankle_y 74.4 -> 139, R_Subtalar_x 50 -> 126, R_Toe_y 90 -> 129",
  "joints": {
   "L_Hip_y": {
    "offset_deg": -5.9,
@@ -31,21 +31,21 @@
   },
   "L_Ankle_y": {
    "offset_deg": -4.3,
-   "scale_deg": 74.4,
+   "scale_deg": 139.0,
    "kp": 78.86666666666666,
    "kd": 7.886666666666667,
    "gain_source_v42": "L_Ankle_y"
   },
   "L_Subtalar_x": {
    "offset_deg": 0.0,
-   "scale_deg": 50.0,
+   "scale_deg": 126.0,
    "kp": 13.733333333333334,
    "kd": 1.3733333333333335,
    "gain_source_v42": "L_Subtalar_x"
   },
   "L_Toe_y": {
    "offset_deg": 0.0,
-   "scale_deg": 90.0,
+   "scale_deg": 129.0,
    "kp": 6.666666666666667,
    "kd": 0.6666666666666667,
    "gain_source_v42": "L_Toe_y"
@@ -80,21 +80,21 @@
   },
   "R_Ankle_y": {
    "offset_deg": -4.3,
-   "scale_deg": 74.4,
+   "scale_deg": 139.0,
    "kp": 78.86666666666666,
    "kd": 7.886666666666667,
    "gain_source_v42": "R_Ankle_y"
   },
   "R_Subtalar_x": {
    "offset_deg": 0.0,
-   "scale_deg": 50.0,
+   "scale_deg": 126.0,
    "kp": 13.733333333333334,
    "kd": 1.3733333333333335,
    "gain_source_v42": "R_Subtalar_x"
   },
   "R_Toe_y": {
    "offset_deg": 0.0,
-   "scale_deg": 90.0,
+   "scale_deg": 129.0,
    "kp": 6.666666666666667,
    "kd": 0.6666666666666667,
    "gain_source_v42": "R_Toe_y"

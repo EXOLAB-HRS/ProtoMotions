@@ -187,6 +187,19 @@ class SeriesElasticAnkle:
         out[:, self.idx] = ce
         return out
 
+    def pd_reference_angle(self, q: Tensor, target: Tensor) -> Tensor:
+        """q with the SEE columns replaced by the CE angle the PD law acts on (human_model_v5.3 K7 pre-clip reference): the
+        channel the target pulls toward, at this substep's joint angle with the last substep's tendon stretch
+        (phi_c = q + s D_c; fresh: q). The policy's PD law is evaluated at the CE, so a target that saturates the CE cap is
+        phi + cap / kp, not q + cap / kp (the tendon stretch D would otherwise cap the tendon torque at cap - kp D)."""
+        qj, tj = q[:, self.idx], target[:, self.idx]
+        P, Nn = self.pos_name, self.neg_name
+        ref = torch.where(tj >= qj, qj + self.D[P], qj - self.D[Nn])
+        ref = torch.where(self.fresh, qj, ref)
+        out = q.clone()
+        out[:, self.idx] = ref
+        return out
+
     # ---- one physics substep ----
     def substep(self, q: Tensor, qd: Tensor, target: Tensor, kp: Tensor, kd: Tensor, ff: Tensor,
                 negative: Tensor, positive: Tensor, dt: float):
@@ -269,6 +282,11 @@ class SeriesElasticJoints:
         for g in self.groups:
             qd = g.cap_velocity(qd)
         return qd
+
+    def pd_reference_angle(self, q, target):
+        for g in self.groups:
+            q = g.pd_reference_angle(q, target)
+        return q
 
     def substep(self, q, qd, target, kp, kd, ff, negative, positive, dt):
         taus = [g.substep(q, qd, target, kp, kd, ff, negative, positive, dt) for g in self.groups]

@@ -15,6 +15,17 @@ K7  referent-command lag (common/dynamics.HumanJointModel.filter_command). ONE t
     ASSUMPTIONS: (a) the same tau on every other DOF (only the knee is calibrated; this dataset is therefore used, "exposed",
     for the knee); (b) fall (relaxation) uses the same tau as rise (no relaxation-rate data used); (c) the other DOFs sit at
     raw 0 for the cap evaluation (the v5.2 knee extension cap does not depend on them, checked in the tests).
+K8  command range reaches the strength cap (a rule, not a fitted number): for every leg DOF (L / R Hip_y, Hip_x, Hip_z, Knee_y,
+    Ankle_y, Subtalar_x, Toe_y) and both directions, the PD target at the end of the command range (offset +- scale, the tanh
+    asymptotes) must command at least the active strength cap at the neutral posture (all DOFs raw 0, at rest):
+      kp (d offset + scale) >= u_d,  u_d = cap_d (joint DOFs),  u_d = cap_d + kp D_d(cap_d) (ankle SEE: the CE drive that holds
+      the tendon at cap_d, D_d = series_elastic.tendon_stretch of the channel toward d; quasi-static, tendon damping off).
+    profiles/pd_v5_3.json = the v5.2 table (SHA pinned) with scale_deg raised to the smallest value meeting the rule, rounded UP
+    to 3 significant digits, only where v5.2 falls short (Ankle_y, Subtalar_x, Toe_y); offset, kp, kd unchanged (joint impedance
+    and zero-action target as v5.2). Consumers of the scale: envs/action/action_functions.make_pd_action_config via
+    model_config.robot_config (pd_action_table); no observation or reward of the v5 teacher recipes reads it, and nothing clips
+    the PD target to the joint limits (normalized_pd_fixed_gains_action, simulator). v5.2 checkpoints are NOT action-compatible
+    on these 6 DOFs (same action -> larger target).
 
   /home/ghlee/scratch/smpl2hm_venv/bin/python -m protomotions.robot_configs.human_model.human_model_v5_3.build_assets [--check]
 """
@@ -31,12 +42,12 @@ from ..human_model_v5_0 import build_assets as B50
 
 HERE = Path(__file__).resolve().parent
 NAMES = {"mjcf": "assets/human_model_v5_3.xml", "usd": "assets/human_model_v5_3.usda", "joint_map": "joint_map.json",
-         "profile": "profiles/healthy_adult_v5_3.json", "manifest": "assets/build_manifest.json"}
+         "profile": "profiles/healthy_adult_v5_3.json", "pd_table": "profiles/pd_v5_3.json", "manifest": "assets/build_manifest.json"}
 INPUTS = {"mjcf_v52": "../human_model_v5_2/assets/human_model_v5_2.xml",
-          "profile_v52": "../human_model_v5_2/profiles/healthy_adult_v5_2.json", "pd_table": "profiles/pd_v5_3.json"}
+          "profile_v52": "../human_model_v5_2/profiles/healthy_adult_v5_2.json", "pd_v52": "../human_model_v5_2/profiles/pd_v5_2.json"}
 PINNED = {"mjcf_v52": "f8e6b55a1e7204bb0a76a6821298cb3795a00da8ad4cead5b9a9d013bd328568",       # v5.2 manifest outputs.mjcf
           "profile_v52": "36f58a1589cb0fe8fa1c9272fa075d2a22470a4326e9d7a93c9d5d8eae36d479",    # v5.2 manifest outputs.profile
-          "pd_table": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"}       # = v5.2 manifest inputs.pd_table
+          "pd_v52": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"}         # = v5.2 manifest inputs.pd_table
 
 K7_COMMAND_LAG = True
 SALVAGGIO_RTD_PEAK_NM_PER_S = 1857.6          # Table 1 mean (SD 636.9), voluntary RTDpeak, knee extension
@@ -55,6 +66,63 @@ SOURCE_K7 = {
                 "calibrated; the same tau on other DOFs and an equal fall time constant are ASSUMPTIONS (human-plant-v2 "
                 "output/261216/e06_val_strengthen_hm53 data/v53_decisions.json)",
 }
+
+
+K8_COMMAND_REACHES_CAP = True
+LEG_DOFS = tuple(f"{s}_{d}" for s in "LR" for d in ("Hip_y", "Hip_x", "Hip_z", "Knee_y", "Ankle_y", "Subtalar_x", "Toe_y"))
+SCALE_SIGNIFICANT_DIGITS = 3      # rounding of a raised scale: up, 3 significant digits (margin < 1 unit of the 3rd digit)
+
+
+def ceil_significant(x: float, digits: int = SCALE_SIGNIFICANT_DIGITS) -> float:
+    step = 10.0 ** (math.floor(math.log10(abs(x))) - digits + 1)
+    return round(math.ceil(round(x / step, 9)) * step, 9)
+
+
+def neutral_required_scale_deg(pd: dict, profile: dict | None = None) -> dict:
+    """{leg DOF: {"plus": deg, "minus": deg}}: smallest scale_deg with which the command range reaches the strength cap toward
+    + / - at the neutral posture (all DOFs raw 0, qd 0), through the quasi-static tendon on SEE joints (module docstring K8)."""
+    import torch
+    from ..common.dynamics import HumanJointModel
+    from ..common.series_elastic import tendon_stretch
+    from ..human_model_v5_2.model_config import human_model_parameters
+    prof = profile if profile is not None else json.loads((HERE / INPUTS["profile_v52"]).read_text())
+    par = human_model_parameters(); see = par.pop("series_elastic")
+    names = list(prof["joints"])
+    m = HumanJointModel(prof, names, "cpu", torch.float64, **par)
+    q = torch.zeros(1, len(names), dtype=torch.float64)
+    negative, positive, _ = m.strength_caps(q, q)
+    out = {}
+    for n in LEG_DOFS:
+        i, kp, off = names.index(n), float(pd[n]["kp"]), float(pd[n]["offset_deg"])
+        row = {}
+        for d, key, cap in ((1, "plus", float(positive[0, i])), (-1, "minus", float(negative[0, i]))):
+            u = cap
+            if n in see["joints"]:
+                ch = next(c for c in see["channels"].values() if c["sign"] == d)
+                u = cap + kp * float(tendon_stretch(torch.tensor(cap, dtype=torch.float64), ch["k_nm_per_rad"], ch["toe_rad"]))
+            row[key] = math.degrees(u / kp) - d * off
+        out[n] = row
+    return out
+
+
+def derive_pd(pd: dict) -> dict:
+    """v5.2 PD table dict -> v5.3 PD table dict (new dict): K8 scale_deg raises only."""
+    pd = json.loads(json.dumps(pd))
+    if not K8_COMMAND_REACHES_CAP:
+        return pd
+    need = neutral_required_scale_deg(pd["joints"])
+    raised = {}
+    for n, r in need.items():
+        row = pd["joints"][n]
+        req = max(r.values())
+        if req > row["scale_deg"]:
+            new = ceil_significant(req)
+            raised[n] = [row["scale_deg"], new]
+            row["scale_deg"] = new
+    pd["note"] += ("; v5.3 K8 (2026-12-16): scale_deg raised so the command range reaches the strength cap at the neutral posture "
+                   "(human_model_v5_3/build_assets.py, rounded up to 3 significant digits): "
+                   + ", ".join(f"{n} {a:g} -> {b:g}" for n, (a, b) in raised.items()))
+    return pd
 
 
 def knee_extension_cap_nm(profile: dict | None = None) -> float:
@@ -123,6 +191,7 @@ def build(out_dir: Path) -> dict:
     out["mjcf"].write_text(derive_mjcf((HERE / INPUTS["mjcf_v52"]).read_text()))
     prof_all = derive_profile(json.loads((HERE / INPUTS["profile_v52"]).read_text()))
     out["profile"].write_text(json.dumps(prof_all, indent=1) + "\n")
+    out["pd_table"].write_text(json.dumps(derive_pd(json.loads((HERE / INPUTS["pd_v52"]).read_text())), indent=1) + "\n")
     facts = B50.model_facts(out["mjcf"])
     prof = prof_all["joints"]
     import numpy as np
@@ -135,14 +204,17 @@ def build(out_dir: Path) -> dict:
         r["source"] = "human_model_v5_3.xml"
     out["joint_map"].write_text(json.dumps(dict(model_id="human_model_v5_3", dof_count=len(rows), lower_dofs=14, joints=rows), indent=1) + "\n")
     lag = prof_all.get("command_lag")
+    v52 = json.loads((HERE / INPUTS["pd_v52"]).read_text())
     man = dict(model_id="human_model_v5.3", status="candidate", total_mass_kg=sum(b["mass"] for b in facts["bodies"]),
                derived_from=dict(path=INPUTS["mjcf_v52"], sha256=PINNED["mjcf_v52"]),
                changes=dict(K7_command_lag_s=lag["time_constant_s"] if lag else None,
-                            K7_calibration_cap_nm=lag["calibration"]["cap_nm"] if lag else None),
+                            K7_calibration_cap_nm=lag["calibration"]["cap_nm"] if lag else None,
+                            K8_scale_deg={n: [v52["joints"][n]["scale_deg"], r["scale_deg"]] for n, r in json.loads(out["pd_table"].read_text())["joints"].items()
+                                          if r["scale_deg"] != v52["joints"][n]["scale_deg"]} or None),
                body_pairs_filtered=[list(p) for p in B50.BODY_PAIRS],
                ground_only_shapes=[g["name"] for b in facts["bodies"] for g in b["geoms"] if g["ground_only"]],
                inputs={k: dict(path=v, sha256=B50.sha(HERE / v)) for k, v in INPUTS.items()},
-               outputs={k: dict(path=NAMES[k], sha256=B50.sha(out[k])) for k in ("mjcf", "usd", "joint_map", "profile")})
+               outputs={k: dict(path=NAMES[k], sha256=B50.sha(out[k])) for k in ("mjcf", "usd", "joint_map", "profile", "pd_table")})
     out["manifest"].write_text(json.dumps(man, indent=1) + "\n")
     return man
 

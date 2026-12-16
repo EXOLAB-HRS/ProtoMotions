@@ -1,4 +1,5 @@
-"""human_model_v5.3 (2026-12-16): v5.2 + K7 referent-command lag (HumanJointModel.filter_command).
+"""human_model_v5.3 (2026-12-16): v5.2 + K7 referent-command lag (HumanJointModel.filter_command) + K8 command range reaches
+the strength cap (pd_v5_3.json scale_deg).
 
 Off (command_lag_s None / K7 switches False) = v5.2 exactly; isometric step at the Salvaggio 2026 posture gives RTDpeak = 1857.6
 N m/s; first-order shape; instantaneous stiffness kp under a perturbation; reset; every force path calls the same filter; L / R;
@@ -22,6 +23,7 @@ from protomotions.robot_configs.human_model.human_model_v5_2 import model_config
 from protomotions.robot_configs.human_model.human_model_v5_3 import build_assets as B53, model_config as M53
 from protomotions.robot_configs.human_model.registry import get_model
 
+K8_DOFS = [f"{s}_{d}" for s in "LR" for d in ("Ankle_y", "Subtalar_x", "Toe_y")]
 RTD = 1857.6                       # Salvaggio 2026 Table 1 mean voluntary RTDpeak (N m/s)
 POSTURE = {"R_Knee_y": 95.0, "R_Hip_y": -80.0, "L_Knee_y": 95.0, "L_Hip_y": -80.0}     # knee 85 / hip 100 deg on the 180 scale
 
@@ -327,9 +329,9 @@ def test_interface_and_registry():
     r2, r3 = M52.robot_config(), M53.robot_config()
     assert r2.kinematic_info.dof_names == r3.kinematic_info.dof_names
     assert r2.kinematic_info.body_names == r3.kinematic_info.body_names
-    for k in ("offset", "scale"):
-        assert torch.equal(r2.pd_action_table[k], r3.pd_action_table[k])
-    assert M52.pd_table() == M53.pd_table()
+    assert torch.equal(r2.pd_action_table["offset"], r3.pd_action_table["offset"])
+    changed = (r2.pd_action_table["scale"] != r3.pd_action_table["scale"]).nonzero().flatten().tolist()
+    assert sorted(r3.kinematic_info.dof_names[i] for i in changed) == sorted(K8_DOFS)
     assert torch.equal(torch.as_tensor(r2.default_dof_pos), torch.as_tensor(r3.default_dof_pos))
     assert r2.default_root_height == r3.default_root_height
     assert get_model("human_model_v5.3").profile_id == "human_model_v5_3"
@@ -343,7 +345,7 @@ def test_manifest_and_assets():
     v52 = json.loads((M52.HERE / "assets/build_manifest.json").read_text())
     assert v52["outputs"]["mjcf"]["sha256"] == B53.PINNED["mjcf_v52"]
     assert v52["outputs"]["profile"]["sha256"] == B53.PINNED["profile_v52"]
-    assert v52["inputs"]["pd_table"]["sha256"] == B53.PINNED["pd_table"]
+    assert v52["inputs"]["pd_table"]["sha256"] == B53.PINNED["pd_v52"]
     text = (B53.HERE / B53.INPUTS["mjcf_v52"]).read_text()
     assert (B53.HERE / B53.NAMES["mjcf"]).read_text() == text.replace('<mujoco model="human_model_v5_2', '<mujoco model="human_model_v5_3')
     assert man["outputs"]["usd"]["sha256"] == v52["outputs"]["usd"]["sha256"]                # same body / joints
@@ -357,3 +359,78 @@ def test_build_assets_check():
     r = subprocess.run([str(py), "-m", "protomotions.robot_configs.human_model.human_model_v5_3.build_assets", "--check"],
                        cwd=root, capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     assert r.returncode == 0 and "check ok" in r.stdout, r.stdout + r.stderr
+
+
+# ---------------------------------------------------------------- K8 command range reaches the cap
+def test_k8_table_only_scales_raised():
+    v52, v53 = M52.pd_table(), M53.pd_table()
+    assert set(v52) == set(v53)
+    for n in v52:
+        if n in K8_DOFS:
+            assert {k: v for k, v in v53[n].items() if k != "scale_deg"} == {k: v for k, v in v52[n].items() if k != "scale_deg"}
+            assert v53[n]["scale_deg"] > v52[n]["scale_deg"]
+        else:
+            assert v53[n] == v52[n], n
+    assert {n: v53[n]["scale_deg"] for n in K8_DOFS} == {f"{s}_{d}": v for s in "LR" for d, v in
+                                                        (("Ankle_y", 139.0), ("Subtalar_x", 126.0), ("Toe_y", 129.0))}
+
+
+def test_k8_switch_off_gives_v52_table(monkeypatch):
+    monkeypatch.setattr(B53, "K8_COMMAND_REACHES_CAP", False)
+    v52 = json.loads((B53.HERE / B53.INPUTS["pd_v52"]).read_text())
+    assert B53.derive_pd(v52) == v52
+
+
+def test_k8_smallest_scale_rule():
+    need = B53.neutral_required_scale_deg(M53.pd_table())
+    v52 = M52.pd_table()
+    short = sorted(n for n, r in need.items() if max(r.values()) > v52[n]["scale_deg"])
+    assert short == sorted(K8_DOFS)                                         # v5.2 falls short exactly here
+    for n in K8_DOFS:
+        req, new = max(need[n].values()), M53.pd_table()[n]["scale_deg"]
+        step = 10.0 ** (math.floor(math.log10(new)) - 2)
+        assert req <= new < req + step                                      # smallest at 3 significant digits
+
+
+@pytest.mark.parametrize("d", (1, -1))
+def test_a1_reachable_torque_reaches_cap_every_leg_dof(d):
+    """Dynamic A1: all DOFs held at raw 0 (neutral, at rest), one leg DOF commanded to the end of its range (action -> +-inf),
+    K7 on, ankle through the SEE; after 2 s the active (tendon) torque reaches the strength cap toward d."""
+    pd = M53.pd_table()
+    for n in B53.LEG_DOFS:
+        m, names = _model(M53)
+        kp, kd = _gains(names)
+        sim = FakeSim(names, kp, kd)
+        i = names.index(n)
+        command = sim.q.clone()
+        command[0, i] = math.radians(pd[n]["offset_deg"] + d * pd[n]["scale_deg"])
+        for _ in range(480):
+            _implicit(m, sim, command)
+        cap = float((sim.human_positive_caps if d > 0 else sim.human_negative_caps)[0, i])
+        tau = d * float(sim.human_active_torques[0, i])
+        # 1e-3: on the ankle the cap depends on the CE velocity, which creeps to 0 slowly (0.99991 x cap after 2 s)
+        assert tau >= cap * (1 - 1e-3) and tau <= cap * (1 + 1e-9), (n, d, tau, cap)
+        if d > 0 and n.endswith("Ankle_y"):                                 # v5.2 range: 78.9 of 154.1 N m through the tendon
+            m2, _ = _model(M53); s2 = FakeSim(names, kp, kd)
+            c2 = s2.q.clone(); c2[0, i] = math.radians(M52.pd_table()[n]["offset_deg"] + M52.pd_table()[n]["scale_deg"])
+            for _ in range(480):
+                _implicit(m2, s2, c2)
+            assert float(s2.human_active_torques[0, i]) < 0.6 * cap
+
+
+def test_see_preclip_uses_ce_angle():
+    """K7 pre-clip on the ankle is taken at the engaged CE angle: a saturating command holds the tendon at the cap (with the
+    joint angle as reference the CE drive would stop at cap - kp D)."""
+    m, names = _model(M53)
+    kp, kd = _gains(names)
+    sim = FakeSim(names, kp, kd)
+    i = names.index("R_Ankle_y")
+    command = sim.q.clone(); command[0, i] = 3.0                            # far beyond saturation, plantarflexion
+    for _ in range(480):
+        _implicit(m, sim, command)
+    cap = float(sim.human_positive_caps[0, i])
+    assert float(sim.human_active_torques[0, i]) == pytest.approx(cap, rel=1e-3)
+    ref = m.pd_reference(sim.q, command)                                    # q = 0: reference = PF tendon stretch
+    assert float(ref[0, i]) == float(m.see.D["PF"][0, list(m.see.joints).index("R_Ankle_y")])
+    command[0, i] = -3.0                                                    # toward dorsiflexion: DF channel, phi = q - D
+    assert float(m.pd_reference(sim.q, command)[0, i]) == -float(m.see.D["DF"][0, list(m.see.joints).index("R_Ankle_y")])

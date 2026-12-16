@@ -45,7 +45,7 @@ def _configure_gains(robot):
     if robot.human_model_profile == 'human_model_v5_2':      # v5.2 candidate: same gain table as v5.0 (pd_v5_2.json copy)
         from ..human_model_v5_2.model_config import configure_gains
         return configure_gains(robot)
-    if robot.human_model_profile == 'human_model_v5_3':      # v5.3: same gain table as v5.2 (pd_v5_3.json copy)
+    if robot.human_model_profile == 'human_model_v5_3':      # v5.3: kp / kd as v5.2 (pd_v5_3.json: K8 scales)
         from ..human_model_v5_3.model_config import configure_gains
         return configure_gains(robot)
     from protomotions.robot_configs.base import ControlType

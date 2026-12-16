@@ -8,7 +8,33 @@
  },
  "changes": {
   "K7_command_lag_s": 0.0911101065674471,
-  "K7_calibration_cap_nm": 169.24613395968973
+  "K7_calibration_cap_nm": 169.24613395968973,
+  "K8_scale_deg": {
+   "L_Ankle_y": [
+    74.4,
+    139.0
+   ],
+   "L_Subtalar_x": [
+    50.0,
+    126.0
+   ],
+   "L_Toe_y": [
+    90.0,
+    129.0
+   ],
+   "R_Ankle_y": [
+    74.4,
+    139.0
+   ],
+   "R_Subtalar_x": [
+    50.0,
+    126.0
+   ],
+   "R_Toe_y": [
+    90.0,
+    129.0
+   ]
+  }
  },
  "body_pairs_filtered": [
   [
@@ -161,8 +187,8 @@
    "path": "../human_model_v5_2/profiles/healthy_adult_v5_2.json",
    "sha256": "36f58a1589cb0fe8fa1c9272fa075d2a22470a4326e9d7a93c9d5d8eae36d479"
   },
-  "pd_table": {
-   "path": "profiles/pd_v5_3.json",
+  "pd_v52": {
+   "path": "../human_model_v5_2/profiles/pd_v5_2.json",
    "sha256": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"
   }
  },
@@ -182,6 +208,10 @@
   "profile": {
    "path": "profiles/healthy_adult_v5_3.json",
    "sha256": "53deee5ea06e9f863bc72cc2dc9af4dbcd2f9e52ad47dc9ce597c456096d6f47"
+  },
+  "pd_table": {
+   "path": "profiles/pd_v5_3.json",
+   "sha256": "e22a69fa8d29c4630f4c7c471f2372bf083a29378264cf73f832503bbc7ebb7e"
   }
  }
 }

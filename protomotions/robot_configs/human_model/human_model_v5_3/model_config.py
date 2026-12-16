@@ -7,9 +7,13 @@ drive target = c_f (implicit, graphed implicit, explicit and SEE paths). An isom
 the cap (RTDpeak = cap / tau); the joint's stiffness / damping response to motion (kp, kd) stays instantaneous.
 tau (one value, all DOFs) is in profiles/healthy_adult_v5_3.json "command_lag" (computed by build_assets.py from the model's knee
 extension cap at the Salvaggio 2026 test posture and the human mean RTDpeak; knee only calibrated, other joints ASSUMPTION).
-Everything else (body, DOF order, PD table pd_v5_3.json = copy of pd_v5_2.json, passive terms = passive_v5_2, stand pose, assets
-derived byte-for-byte from the pinned v5.2 files apart from names / profile id / K7 block) is v5.2.
-K7_COMMAND_LAG = False gives the v5.2 plant (tests/common/test_human_model_v53.py).
+On SEE joints (ankle) the pre-clip is taken at the engaged CE angle (HumanJointModel.pd_reference), so the tendon reaches the cap.
+K8: command range reaches the strength cap: profiles/pd_v5_3.json = pd_v5_2.json with scale_deg raised (Ankle_y 74.4 -> 139,
+Subtalar_x 50 -> 126, Toe_y 90 -> 129 deg, L and R; computed by build_assets.py from the model; offset / kp / kd unchanged) so that
+every leg DOF can command its full active cap at the neutral posture. v5.2 checkpoints are not action-compatible on these DOFs.
+Everything else (body, DOF order, offsets and gains, passive terms = passive_v5_2, stand pose, assets derived from the pinned v5.2
+files apart from names / profile id / K7 block / K8 scales) is v5.2.
+K7_COMMAND_LAG = False (model_config) and build_assets.K8_COMMAND_REACHES_CAP = False give the v5.2 plant (tests/common/test_human_model_v53.py).
 Record: human-plant-v2 output/261216/e06_val_strengthen_hm53 (data/v53_decisions.json).
 """
 import json
