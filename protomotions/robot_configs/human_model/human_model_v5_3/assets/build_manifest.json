@@ -7,7 +7,7 @@
   "sha256": "f8e6b55a1e7204bb0a76a6821298cb3795a00da8ad4cead5b9a9d013bd328568"
  },
  "changes": {
-  "K7_command_lag_s": 0.0911101065674471,
+  "K7_command_lag_s": 0.060821159366,
   "K7_calibration_cap_nm": 169.24613395968973,
   "K8_scale_deg": {
    "L_Ankle_y": [
@@ -207,7 +207,7 @@
   },
   "profile": {
    "path": "profiles/healthy_adult_v5_3.json",
-   "sha256": "41f09fbb01922da9531081c7096c38435187e880180c4d7169735369eeb0c0ba"
+   "sha256": "cc6c99f490a244b99da39cae8412988abc5317ef40d1b062f73de994343b4e87"
   },
   "pd_table": {
    "path": "profiles/pd_v5_3.json",

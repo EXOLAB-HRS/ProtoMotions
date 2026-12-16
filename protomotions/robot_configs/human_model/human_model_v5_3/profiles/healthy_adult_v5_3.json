@@ -154,7 +154,7 @@
   "SALVAGGIO2026_HMV53_K7": {
    "url": "https://doi.org/10.1111/sms.70328",
    "cohort": "Salvaggio et al. 2026 Scand J Med Sci Sports (PMC13326521): healthy young adults, 32 volunteers (15 F 26 +- 3 y, 17 M 25 +- 3 y), 24 analysed; seated, knee 85 deg and hip 100 deg (180 deg = full extension), ballistic isometric knee extension, torque 2048 Hz, low-pass 200 Hz",
-   "location": "Table 1: voluntary RTDpeak 1857.6 (SD 636.9) N m/s, MVT 171.2 (SD 53.6) N m. v5.3 K7: tau = model knee extension cap at knee 95 deg / hip 80 deg flexion / RTDpeak (first-order rise: RTDpeak = cap / tau). Only the knee is calibrated; the same tau on other DOFs and an equal fall time constant are ASSUMPTIONS (human-plant-v2 output/261216/e06_val_strengthen_hm53 data/v53_decisions.json)"
+   "location": "Table 1: impulse 0-50 / 0-100 / 0-150 ms 0.418 (0.207) / 3.685 (1.111) / 9.091 (2.619) N m s, voluntary RTDpeak 1857.6 (636.9) N m/s, MVT 171.2 (53.6) N m; Results: RTDpeak at 54 (13) ms; times from torque onset (last trough within the baseline noise envelope). v5.3 K7: two-stage lag, T fitted by least squares (residual / SD) on these five numbers with the model knee extension cap at knee 95 deg / hip 80 deg flexion (profile command_lag). Only the knee is calibrated; the same T on other DOFs and for relaxation are ASSUMPTIONS (human-plant-v2 output/261216/e06_val_strengthen_hm53 data/v53_decisions.json)"
   },
   "KATZ1939_HMV53_K9": {
    "url": "https://doi.org/10.1113/jphysiol.1939.sp003756",
@@ -1885,9 +1885,10 @@
   "mvc_accounting": "Active and passive are matched to the source quantity at the source test condition. Net MVC is not a global clamp on runtime total torque."
  },
  "command_lag": {
-  "time_constant_s": 0.0911101065674471,
+  "time_constant_s": 0.060821159366,
+  "stages": 2,
   "applies_to": "every DOF (one value); rise and fall",
-  "law": "c_sat = q + clip(kp (command - q), -negative, +positive) / kp; c_f += (1 - exp(-dt / tau)) (c_sat - c_f); drive target = c_f (common/dynamics.HumanJointModel.filter_command)",
+  "law": "raw = kp (command - q) - kd qd; c_sat = command, or q + (clip(raw, -negative, +positive) + kd qd) / kp where raw is clipped; two cascaded first-order stages (time constant T each, exact zero-order hold), drive target = stage 2; on a substep clipped in the same direction as the previous one both stages first move by the change of c_sat (filter acts on the deficit only) (common/dynamics.HumanJointModel.filter_command)",
   "calibration": {
    "dof": "R_Knee_y",
    "direction": "extension (negative cap)",
@@ -1897,14 +1898,68 @@
    },
    "joint_velocity_rad_s": 0.0,
    "cap_nm": 169.24613395968973,
-   "human_rtd_peak_nm_per_s": 1857.6,
    "human_mvt_nm": 171.2,
-   "relation": "tau = cap / RTDpeak (continuous first order)"
+   "method": "least squares over the five Salvaggio 2026 numbers, each residual / its human SD; model step response in closed form (continuous time), torque onset = command step (2-stage response starts with zero slope, so the paper's last-trough onset is t = 0)",
+   "fitted_exposed": {
+    "impulse_0_50ms": {
+     "model": 0.6426510414051512,
+     "human_mean": 0.418,
+     "human_sd": 0.207,
+     "z": 1.0852707314258512,
+     "unit": "N m s"
+    },
+    "impulse_0_100ms": {
+     "model": 3.583479597890968,
+     "human_mean": 3.685,
+     "human_sd": 1.111,
+     "z": -0.09137749964809372,
+     "unit": "N m s"
+    },
+    "impulse_0_150ms": {
+     "model": 8.702789077690815,
+     "human_mean": 9.091,
+     "human_sd": 2.619,
+     "z": -0.14822868358502653,
+     "unit": "N m s"
+    },
+    "rtd_peak": {
+     "model": 1023.6926397085958,
+     "human_mean": 1857.6,
+     "human_sd": 636.9,
+     "z": -1.3093222802502813,
+     "unit": "N m/s"
+    },
+    "time_of_rtd_peak": {
+     "model": 0.060821159366,
+     "human_mean": 0.054,
+     "human_sd": 0.013,
+     "z": 0.5247045666153848,
+     "unit": "s"
+    }
+   },
+   "not_fitted_check": {
+    "impulse_0_75ms": {
+     "model": 1.8034060303279649,
+     "human_mean": 1.701,
+     "human_sd": 0.593,
+     "z": 0.17269145080601148,
+     "unit": "N m s"
+    },
+    "impulse_0_125ms": {
+     "model": 5.9141866279046775,
+     "human_mean": 6.204,
+     "human_sd": 1.798,
+     "z": -0.16118652508082437,
+     "unit": "N m s"
+    }
+   },
+   "cost_sum_z2": 3.1977738663557242
   },
   "assumptions": [
-   "same tau on every DOF other than the calibrated knee extension (no per-joint data used)",
-   "fall (relaxation) time constant = rise time constant (no relaxation-rate data used)",
-   "DOFs other than R_Knee_y / R_Hip_y at raw 0 for the cap (v5.2 knee cap does not depend on them)"
+   "same T on every DOF other than the calibrated knee extension (no per-joint data used)",
+   "fall (relaxation) = rise dynamics (no relaxation-rate data used)",
+   "DOFs other than R_Knee_y / R_Hip_y at raw 0 for the cap (v5.2 knee cap does not depend on them)",
+   "the five fitted Salvaggio numbers are exposed for the knee (used for calibration, not validation)"
   ],
   "evidence": "SALVAGGIO2026_HMV53_K7"
  }

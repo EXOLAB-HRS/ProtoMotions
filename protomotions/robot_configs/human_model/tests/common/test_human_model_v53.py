@@ -156,14 +156,36 @@ def test_profile_and_parameters_on():
 
 
 # ---------------------------------------------------------------- calibration
-def test_tau_from_knee_cap_and_rtd():
+SALVAGGIO = {"impulse_0_50ms": (0.418, 0.207), "impulse_0_100ms": (3.685, 1.111), "impulse_0_150ms": (9.091, 2.619),
+             "rtd_peak": (1857.6, 636.9), "time_of_rtd_peak": (0.054, 0.013)}   # PMC13326521 Table 1 / Results (mean, SD)
+
+
+def _salvaggio_cost(cap, T):
+    """Independent of build_assets: closed-form 2-stage response, residual / SD, summed squares."""
+    imp = lambda t: cap * (t - 2 * T + (2 * T + t) * math.exp(-t / T))   # noqa: E731
+    model = {"impulse_0_50ms": imp(0.05), "impulse_0_100ms": imp(0.10), "impulse_0_150ms": imp(0.15),
+             "rtd_peak": cap / (math.e * T), "time_of_rtd_peak": T}
+    return sum(((model[k] - m) / s) ** 2 for k, (m, s) in SALVAGGIO.items()), model
+
+
+def test_time_constant_fit_on_salvaggio():
     lag = load_profile("human_model_v5_3")["command_lag"]
     cap = B53.knee_extension_cap_nm(load_profile("human_model_v5_3"))
-    assert cap == lag["calibration"]["cap_nm"]
-    assert lag["time_constant_s"] == pytest.approx(cap / RTD, rel=1e-12)
-    assert 0.08 < lag["time_constant_s"] < 0.10 and 160 < cap < 180         # 0.0911 s, 169.25 N m (human MVT 171.2)
+    T = lag["time_constant_s"]
+    assert cap == lag["calibration"]["cap_nm"] and lag["stages"] == 2 and 160 < cap < 180
+    grid = [0.001 * i for i in range(5, 500)]                                # unimodal: one minimum on a 1 ms grid
+    costs = [_salvaggio_cost(cap, x)[0] for x in grid]
+    i = min(range(len(grid)), key=costs.__getitem__)
+    assert all(costs[j] >= costs[j + 1] for j in range(i)) and all(costs[j] <= costs[j + 1] for j in range(i, len(grid) - 1))
+    c0 = _salvaggio_cost(cap, T)[0]
+    assert c0 <= _salvaggio_cost(cap, T * (1 + 1e-6))[0] and c0 <= _salvaggio_cost(cap, T * (1 - 1e-6))[0]
+    model = _salvaggio_cost(cap, T)[1]
+    for k, v in lag["calibration"]["fitted_exposed"].items():
+        assert v["model"] == pytest.approx(model[k], rel=1e-12)
+        assert v["z"] == pytest.approx((model[k] - SALVAGGIO[k][0]) / SALVAGGIO[k][1], rel=1e-12)
     assert B53.CALIBRATION_POSTURE_RAW_DEG == {"R_Knee_y": 95.0, "R_Hip_y": -80.0}
     m, names = _model(M53, see=False)
+    assert m.command_lag_s == T and m.command_lag_stages == 2
     for hip in (0.0, -80.0, 20.0):                                          # assumption (c): hip / other DOFs do not change it
         q = _q(names, {"R_Knee_y": 95.0, "R_Hip_y": hip, "R_Ankle_y": 10.0, "Torso_y": 5.0})
         assert float(m.strength_caps(q, torch.zeros_like(q))[0][0, names.index("R_Knee_y")]) == pytest.approx(cap, rel=1e-12)
@@ -187,28 +209,33 @@ def _step_trace(fps, n_steps, side="R"):
     return torch.tensor(out, dtype=torch.float64), cap, m.command_lag_s
 
 
-def test_isometric_rtd_peak_at_salvaggio_posture():
-    fps = 2048.0                                             # Salvaggio torque sampling rate
-    trace, cap, tau = _step_trace(fps, 2048)
-    torque = torch.cat([torch.zeros(1, dtype=torch.float64), -trace])       # extension torque magnitude, from rest
-    rtd = float((torque.diff() * fps).max())
-    assert rtd == pytest.approx(RTD, rel=0.01)
-    assert float(torque[-1]) == pytest.approx(cap, rel=1e-3)               # saturates at the cap (1 s = 11 tau)
-    assert float(torque.max()) <= cap * (1 + 1e-12)
-    # at the training rate (240 Hz) the first-substep chord is cap (1 - exp(-dt / tau)) / dt (2.3 % below cap / tau)
-    trace240, cap240, _ = _step_trace(240.0, 3)
-    chord = -float(trace240[0]) * 240.0
-    assert chord == pytest.approx(cap240 * (1 - math.exp(-1 / 240 / tau)) * 240, rel=1e-9)
+def test_isometric_step_matches_closed_form():
+    """Simulated isometric maximal step (implicit path, 2048 Hz = Salvaggio sampling) vs the closed form used in the fit."""
+    fps = 2048.0
+    trace, cap, T = _step_trace(fps, 2048)
+    torque = torch.cat([torch.zeros(1, dtype=torch.float64), -trace])       # extension torque magnitude, t = 0, 1/fps, ...
+    t = torch.arange(len(torque), dtype=torch.float64) / fps
+    exact = cap * (1 - (1 + t / T) * torch.exp(-t / T))
+    assert float((torque - exact).abs().max()) < 1e-9 * cap                 # exact zero-order-hold cascade
+    slope = torque.diff() * fps
+    k = int(slope.argmax())
+    assert float(slope.max()) == pytest.approx(cap / (math.e * T), rel=0.01) and abs((k + 0.5) / fps - T) <= 1 / fps
+    fitted = load_profile("human_model_v5_3")["command_lag"]["calibration"]["fitted_exposed"]
+    for t_end, key in ((0.05, "impulse_0_50ms"), (0.10, "impulse_0_100ms"), (0.15, "impulse_0_150ms")):
+        n = int(t_end * fps)                                                 # samples up to t_end, then the remaining part
+        tail = t_end - n / fps
+        imp = float(torch.trapz(torque[:n + 1], dx=1 / fps)) + tail * float(torque[n])
+        assert imp == pytest.approx(fitted[key]["model"], rel=0.01)
+    assert float(torque.max()) <= cap * (1 + 1e-12) and bool((torque.diff() >= 0).all())   # monotone, no overshoot
 
 
-def test_first_order_shape():
-    _, cap, tau = _step_trace(2048.0, 1)
-    fps = 100.0 / tau                                        # exactly 100 substeps per tau
+def test_two_stage_shape():
+    _, cap, T = _step_trace(2048.0, 1)
+    fps = 100.0 / T                                          # exactly 100 substeps per T
     trace, cap, _ = _step_trace(fps, 300)
     frac = -trace / cap
-    assert float(frac[99]) == pytest.approx(1 - math.exp(-1), rel=1e-9)     # 63.2 % at t = tau
-    assert float(frac[199]) == pytest.approx(1 - math.exp(-2), rel=1e-9)
-    assert bool((frac.diff() > 0).all())                                    # monotone rise, no overshoot
+    assert float(frac[99]) == pytest.approx(1 - 2 / math.e, rel=1e-9)      # 26.4 % at t = T
+    assert float(frac[199]) == pytest.approx(1 - 3 / math.e ** 2, rel=1e-9)
 
 
 def test_left_right_symmetric():
@@ -236,6 +263,121 @@ def test_instantaneous_stiffness_under_perturbation():
     assert d_tau == pytest.approx(-float(kp[k]) * dq - float(kd[k]) * dqd, rel=1e-12)    # kp, kd act at once (as v5.2)
 
 
+START_DEG = {"R_Knee_y": 40.0, "R_Hip_y": -30.0, "R_Ankle_y": 0.0}
+
+
+def _moving(dof, qd, sign, fps=240.0, hold_s=1.0, move_s=None):
+    """Saturated command (q0 + 10 rad toward sign) held; 1 s isometric, then the joint moves at qd (rad/s) for move_s
+    (default min(0.5 s, 1 rad / |qd|)). Returns active torque, cap toward sign, phase-2 start index."""
+    m, names = _model(M53)
+    kp, kd = _gains(names)
+    sim = FakeSim(names, kp, kd, fps=fps)
+    i = names.index(dof)
+    sim.q = _q(names, START_DEG)
+    command = sim.q.clone(); command[0, i] += 10.0 * sign
+    n0 = int(hold_s * fps); n1 = n0 + int((move_s if move_s is not None else min(0.5, 1.0 / abs(qd))) * fps)
+    tau, cap = [], []
+    for k in range(n1):
+        if k >= n0:
+            sim.q[0, i] += qd / fps; sim.qd[0, i] = qd
+        _implicit(m, sim, command)
+        tau.append(float(sim.human_active_torques[0, i]))
+        cap.append(float((sim.human_positive_caps if sign > 0 else sim.human_negative_caps)[0, i]))
+    return torch.tensor(tau, dtype=torch.float64), torch.tensor(cap, dtype=torch.float64), n0
+
+
+@pytest.mark.parametrize("dof", ("R_Knee_y", "R_Hip_y", "R_Ankle_y"))
+@pytest.mark.parametrize("qd", (1.0, -1.0, 3.0, -3.0, 6.0, -6.0))
+@pytest.mark.parametrize("sign", (1.0, -1.0))
+def test_saturated_command_holds_cap_while_moving(dof, qd, sign):
+    """(b) saturated: torque stays at the cap toward the command whatever the joint motion (v5.2: cap-limited; v5.3 before
+    this fix: a kp T qd deficit, e.g. knee +44.5 N m flexion under an extension command at -3 rad/s). Tolerance: 1e-9 x cap on
+    joint DOFs over the whole motion (the riding filter is exact). Ankle: the CE sits behind the tendon; at the start of the
+    motion (a velocity step) the CE velocity rings for ~0.1 s and the drive, built from the previous substep's CE velocity,
+    is below the cap by up to 26 % (6 rad/s); the test runs 0.5 s and requires 1e-3 x cap over the last 0.2 s."""
+    ankle = dof == "R_Ankle_y"
+    tau, cap, n0 = _moving(dof, qd, sign, move_s=0.5 if ankle else None)
+    assert bool((tau[n0:] * sign >= 0).all())                                # no sign flip
+    rel = (tau[n0:] * sign - cap[n0:]).abs() / cap[n0:]
+    if ankle:
+        assert float(rel[-int(0.2 * 240):].max()) < 1e-3
+    else:
+        assert float(rel.max()) < 1e-9
+
+
+def test_unsaturated_lag_on_command_only():
+    """(a) unsaturated: c_f = the 2-stage filter of the command history (independent ZOH cascade), requested torque
+    = kp (c_f - q) - kd qd with kp / kd at once, while the joint moves."""
+    m, names = _model(M53)
+    kp, kd = _gains(names)
+    sim = FakeSim(names, kp, kd)
+    i = names.index("R_Knee_y"); T = m.command_lag_s; dt = 1 / 240
+    sim.q = _q(names, START_DEG)
+    s1 = s2 = None
+    for k in range(480):
+        t = k * dt
+        sim.q[0, i] = math.radians(40.0) + 0.3 * math.sin(2 * math.pi * t); sim.qd[0, i] = 0.6 * math.pi * math.cos(2 * math.pi * t)
+        command = sim.q.clone(); command[0, i] = math.radians(40.0) + 0.2 * math.sin(2 * math.pi * 1.5 * t)
+        _implicit(m, sim, command)
+        u = float(command[0, i])
+        if s1 is None:
+            s1 = s2 = u
+        else:
+            x = dt / T; e = math.exp(-x)
+            s2 = u + (s2 - u) * e + (s1 - u) * x * e; s1 = u + (s1 - u) * e
+        c_f = float(m._lag_command[0, i])
+        assert c_f == pytest.approx(s2, abs=1e-12)
+        req = float(kp[i]) * (c_f - float(sim.q[0, i])) - float(kd[i]) * float(sim.qd[0, i])
+        assert float(sim.human_requested_torques[0, i]) == pytest.approx(req, abs=1e-9)
+        assert abs(req) < float(sim.human_positive_caps[0, i])                 # stayed unsaturated
+
+
+def test_reversal_no_windup():
+    """(d) saturated + converged, command reversed: the torque crosses zero when the 2-stage response from the + saturating
+    target to the - one gets there (1 - (1 + x) e^-x = pos / (pos + neg)), i.e. no wind-up delay beyond the filter."""
+    m, names = _model(M53)
+    kp, kd = _gains(names)
+    sim = FakeSim(names, kp, kd)
+    i = names.index("R_Knee_y"); T = m.command_lag_s
+    sim.q = _q(names, START_DEG)
+    up = sim.q.clone(); up[0, i] += 10.0
+    for _ in range(480):
+        _implicit(m, sim, up)
+    down = sim.q.clone(); down[0, i] -= 10.0
+    taus = []
+    for _ in range(120):
+        _implicit(m, sim, down); taus.append(float(sim.human_active_torques[0, i]))
+    pos, neg = float(sim.human_positive_caps[0, i]), float(sim.human_negative_caps[0, i])
+    # torque = pos - (pos + neg) r(t), r = 2-stage response: zero when r = pos / (pos + neg)
+    r = pos / (pos + neg)
+    lo, hi = 0.0, 10.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi); lo, hi = (mid, hi) if 1 - (1 + mid) * math.exp(-mid) < r else (lo, mid)
+    k = next(n for n, v in enumerate(taus) if v < 0)
+    assert abs((k + 1) / 240 - lo * T) <= 1 / 240 + 1e-12
+
+
+def test_boundary_crossing_continuous():
+    """(e) the joint moves through the saturation boundary of a fixed command: torque continuous (its largest substep change
+    halves when the substep halves; a jump would not)."""
+    def run(fps):
+        m, names = _model(M53)
+        kp, kd = _gains(names)
+        sim = FakeSim(names, kp, kd, fps=fps)
+        i = names.index("R_Knee_y")
+        sim.q = _q(names, {"R_Knee_y": 10.0})
+        command = sim.q.clone(); command[0, i] = math.radians(70.0)           # flexion command 60 deg ahead: saturated
+        out, clip = [], []
+        for k in range(int(1.5 * fps)):
+            if k >= int(0.5 * fps):          # move toward it, velocity ramped 0 -> 1 rad/s over 0.2 s (continuous input)
+                v = min(1.0, (k - int(0.5 * fps)) / (0.2 * fps)); sim.q[0, i] += v / fps; sim.qd[0, i] = v
+            _implicit(m, sim, command); out.append(float(sim.human_active_torques[0, i])); clip.append(float(m._lag_clip[0, i]))
+        return torch.tensor(out, dtype=torch.float64), clip
+    a, clip = run(240.0); b, _ = run(480.0)
+    assert clip[int(0.5 * 240)] == 1.0 and clip[-1] == 0.0                   # it did cross the boundary
+    assert float(b.diff().abs().max()) < 0.7 * float(a.diff().abs().max())
+
+
 def test_reset_restarts_at_first_command():
     m, names = _model(M53, envs=2)
     kp, kd = _gains(names)
@@ -247,13 +389,13 @@ def test_reset_restarts_at_first_command():
         _implicit(m, sim, a)
     b = sim.q.clone(); b[:, k] -= 0.2
     _implicit(m, sim, b)                                     # both envs mid-transition toward b
-    mid = m._lag_command[:, k].clone()
+    s1, s2 = m._lag_stage1[1, k].item(), m._lag_command[1, k].item()
     m.reset(torch.tensor([0]))
     c = sim.q.clone(); c[:, k] += 0.1
     _implicit(m, sim, c)
     assert float(m._lag_command[0, k]) == pytest.approx(float(c[0, k]), rel=1e-12)       # env 0: starts at the new command
-    alpha = 1 - math.exp(-1 / 240 / m.command_lag_s)
-    assert float(m._lag_command[1, k]) == pytest.approx(float(mid[1] + alpha * (c[1, k] - mid[1])), rel=1e-12)  # env 1 filters on
+    x = 1 / 240 / m.command_lag_s; u = float(c[1, k])                       # env 1 filters on (2-stage ZOH, unsaturated)
+    assert float(m._lag_command[1, k]) == pytest.approx(u + (s2 - u) * math.exp(-x) + (s1 - u) * x * math.exp(-x), rel=1e-12)
     m.reset()
     _implicit(m, sim, a)
     assert torch.equal(m._lag_command, a)
@@ -386,14 +528,33 @@ def test_k8_switch_off_gives_v52_table(monkeypatch):
 
 
 def test_k8_smallest_scale_rule():
-    need = B53.neutral_required_scale_deg(M53.pd_table())
-    v52 = M52.pd_table()
-    short = sorted(n for n, r in need.items() if max(r.values()) > v52[n]["scale_deg"])
-    assert short == sorted(K8_DOFS)                                         # v5.2 falls short exactly here
-    for n in K8_DOFS:
-        req, new = max(need[n].values()), M53.pd_table()[n]["scale_deg"]
-        step = 10.0 ** (math.floor(math.log10(new)) - 2)
-        assert req <= new < req + step                                      # smallest at 3 significant digits
+    """Independent of build_assets: caps at the neutral posture from the model, quasi-static tendon stretch by bisection
+    on series_elastic.tendon_torque, required scale = deg((cap + kp D) / kp) - d offset."""
+    from protomotions.robot_configs.human_model.common.series_elastic import tendon_torque
+    m, names = _model(M53)
+    q = torch.zeros(1, len(names), dtype=torch.float64)
+    negative, positive, _ = m.strength_caps(q, q)
+    v52, v53 = M52.pd_table(), M53.pd_table()
+    short = []
+    for n in B53.LEG_DOFS:
+        i, kp, off = names.index(n), v52[n]["kp"], v52[n]["offset_deg"]
+        need = 0.0
+        for d, cap in ((1, float(positive[0, i])), (-1, float(negative[0, i]))):
+            u = cap
+            if n in m.see.joints:
+                ch = next(c for c in m.see.channels.values() if c.sign == d)
+                lo, hi = 0.0, 10.0
+                for _ in range(200):
+                    mid = 0.5 * (lo + hi); lo, hi = (mid, hi) if float(tendon_torque(torch.tensor(mid), ch.k_nm_per_rad, ch.toe_rad)) < cap else (lo, mid)
+                u = cap + kp * hi
+            need = max(need, math.degrees(u / kp) - d * off)
+        if need > v52[n]["scale_deg"]:
+            short.append(n)
+            new = v53[n]["scale_deg"]; step = 10.0 ** (math.floor(math.log10(new)) - 2)
+            assert need <= new < need + step, (n, need, new)                    # smallest at 3 significant digits
+        else:
+            assert v53[n]["scale_deg"] == v52[n]["scale_deg"]
+    assert sorted(short) == sorted(K8_DOFS)
 
 
 @pytest.mark.parametrize("d", (1, -1))
@@ -468,10 +629,11 @@ def _held_ankle(k9, lag="profile", sign=1.0, seconds=10.0, fps=240.0, decimation
     return out
 
 
-def _alternations(x):
-    """Number of sign changes of the step-to-step difference (period-2 chatter flips it every substep)."""
+def _alternations(x, rel=1e-9):
+    """Number of sign changes of the step-to-step difference (period-2 chatter flips it every substep); steps smaller
+    than rel x max |x| are ignored."""
     d = x.diff()
-    d = d[d.abs() > 1e-9 * x.abs().max()]
+    d = d[d.abs() > rel * x.abs().max()]
     return int((d[1:] * d[:-1] < 0).sum())
 
 
@@ -521,9 +683,65 @@ def test_k9_walking_like_motion_smooth():
     m, _ = _model(M53); assert m.see.channels["PF"].k_nm_per_rad == pytest.approx(k_lin)
     dq_max = amp * 2 * math.pi / 240
     assert float(tau.diff().abs().max()) <= float(cap.diff().abs().max()) + k_lin * dq_max
-    assert _alternations(tau) <= 4 * 4                                      # <= 4 per 1 s cycle over 4 cycles
+    # <= 4 per 1 s cycle over 4 cycles, ignoring steps < 1e-3 x cap: where the CE velocity crosses 0 (the kink of the
+    # force-velocity curve at the isometric floor) the torque wiggles by ~0.05 % of the cap for ~5 substeps per cycle
+    assert _alternations(tau, rel=1e-3) <= 4 * 4
     r0 = _held_ankle(False, motion=motion, seconds=6.0, lag=None, mc=M52)  # v5.2 for the record: chatters
     assert _alternations(r0["tau"][steady]) > 100
+
+
+@pytest.mark.parametrize("sign", (1.0, -1.0))
+@pytest.mark.parametrize("freq_hz,amp_deg", ((1.0, 10.0), (3.0, 20.0), (5.0, 20.0)))
+def test_k9_tendon_force_balance_and_energy(sign, freq_hz, amp_deg):
+    """Ankle sinusoid with a saturating command, peak joint velocity 1.1 / 6.6 / 11 rad/s. Every substep: CE force = tendon
+    force T(D) + c_T (D - D_prev) / dt (1e-9 N m; the reviewer's case broke it by up to 3.6 N m when the secant cap went
+    negative). Over the run: CE work on the tendon = tendon energy change + damping loss + backward-Euler loss, the last one
+    in [0, sum k dD^2 / 2] (no energy created, none destroyed beyond the integrator's own dissipation)."""
+    from protomotions.robot_configs.human_model.common.series_elastic import tendon_energy, tendon_torque
+    amp = math.radians(amp_deg)
+    motion = lambda t: amp * math.sin(2 * math.pi * freq_hz * t)          # noqa: E731
+    r = _held_ankle(True, sign=sign, motion=motion, seconds=3.0)
+    m, _ = _model(M53); ch = m.see.channels["PF" if sign > 0 else "DF"]
+    k, toe, cT, dt = ch.k_nm_per_rad, ch.toe_rad, ch.damping_nms_per_rad, 1 / 240
+    D, F = r["D"], r["force"]
+    dD = D[1:] - D[:-1]
+    balance = F[1:] - (tendon_torque(D[1:], k, toe) + cT * dD / dt)
+    assert float(balance.abs().max()) < 1e-9
+    work = float((F[1:] * dD).sum())
+    E = tendon_energy(D, k, toe)
+    loss = work - float(E[-1] - E[0]) - float((cT * dD * dD / dt).sum())
+    assert -1e-9 <= loss <= float((0.5 * k * dD * dD).sum()) + 1e-9
+
+
+def test_k9_force_balance_random_ankle_motion():
+    """Reviewer's case (R3): 64 envs, ankle velocities N(0, 4 rad/s) and commands N(0, 2.5 rad) redrawn every 8 substeps,
+    ankle within +-0.6 rad. Before the fix the secant cap went negative and the tendon force balance broke by 2.75 N m (first
+    at substep 10); now CE force = T(D) + c_T (D - D_prev) / dt to 1e-9 N m and the force stays in [0, cap]."""
+    from protomotions.robot_configs.human_model.common.series_elastic import tendon_torque
+    g = torch.Generator().manual_seed(3)
+    n = 64
+    m, names = _model(M53, envs=n)
+    kp, kd = _gains(names)
+    sim = FakeSim(names, kp, kd, envs=n)
+    ai = [names.index("L_Ankle_y"), names.index("R_Ankle_y")]
+    q = torch.zeros(n, len(names), dtype=torch.float64)
+    D_prev = {c: torch.zeros(n, 2, dtype=torch.float64) for c in m.see.channels}
+    for step in range(400):
+        if step % 8 == 0:
+            cmd = torch.zeros(n, len(names), dtype=torch.float64); cmd[:, ai] = 2.5 * torch.randn(n, 2, generator=g, dtype=torch.float64)
+            vel = 4.0 * torch.randn(n, 2, generator=g, dtype=torch.float64)
+        q[:, ai] = (q[:, ai] + vel / 240).clamp(-0.6, 0.6)
+        sim.q = q.clone(); sim.qd = torch.zeros_like(q); sim.qd[:, ai] = vel
+        _implicit(m, sim, cmd)
+        for c, ch in m.see.channels.items():
+            D = m.see.D[c]
+            bal = tendon_torque(D, ch.k_nm_per_rad, ch.toe_rad) + ch.damping_nms_per_rad * (D - D_prev[c]) * 240
+            assert float((bal - m.see.force[c]).abs().max()) < 1e-9, (step, c)
+            assert float(m.see.force[c].min()) >= 0
+            D_prev[c] = D.clone()
+        cols = [names.index(j) for j in m.see.joints]
+        assert bool((m.see.force["PF"] <= sim.human_positive_caps[:, cols] + 1e-9).all())
+        assert bool((m.see.force["DF"] <= sim.human_negative_caps[:, cols] + 1e-9).all())
 
 
 def test_k9_tendon_passive_over_cycle():

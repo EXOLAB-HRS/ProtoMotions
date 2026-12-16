@@ -81,7 +81,9 @@ class HumanJointModel:
             if not (math.isfinite(command_lag_s) and command_lag_s > 0):
                 raise ValueError('command_lag_s must be a positive finite time constant in s, or None')
         self.command_lag_s = command_lag_s
-        self._lag_command = None      # [..., DOF] filtered referent command c_f (rad), allocated on first use
+        self.command_lag_stages = 2   # K7: command_lag_s is the time constant of each of two cascaded first-order stages
+        self._lag_command = None      # [..., DOF] filtered referent command c_f (rad, stage 2), allocated on first use
+        self._lag_stage1 = self._lag_input = self._lag_clip = None
         self._lag_fresh = None        # [..., 1] bool: next filter call starts c_f at the pre-clipped command
         self.features = frozenset(features)
         if (not math.isfinite(fatigue_rest_multiplier) or fatigue_rest_multiplier < 1
@@ -525,30 +527,63 @@ class HumanJointModel:
         (series_elastic.pd_reference_angle). Pass the result as filter_command's q on SEE models."""
         return q if self.see is None else self.see.pd_reference_angle(q, command)
 
+    def pd_reference_velocity(self, qd):
+        """Velocity of pd_reference: qd, with the SEE columns at the engaged CE velocity (series_elastic.cap_velocity)."""
+        return qd if self.see is None else self.see.cap_velocity(qd)
+
+    def _lag_alloc(self, command, q=None):
+        """K7 filter state: stage 1, stage 2 (= c_f, the drive target), last input c_sat and its clip direction, fresh flag."""
+        if self._lag_command is None or self._lag_command.shape != command.shape:
+            self._lag_stage1 = command.detach().clone()
+            self._lag_command = command.detach().clone()
+            self._lag_input = command.detach().clone()
+            self._lag_clip = torch.zeros_like(command)
+            self._lag_fresh = torch.ones((*command.shape[:-1], 1), device=command.device, dtype=torch.bool)
+
+    def _lag_state(self):
+        return (self._lag_stage1, self._lag_command, self._lag_input, self._lag_clip, self._lag_fresh)
+
     def filter_command(self, command, q, qd, kp, kd, negative, positive, dt):
         """human_model_v5.3 K7 referent-command lag: one physics substep of the filtered PD target (rad).
 
-        c_sat = q + clip(kp (command - q), -negative, +positive) / kp   (the target that just saturates the cap; = command
-                where kp == 0), c_f += (1 - exp(-dt / tau)) (c_sat - c_f), returned c_f is the drive target. The state c_f is
-        per environment and DOF; after construction or reset(env_ids) it starts at c_sat of the first command it sees, so an
-        episode starts without a transient from the previous one. kd / qd are part of the contract (the drive's damping acts
-        on c_f unchanged) but the pre-clip uses the stiffness term only (isometric saturation). With command_lag_s None the
-        command is returned unchanged and no state is touched (v5.2 torques). dt: physics substep (s, Python float).
-        q: the angle the PD law acts on = joint angle, except SEE columns: the engaged CE angle (pd_reference), else the tendon
-        stretch would hold the ankle's tendon torque below its cap (2026-12-16 K8 review).
-        Updated in place, so it runs inside the captured CUDA graph (static state buffers)."""
+        Pre-clip (target that just saturates the drive): raw = kp (command - q) - kd qd;
+            c_sat = command                                             where -negative <= raw <= positive (or kp == 0),
+            c_sat = q + (clip(raw, -negative, positive) + kd qd) / kp   where raw is clipped (kp (c_sat - q) - kd qd = cap).
+        Two identical first-order stages with time constant T = command_lag_s (command_lag_stages = 2, critically damped;
+        exact zero-order-hold update), stage 2 = c_f = the returned drive target. Step response from rest:
+        cap (1 - (1 + t/T) e^(-t/T)), peak slope cap / (e T) at t = T.
+        Saturation: on a substep clipped in the same direction as the previous one, both stages first move by the change of
+        c_sat (which then depends only on q, qd and the cap), so the filter acts on the remaining deficit only: a converged
+        saturated drive stays exactly at the cap whatever the joint motion or cap change (no kp T qd deficit, no sign flip);
+        unsaturated, the lag acts on the command only and kp / kd act at once about c_f. States never jump (torque continuous
+        across the boundary) and never hold more than the saturating target (no wind-up on a reversal).
+        State per environment and DOF; after construction or reset(env_ids) both stages start at c_sat of the first command
+        (no transient from the previous episode). command_lag_s None: command returned unchanged, no state touched (v5.2).
+        q / qd: the angle / velocity the PD law acts on: joint, except SEE columns (pd_reference / pd_reference_velocity),
+        else the tendon stretch would hold the ankle below its cap. dt: physics substep (s, Python float). In place, so it runs
+        inside the captured CUDA graph (static state buffers)."""
         if self.command_lag_s is None:
             return command
-        kp = kp.expand_as(command)
-        if self._lag_command is None or self._lag_command.shape != command.shape:
-            self._lag_command = command.detach().clone()
-            self._lag_fresh = torch.ones((*command.shape[:-1], 1), device=command.device, dtype=torch.bool)
-        drive = torch.maximum(torch.minimum(kp * (command - q), positive), -negative)
-        c_sat = torch.where(kp > 0, q + drive / kp.clamp_min(torch.finfo(command.dtype).tiny), command)
-        previous = torch.where(self._lag_fresh, c_sat, self._lag_command)
-        alpha = 1.0 - math.exp(-float(dt) / self.command_lag_s)           # Python float: no host sync in graph capture
-        self._lag_command.copy_(previous + alpha * (c_sat - previous))
-        self._lag_fresh.fill_(False)
+        kp, kd = kp.expand_as(command), kd.expand_as(command)
+        self._lag_alloc(command)
+        raw = kp * (command - q) - kd * qd
+        active = kp > 0
+        direction = torch.where(active & (raw > positive), torch.ones_like(raw),
+                                torch.where(active & (raw < -negative), -torch.ones_like(raw), torch.zeros_like(raw)))
+        clipped = direction != 0
+        drive = torch.maximum(torch.minimum(raw, positive), -negative)
+        c_sat = torch.where(clipped, q + (drive + kd * qd) / kp.clamp_min(torch.finfo(command.dtype).tiny), command)
+        fresh = self._lag_fresh
+        ride = torch.where(clipped & (direction == self._lag_clip), c_sat - self._lag_input, torch.zeros_like(c_sat))
+        s1 = torch.where(fresh, c_sat, self._lag_stage1 + ride)
+        s2 = torch.where(fresh, c_sat, self._lag_command + ride)
+        x = float(dt) / self.command_lag_s                                # Python floats: no host sync in graph capture
+        decay = math.exp(-x)
+        self._lag_command.copy_(c_sat + (s2 - c_sat) * decay + (s1 - c_sat) * (x * decay))
+        self._lag_stage1.copy_(c_sat + (s1 - c_sat) * decay)
+        self._lag_input.copy_(c_sat)
+        self._lag_clip.copy_(direction)
+        fresh.fill_(False)
         return self._lag_command
 
     def limit_active(self, requested):
@@ -740,7 +775,7 @@ class HumanJointModel:
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
         negative, positive, outside = self._caps_at_ce(q, qd)
         if self.command_lag_s is not None:     # v5.3 K7: drive target (and SEE / VIC target) = filtered referent command
-            command = self.filter_command(command, self.pd_reference(q, command), qd, simulator._common_p_gains,
+            command = self.filter_command(command, self.pd_reference(q, command), self.pd_reference_velocity(qd), simulator._common_p_gains,
                                           simulator._common_d_gains, negative, positive, 1.0 / simulator.config.sim.fps)
             requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
             simulator.human_lag_command = command
@@ -911,7 +946,7 @@ class HumanJointModel:
         negative, positive, outside = self._caps_at_ce(q, qd)
         command = g["command"]
         if self.command_lag_s is not None:     # v5.3 K7 (same code path as _apply_implicit)
-            command = self.filter_command(command, self.pd_reference(q, command), qd, g["p_gains"], g["d_gains"],
+            command = self.filter_command(command, self.pd_reference(q, command), self.pd_reference_velocity(qd), g["p_gains"], g["d_gains"],
                                           negative, positive, g["dt"])
             requested = g["p_gains"] * (command - q) - g["d_gains"] * qd
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
@@ -972,10 +1007,8 @@ class HumanJointModel:
             see_state = self.see.state_dict() if self.see is not None else None
             lag_state = None
             if self.command_lag_s is not None:     # v5.3 K7: allocate c_f before capture (static buffer), keep it through warm-up
-                if self._lag_command is None or self._lag_command.shape != command.shape:
-                    self._lag_command = command.detach().clone()
-                    self._lag_fresh = torch.ones((*command.shape[:-1], 1), device=command.device, dtype=torch.bool)
-                lag_state = (self._lag_command.clone(), self._lag_fresh.clone())
+                self._lag_alloc(command)
+                lag_state = [x.clone() for x in self._lag_state()]
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
@@ -985,7 +1018,8 @@ class HumanJointModel:
             if see_state is not None:     # warm-up must not advance the tendon / CE state
                 self.see.load_state_dict(see_state)
             if lag_state is not None:     # nor the K7 filtered command
-                self._lag_command.copy_(lag_state[0]); self._lag_fresh.copy_(lag_state[1])
+                for x, saved in zip(self._lag_state(), lag_state):
+                    x.copy_(saved)
             self._graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(self._graph):
                 self._graph_out = body()

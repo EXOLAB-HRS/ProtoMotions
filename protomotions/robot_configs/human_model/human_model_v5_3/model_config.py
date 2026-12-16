@@ -1,12 +1,13 @@
 """human_model_v5.3 (2026-12-16, name approved by the user): human_model_v5.2 + ONE plant change, K7 referent-command lag.
 
 K7: the PD target seen by the drive is a low-passed copy of the policy command with a saturation pre-clip
-(common/dynamics.HumanJointModel.filter_command): per physics substep and DOF
-    c_sat = q + clip(kp (command - q), -negative cap, +positive cap) / kp,   c_f += (1 - exp(-dt / tau)) (c_sat - c_f),
-drive target = c_f (implicit, graphed implicit, explicit and SEE paths). An isometric maximal step then rises first-order to
-the cap (RTDpeak = cap / tau); the joint's stiffness / damping response to motion (kp, kd) stays instantaneous.
-tau (one value, all DOFs) is in profiles/healthy_adult_v5_3.json "command_lag" (computed by build_assets.py from the model's knee
-extension cap at the Salvaggio 2026 test posture and the human mean RTDpeak; knee only calibrated, other joints ASSUMPTION).
+(common/dynamics.HumanJointModel.filter_command): two cascaded first-order stages, time constant T each (command_lag_s = T,
+command_lag_stages = 2), input c_sat = the command, or the target that just saturates the cap (including the kd qd term) where the
+drive is clipped; on consecutive clipped substeps the stages move with that target, so a saturated command gives the cap
+whatever the motion.
+Drive target = stage 2 (implicit, graphed implicit, explicit and SEE paths); kp / kd act at once about it. Maximal isometric step:
+cap (1 - (1 + t/T) e^(-t/T)). T (all DOFs) is in profiles/healthy_adult_v5_3.json "command_lag" (least-squares fit by
+build_assets.py on five Salvaggio 2026 knee extension numbers; knee only calibrated, other joints ASSUMPTION).
 On SEE joints (ankle) the pre-clip is taken at the engaged CE angle (HumanJointModel.pd_reference), so the tendon reaches the cap.
 K8: command range reaches the strength cap: profiles/pd_v5_3.json = pd_v5_2.json with scale_deg raised (Ankle_y 74.4 -> 139,
 Subtalar_x 50 -> 126, Toe_y 90 -> 129 deg, L and R; computed by build_assets.py from the model; offset / kp / kd unchanged) so that

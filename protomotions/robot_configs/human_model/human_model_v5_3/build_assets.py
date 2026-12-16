@@ -5,16 +5,18 @@ profiles/healthy_adult_v5_3.json = the v5.2 profile (SHA pinned = v5.2 manifest 
 K7 "command_lag" block + its source. With K7_COMMAND_LAG False the profile equals the v5.2 one apart from id / description.
 Record: human-plant-v2 output/261216/e06_val_strengthen_hm53 (data/v53_decisions.json).
 
-K7  referent-command lag (common/dynamics.HumanJointModel.filter_command). ONE time constant for every DOF:
-      tau = (model knee extension cap at the Salvaggio 2026 test posture, isometric) / (human mean voluntary RTDpeak)
-    Salvaggio et al. 2026 (Scand J Med Sci Sports, doi 10.1111/sms.70328, PMC13326521): ballistic isometric knee extension,
-    knee 85 deg and hip 100 deg on a 180 deg = full extension scale, i.e. knee 95 deg flexion and hip 80 deg flexion
-    (raw R_Knee_y = +95 deg, + = flexion; raw R_Hip_y = -80 deg, + = extension); Table 1 mean (SD): RTDpeak 1857.6 (636.9)
-    N m/s, MVT 171.2 (53.6) N m; 32 volunteers (15 F / 17 M), 24 analysed; torque sampled at 2048 Hz, low-passed 200 Hz.
-    The first-order response to a saturating step has its peak slope at onset: RTDpeak = cap / tau.
-    ASSUMPTIONS: (a) the same tau on every other DOF (only the knee is calibrated; this dataset is therefore used, "exposed",
-    for the knee); (b) fall (relaxation) uses the same tau as rise (no relaxation-rate data used); (c) the other DOFs sit at
-    raw 0 for the cap evaluation (the v5.2 knee extension cap does not depend on them, checked in the tests).
+K7  referent-command lag (common/dynamics.HumanJointModel.filter_command): two cascaded identical first-order stages with ONE
+    time constant T for every DOF (command_lag_s = T, command_lag_stages = 2), pre-clip at the saturating target, states moving
+    with the saturating target on consecutive clipped substeps. T fitted (fit_time_constant) by least squares, residual / human SD, on five numbers of
+    Salvaggio et al. 2026 (Scand J Med Sci Sports, doi 10.1111/sms.70328, PMC13326521): impulse 0-50 / 0-100 / 0-150 ms,
+    voluntary RTDpeak and its time (54 +- 13 ms), using the model's knee extension cap at the test posture (knee 85 deg and hip
+    100 deg on a 180 deg = full extension scale = knee 95 deg / hip 80 deg flexion; raw R_Knee_y = +95 deg, R_Hip_y = -80 deg;
+    32 volunteers, 24 analysed; torque 2048 Hz, low-pass 200 Hz; times from torque onset = last trough in baseline noise).
+    Closed form (lag_response): torque cap (1 - (1 + t/T) e^(-t/T)), impulse cap (t - 2T + (2T + t) e^(-t/T)), RTDpeak cap / (e T)
+    at t = T. Impulse 0-75 / 0-125 ms (Table 1) are not fitted (recorded as a check).
+    ASSUMPTIONS: (a) the same T on every other DOF (only the knee is calibrated; the five numbers are "exposed" for the knee);
+    (b) relaxation uses the same filter as rise (no relaxation-rate data used); (c) the other DOFs sit at raw 0 for the cap
+    evaluation (the v5.2 knee extension cap does not depend on them, checked in the tests).
 K8  command range reaches the strength cap (a rule, not a fitted number): for every leg DOF (L / R Hip_y, Hip_x, Hip_z, Knee_y,
     Ankle_y, Subtalar_x, Toe_y) and both directions, the PD target at the end of the command range (offset +- scale, the tanh
     asymptotes) must command at least the active strength cap at the neutral posture (all DOFs raw 0, at rest):
@@ -61,9 +63,11 @@ SOURCE_K7 = {
     "cohort": "Salvaggio et al. 2026 Scand J Med Sci Sports (PMC13326521): healthy young adults, 32 volunteers (15 F 26 +- 3 y, "
               "17 M 25 +- 3 y), 24 analysed; seated, knee 85 deg and hip 100 deg (180 deg = full extension), ballistic isometric "
               "knee extension, torque 2048 Hz, low-pass 200 Hz",
-    "location": "Table 1: voluntary RTDpeak 1857.6 (SD 636.9) N m/s, MVT 171.2 (SD 53.6) N m. v5.3 K7: tau = model knee extension "
-                "cap at knee 95 deg / hip 80 deg flexion / RTDpeak (first-order rise: RTDpeak = cap / tau). Only the knee is "
-                "calibrated; the same tau on other DOFs and an equal fall time constant are ASSUMPTIONS (human-plant-v2 "
+    "location": "Table 1: impulse 0-50 / 0-100 / 0-150 ms 0.418 (0.207) / 3.685 (1.111) / 9.091 (2.619) N m s, voluntary RTDpeak "
+                "1857.6 (636.9) N m/s, MVT 171.2 (53.6) N m; Results: RTDpeak at 54 (13) ms; times from torque onset (last trough "
+                "within the baseline noise envelope). v5.3 K7: two-stage lag, T fitted by least squares (residual / SD) on these "
+                "five numbers with the model knee extension cap at knee 95 deg / hip 80 deg flexion (profile command_lag). Only the "
+                "knee is calibrated; the same T on other DOFs and for relaxation are ASSUMPTIONS (human-plant-v2 "
                 "output/261216/e06_val_strengthen_hm53 data/v53_decisions.json)",
 }
 
@@ -155,19 +159,69 @@ def knee_extension_cap_nm(profile: dict | None = None) -> float:
     return float(negative[0, i])
 
 
+# Salvaggio 2026 Table 1 / Results (mean, SD), voluntary ballistic knee extension, times from torque onset (the last trough within
+# the baseline noise envelope, picked by an investigator), mean of the best three contractions (by torque at 75 ms).
+SALVAGGIO_TARGETS = {          # name: (time s or None, mean, SD, unit)
+    "impulse_0_50ms": (0.050, 0.418, 0.207, "N m s"), "impulse_0_100ms": (0.100, 3.685, 1.111, "N m s"),
+    "impulse_0_150ms": (0.150, 9.091, 2.619, "N m s"), "rtd_peak": (None, 1857.6, 636.9, "N m/s"),
+    "time_of_rtd_peak": (None, 0.054, 0.013, "s")}
+SALVAGGIO_UNFITTED = {"impulse_0_75ms": (0.075, 1.701, 0.593), "impulse_0_125ms": (0.125, 6.204, 1.798)}   # Table 1, not fitted
+STAGES = 2                     # two cascaded identical first-order stages (critically damped second order)
+
+
+def lag_response(cap_nm: float, T: float) -> dict:
+    """Closed-form 2-stage step response from rest (isometric, maximal command at t = 0, torque onset at t = 0):
+    torque cap (1 - (1 + t/T) e^(-t/T)), impulse to t cap (t - 2T + (2T + t) e^(-t/T)), peak slope cap / (e T) at t = T."""
+    imp = lambda t: cap_nm * (t - 2 * T + (2 * T + t) * math.exp(-t / T))           # noqa: E731
+    out = {k: imp(v[0]) for k, v in SALVAGGIO_TARGETS.items() if v[0] is not None}
+    out.update(rtd_peak=cap_nm / (math.e * T), time_of_rtd_peak=T)
+    out.update({k: imp(v[0]) for k, v in SALVAGGIO_UNFITTED.items()})
+    return out
+
+
+def fit_time_constant(cap_nm: float) -> float:
+    """T minimising sum(((model - human mean) / human SD)^2) over the five SALVAGGIO_TARGETS (golden-section search; the
+    bracket [1 ms, 1 s] is a search range, not a parameter; unimodality checked in the tests)."""
+    def cost(T):
+        m = lag_response(cap_nm, T)
+        return sum(((m[k] - v[1]) / v[2]) ** 2 for k, v in SALVAGGIO_TARGETS.items())
+    lo, hi = 1e-3, 1.0
+    g = (math.sqrt(5) - 1) / 2
+    a, b = hi - g * (hi - lo), lo + g * (hi - lo)
+    fa, fb = cost(a), cost(b)
+    for _ in range(200):
+        if fa < fb:
+            hi, b, fb = b, a, fa; a = hi - g * (hi - lo); fa = cost(a)
+        else:
+            lo, a, fa = a, b, fb; b = lo + g * (hi - lo); fb = cost(b)
+    return round(0.5 * (lo + hi), 12)
+
+
 def command_lag_block(cap_nm: float) -> dict:
-    tau = cap_nm / SALVAGGIO_RTD_PEAK_NM_PER_S
+    T = fit_time_constant(cap_nm)
+    m = lag_response(cap_nm, T)
+    fitted = {k: {"model": m[k], "human_mean": v[1], "human_sd": v[2], "z": (m[k] - v[1]) / v[2], "unit": v[3]}
+              for k, v in SALVAGGIO_TARGETS.items()}
+    unfitted = {k: {"model": m[k], "human_mean": v[1], "human_sd": v[2], "z": (m[k] - v[1]) / v[2], "unit": "N m s"}
+                for k, v in SALVAGGIO_UNFITTED.items()}
     return {
-        "time_constant_s": tau, "applies_to": "every DOF (one value); rise and fall",
-        "law": "c_sat = q + clip(kp (command - q), -negative, +positive) / kp; c_f += (1 - exp(-dt / tau)) (c_sat - c_f); "
-               "drive target = c_f (common/dynamics.HumanJointModel.filter_command)",
+        "time_constant_s": T, "stages": STAGES, "applies_to": "every DOF (one value); rise and fall",
+        "law": "raw = kp (command - q) - kd qd; c_sat = command, or q + (clip(raw, -negative, +positive) + kd qd) / kp where raw "
+               "is clipped; two cascaded first-order stages (time constant T each, exact zero-order hold), drive target = "
+               "stage 2; on a substep clipped in the same direction as the previous one both stages first move by the change of "
+               "c_sat (filter acts on the deficit only) (common/dynamics.HumanJointModel.filter_command)",
         "calibration": {"dof": CALIBRATION_DOF, "direction": "extension (negative cap)",
                         "posture_raw_deg": dict(CALIBRATION_POSTURE_RAW_DEG), "joint_velocity_rad_s": 0.0,
-                        "cap_nm": cap_nm, "human_rtd_peak_nm_per_s": SALVAGGIO_RTD_PEAK_NM_PER_S,
-                        "human_mvt_nm": SALVAGGIO_MVT_NM, "relation": "tau = cap / RTDpeak (continuous first order)"},
-        "assumptions": ["same tau on every DOF other than the calibrated knee extension (no per-joint data used)",
-                        "fall (relaxation) time constant = rise time constant (no relaxation-rate data used)",
-                        "DOFs other than R_Knee_y / R_Hip_y at raw 0 for the cap (v5.2 knee cap does not depend on them)"],
+                        "cap_nm": cap_nm, "human_mvt_nm": SALVAGGIO_MVT_NM,
+                        "method": "least squares over the five Salvaggio 2026 numbers, each residual / its human SD; model step "
+                                  "response in closed form (continuous time), torque onset = command step (2-stage response "
+                                  "starts with zero slope, so the paper's last-trough onset is t = 0)",
+                        "fitted_exposed": fitted, "not_fitted_check": unfitted,
+                        "cost_sum_z2": sum(v["z"] ** 2 for v in fitted.values())},
+        "assumptions": ["same T on every DOF other than the calibrated knee extension (no per-joint data used)",
+                        "fall (relaxation) = rise dynamics (no relaxation-rate data used)",
+                        "DOFs other than R_Knee_y / R_Hip_y at raw 0 for the cap (v5.2 knee cap does not depend on them)",
+                        "the five fitted Salvaggio numbers are exposed for the knee (used for calibration, not validation)"],
         "evidence": SOURCE_TAG}
 
 

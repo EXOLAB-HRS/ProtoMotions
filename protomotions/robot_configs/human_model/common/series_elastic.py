@@ -125,6 +125,13 @@ def channel_step(c: Tensor, a1: Tensor, cap: Tensor, D_prev: Tensor, dt: float, 
     D_off = _solve(h * D_prev, zero + h, k, toe)                 # CE silent (tendon damping only)
     use_cap = (c - a1 * D_cap) >= cap_cap
     use_off = (c - a1 * D_off) <= 0
+    if cap_slope is not None:
+        # K9: the linear cap can reach 0 inside the step (cap near 0 at high CE velocity). The cap is non-increasing in D, so
+        # if it is <= 0 already at the silent root the CE gives no force: the silent root is the solution (tendon force
+        # balance T(D) + c_T (D - D_prev) / dt = 0 = CE force), not a cap root with a negative cap.
+        no_cap = cap_at(D_off) <= 0
+        use_cap = use_cap & ~no_cap
+        use_off = use_off | no_cap
     D = torch.where(use_cap, D_cap, torch.where(use_off, D_off, D_free))
     a = (c - a1 * D).clamp(min=0).minimum(cap_at(D).clamp_min(0))
     return D, a
