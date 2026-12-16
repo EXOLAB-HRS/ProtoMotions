@@ -1,0 +1,218 @@
+{
+ "model_id": "human_model_v5.2",
+ "status": "candidate",
+ "total_mass_kg": 63.313948614130794,
+ "derived_from": {
+  "path": "../human_model_v5_1/assets/human_model_v5_1.xml",
+  "sha256": "7b1a1ba9f3ddb51d9c0b16b5b4f8c785c38a99b92171f4e6f0779997ad69779f"
+ },
+ "changes": {
+  "K3_hip_abduction_cap_nm": [
+   98.8,
+   81.0368
+  ],
+  "K4_damping_nms_per_rad": {
+   "Knee_y": 0.4,
+   "Ankle_y": 0.34,
+   "Subtalar_x": 0.15,
+   "Hip_y": 0.4,
+   "Hip_x": 0.4,
+   "Hip_z": 0.4,
+   "Shoulder_y": 0.2,
+   "Shoulder_x": 0.2,
+   "Shoulder_z": 0.2,
+   "Elbow_y": 0.1,
+   "Neck_y": 0.2,
+   "Neck_x": 0.2,
+   "Neck_z": 0.2,
+   "Head_y": 0.2,
+   "Head_x": 0.2,
+   "Head_z": 0.2,
+   "Toe_y": 0.0
+  },
+  "K5_rom_lower_deg": {
+   "Ankle_y": [
+    -30.0,
+    -40.0
+   ],
+   "Knee_y": [
+    -12.0,
+    -10.0
+   ]
+  }
+ },
+ "body_pairs_filtered": [
+  [
+   "Chest",
+   "Head"
+  ],
+  [
+   "Chest",
+   "L_Shoulder"
+  ],
+  [
+   "Chest",
+   "L_Thorax"
+  ],
+  [
+   "Chest",
+   "Neck"
+  ],
+  [
+   "Chest",
+   "R_Shoulder"
+  ],
+  [
+   "Chest",
+   "R_Thorax"
+  ],
+  [
+   "Chest",
+   "Spine"
+  ],
+  [
+   "Chest",
+   "Torso"
+  ],
+  [
+   "Head",
+   "Neck"
+  ],
+  [
+   "L_Ankle",
+   "L_Knee"
+  ],
+  [
+   "L_Ankle",
+   "L_Toe"
+  ],
+  [
+   "L_Elbow",
+   "L_Shoulder"
+  ],
+  [
+   "L_Elbow",
+   "L_Wrist"
+  ],
+  [
+   "L_Hand",
+   "L_Wrist"
+  ],
+  [
+   "L_Hip",
+   "L_Knee"
+  ],
+  [
+   "L_Hip",
+   "Pelvis"
+  ],
+  [
+   "L_Knee",
+   "L_Toe"
+  ],
+  [
+   "L_Knee",
+   "R_Toe"
+  ],
+  [
+   "L_Shoulder",
+   "L_Thorax"
+  ],
+  [
+   "L_Toe",
+   "R_Knee"
+  ],
+  [
+   "Pelvis",
+   "R_Hip"
+  ],
+  [
+   "Pelvis",
+   "Torso"
+  ],
+  [
+   "R_Ankle",
+   "R_Knee"
+  ],
+  [
+   "R_Ankle",
+   "R_Toe"
+  ],
+  [
+   "R_Elbow",
+   "R_Shoulder"
+  ],
+  [
+   "R_Elbow",
+   "R_Wrist"
+  ],
+  [
+   "R_Hand",
+   "R_Wrist"
+  ],
+  [
+   "R_Hip",
+   "R_Knee"
+  ],
+  [
+   "R_Knee",
+   "R_Toe"
+  ],
+  [
+   "R_Shoulder",
+   "R_Thorax"
+  ],
+  [
+   "Spine",
+   "Torso"
+  ]
+ ],
+ "ground_only_shapes": [
+  "L_heel_med",
+  "L_heel_lat",
+  "L_met_med",
+  "L_met_lat",
+  "L_toe_box",
+  "L_toe_med",
+  "L_toe_lat",
+  "R_heel_med",
+  "R_heel_lat",
+  "R_met_med",
+  "R_met_lat",
+  "R_toe_box",
+  "R_toe_med",
+  "R_toe_lat"
+ ],
+ "inputs": {
+  "mjcf_v51": {
+   "path": "../human_model_v5_1/assets/human_model_v5_1.xml",
+   "sha256": "7b1a1ba9f3ddb51d9c0b16b5b4f8c785c38a99b92171f4e6f0779997ad69779f"
+  },
+  "profile_v51": {
+   "path": "../human_model_v5_1/profiles/healthy_adult_v5_1.json",
+   "sha256": "f18a40395164946c0cf7a6105a274d23607de4059ea69b4224f07253734b2c67"
+  },
+  "pd_table": {
+   "path": "profiles/pd_v5_2.json",
+   "sha256": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"
+  }
+ },
+ "outputs": {
+  "mjcf": {
+   "path": "assets/human_model_v5_2.xml",
+   "sha256": "f8e6b55a1e7204bb0a76a6821298cb3795a00da8ad4cead5b9a9d013bd328568"
+  },
+  "usd": {
+   "path": "assets/human_model_v5_2.usda",
+   "sha256": "358075bfaa2dd63e9dc97b539fc90383436c7104677329b4e52cdcf441e86228"
+  },
+  "joint_map": {
+   "path": "joint_map.json",
+   "sha256": "fa6350fb2a97e488a46d6c70769c3f8fd7f730b96fbd0ff0d57cf41e9273da89"
+  },
+  "profile": {
+   "path": "profiles/healthy_adult_v5_2.json",
+   "sha256": "6eb9ab03925d83fda3c158ec3568963cb16b7ca8f7fa90a7a8861ad07b89c02a"
+  }
+ }
+}
