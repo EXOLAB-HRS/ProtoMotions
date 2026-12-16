@@ -484,7 +484,7 @@
     108.37707695443173,
     75.97606899159447
    ],
-   "rest_deg": -3.45,
+   "rest_deg": 0.6162997510245471,
    "stiffness_nm_per_rad": [
     31.111608275603697,
     31.111608275603697
@@ -497,7 +497,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Torso_y"
+   "note": "v4.2 source DOF Torso_y; v5.2 K6 rest -3.45 -> 0.616300 deg (net elastic torque 0 at q = 0)"
   },
   "Torso_x": {
    "rom_deg": [
@@ -508,7 +508,7 @@
     64.23676913727822,
     64.21513361920097
    ],
-   "rest_deg": 0.0,
+   "rest_deg": -1.8243875438029936e-14,
    "stiffness_nm_per_rad": [
     34.20558036931015,
     34.20558036931015
@@ -521,7 +521,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Torso_x"
+   "note": "v4.2 source DOF Torso_x; v5.2 K6 rest 0 -> -0.000000 deg (net elastic torque 0 at q = 0)"
   },
   "Torso_z": {
    "rom_deg": [
@@ -532,7 +532,7 @@
     42.868929283075474,
     42.84224822374433
    ],
-   "rest_deg": 0.0,
+   "rest_deg": -4.2311694106276213e-13,
    "stiffness_nm_per_rad": [
     26.986312150661774,
     26.986312150661774
@@ -545,7 +545,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Torso_z"
+   "note": "v4.2 source DOF Torso_z; v5.2 K6 rest 0 -> -0.000000 deg (net elastic torque 0 at q = 0)"
   },
   "Spine_y": {
    "rom_deg": [
@@ -556,7 +556,7 @@
     99.04302222892878,
     67.52364861379654
    ],
-   "rest_deg": -3.45,
+   "rest_deg": 0.6162997510245471,
    "stiffness_nm_per_rad": [
     31.111608275603697,
     31.111608275603697
@@ -569,7 +569,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Spine_y"
+   "note": "v4.2 source DOF Spine_y; v5.2 K6 rest -3.45 -> 0.616300 deg (net elastic torque 0 at q = 0)"
   },
   "Spine_x": {
    "rom_deg": [
@@ -580,7 +580,7 @@
     49.33664435121199,
     49.40046315810913
    ],
-   "rest_deg": 0.0,
+   "rest_deg": 3.1090964611803274e-13,
    "stiffness_nm_per_rad": [
     34.20558036931015,
     34.20558036931015
@@ -593,7 +593,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Spine_x"
+   "note": "v4.2 source DOF Spine_x; v5.2 K6 rest 0 -> 0.000000 deg (net elastic torque 0 at q = 0)"
   },
   "Spine_z": {
    "rom_deg": [
@@ -604,7 +604,7 @@
     41.624407887863114,
     41.870179462063234
    ],
-   "rest_deg": 0.0,
+   "rest_deg": 4.641748641473582e-12,
    "stiffness_nm_per_rad": [
     26.986312150661774,
     26.986312150661774
@@ -617,7 +617,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Spine_z"
+   "note": "v4.2 source DOF Spine_z; v5.2 K6 rest 0 -> 0.000000 deg (net elastic torque 0 at q = 0)"
   },
   "Chest_y": {
    "rom_deg": [
@@ -628,7 +628,7 @@
     111.80188388005651,
     43.813514109643414
    ],
-   "rest_deg": -3.45,
+   "rest_deg": 0.6162997510245471,
    "stiffness_nm_per_rad": [
     31.111608275603697,
     31.111608275603697
@@ -641,7 +641,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Chest_y"
+   "note": "v4.2 source DOF Chest_y; v5.2 K6 rest -3.45 -> 0.616300 deg (net elastic torque 0 at q = 0)"
   },
   "Chest_x": {
    "rom_deg": [
@@ -652,7 +652,7 @@
     50.357280374310065,
     50.3250350203962
    ],
-   "rest_deg": 0.0,
+   "rest_deg": -1.379323718258654e-13,
    "stiffness_nm_per_rad": [
     34.20558036931015,
     34.20558036931015
@@ -665,7 +665,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Chest_x"
+   "note": "v4.2 source DOF Chest_x; v5.2 K6 rest 0 -> -0.000000 deg (net elastic torque 0 at q = 0)"
   },
   "Chest_z": {
    "rom_deg": [
@@ -676,7 +676,7 @@
     40.54281894133084,
     40.91519228871841
    ],
-   "rest_deg": 0.0,
+   "rest_deg": 8.292216100239555e-12,
    "stiffness_nm_per_rad": [
     26.986312150661774,
     26.986312150661774
@@ -689,7 +689,7 @@
     "damping": "UNMEASURED",
     "distribution": "MYOSUITE_TORSO_DISTRIBUTION"
    },
-   "note": "v4.2 source DOF Chest_z"
+   "note": "v4.2 source DOF Chest_z; v5.2 K6 rest 0 -> 0.000000 deg (net elastic torque 0 at q = 0)"
   },
   "Neck_y": {
    "rom_deg": [

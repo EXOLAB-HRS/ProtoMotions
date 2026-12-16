@@ -38,7 +38,7 @@ def test_passive_switches_off_give_v51(monkeypatch):
 
 
 def test_asset_switches_off_give_v51(monkeypatch):
-    for k in ("K3_HIP_ABDUCTION_CAP", "K4_DAMPING", "K5_ROM"):
+    for k in ("K3_HIP_ABDUCTION_CAP", "K4_DAMPING", "K5_ROM", "K6_ZERO_BIAS_REST"):
         monkeypatch.setattr(B52, k, False)
     v51 = json.loads(V51_PROFILE.read_text())
     v52 = B52.derive_profile(v51)
@@ -187,3 +187,16 @@ def test_k6_values():
         assert abs(tau) == pytest.approx(6.58, rel=1e-9) and tau * lim < 0
     assert not any(n.startswith(("Thorax", "L_Thorax", "R_Thorax", "L_Wrist", "R_Wrist", "L_Toe", "R_Toe", "L_Elbow_x", "R_Elbow_x"))
                    for t in P52.k6_terms() for n in t["coeff_per_rad"])
+
+
+def test_k6_zero_bias_at_q0():
+    m, names = _model(M52)
+    tau = m.elastic_torque(torch.zeros(1, len(names), dtype=torch.float64))[0]
+    k6 = {next(iter(t["coeff_per_rad"])) for t in P52.k6_terms()}
+    prof = load_profile("human_model_v5_2")["joints"]
+    for n in names:
+        if n in k6 or n.startswith(("Torso", "Spine", "Chest", "Neck", "Head", "L_Shoulder", "R_Shoulder", "L_Elbow", "R_Elbow")):
+            spring = max(prof[n]["stiffness_nm_per_rad"]) > 0
+            # spring DOFs: rest shifted, exact; no-spring DOFs: only the far exponential tails of the two end stops remain
+            assert abs(float(tau[names.index(n)])) < (1e-9 if spring else 1e-8), n
+    assert prof["Torso_y"]["rest_deg"] == pytest.approx(0.6163, abs=1e-4)
