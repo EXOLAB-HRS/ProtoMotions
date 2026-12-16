@@ -1161,10 +1161,10 @@ class BaseEnv:
         )
 
     def _zero_progress_before_controls(self) -> bool:
-        """EnvConfig.reset_progress_before_controls; None = only for the human_model_v5_0 / v5.1 / v5.2 plants."""
+        """EnvConfig.reset_progress_before_controls; None = only for the human_model_v5_0 / v5.1 / v5.2 / v5.3 plants."""
         switch = getattr(self.config, "reset_progress_before_controls", None)     # absent in old pickled configs
         if switch is None:
-            return getattr(self.robot_config, "human_model_profile", None) in ("human_model_v5_0", "human_model_v5_1", "human_model_v5_2")
+            return getattr(self.robot_config, "human_model_profile", None) in ("human_model_v5_0", "human_model_v5_1", "human_model_v5_2", "human_model_v5_3")
         return bool(switch)
 
     def desync_first_timeouts(self):

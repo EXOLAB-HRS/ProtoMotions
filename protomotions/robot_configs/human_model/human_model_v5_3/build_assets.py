@@ -1,0 +1,173 @@
+"""Write the human_model_v5.3 assets (MJCF, USD, joint map, profile) from the pinned human_model_v5.2 MJCF and profile.
+
+assets/human_model_v5_3.xml = the v5.2 MJCF (SHA pinned below = v5.2 build_manifest outputs.mjcf) with the model name changed only;
+profiles/healthy_adult_v5_3.json = the v5.2 profile (SHA pinned = v5.2 manifest outputs.profile) with id / description and the
+K7 "command_lag" block + its source. With K7_COMMAND_LAG False the profile equals the v5.2 one apart from id / description.
+Record: human-plant-v2 output/261216/e06_val_strengthen_hm53 (data/v53_decisions.json).
+
+K7  referent-command lag (common/dynamics.HumanJointModel.filter_command). ONE time constant for every DOF:
+      tau = (model knee extension cap at the Salvaggio 2026 test posture, isometric) / (human mean voluntary RTDpeak)
+    Salvaggio et al. 2026 (Scand J Med Sci Sports, doi 10.1111/sms.70328, PMC13326521): ballistic isometric knee extension,
+    knee 85 deg and hip 100 deg on a 180 deg = full extension scale, i.e. knee 95 deg flexion and hip 80 deg flexion
+    (raw R_Knee_y = +95 deg, + = flexion; raw R_Hip_y = -80 deg, + = extension); Table 1 mean (SD): RTDpeak 1857.6 (636.9)
+    N m/s, MVT 171.2 (53.6) N m; 32 volunteers (15 F / 17 M), 24 analysed; torque sampled at 2048 Hz, low-passed 200 Hz.
+    The first-order response to a saturating step has its peak slope at onset: RTDpeak = cap / tau.
+    ASSUMPTIONS: (a) the same tau on every other DOF (only the knee is calibrated; this dataset is therefore used, "exposed",
+    for the knee); (b) fall (relaxation) uses the same tau as rise (no relaxation-rate data used); (c) the other DOFs sit at
+    raw 0 for the cap evaluation (the v5.2 knee extension cap does not depend on them, checked in the tests).
+
+  /home/ghlee/scratch/smpl2hm_venv/bin/python -m protomotions.robot_configs.human_model.human_model_v5_3.build_assets [--check]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import tempfile
+from pathlib import Path
+
+from ..human_model_v5_0 import build_assets as B50
+
+HERE = Path(__file__).resolve().parent
+NAMES = {"mjcf": "assets/human_model_v5_3.xml", "usd": "assets/human_model_v5_3.usda", "joint_map": "joint_map.json",
+         "profile": "profiles/healthy_adult_v5_3.json", "manifest": "assets/build_manifest.json"}
+INPUTS = {"mjcf_v52": "../human_model_v5_2/assets/human_model_v5_2.xml",
+          "profile_v52": "../human_model_v5_2/profiles/healthy_adult_v5_2.json", "pd_table": "profiles/pd_v5_3.json"}
+PINNED = {"mjcf_v52": "f8e6b55a1e7204bb0a76a6821298cb3795a00da8ad4cead5b9a9d013bd328568",       # v5.2 manifest outputs.mjcf
+          "profile_v52": "36f58a1589cb0fe8fa1c9272fa075d2a22470a4326e9d7a93c9d5d8eae36d479",    # v5.2 manifest outputs.profile
+          "pd_table": "d4bdea037c6986d7d8dafb6d59f76e709f51ab686fb84fb0242d35da6a2e984d"}       # = v5.2 manifest inputs.pd_table
+
+K7_COMMAND_LAG = True
+SALVAGGIO_RTD_PEAK_NM_PER_S = 1857.6          # Table 1 mean (SD 636.9), voluntary RTDpeak, knee extension
+SALVAGGIO_MVT_NM = 171.2                      # Table 1 mean (SD 53.6), for comparison with the model cap only
+# Test posture: knee 85 deg / hip 100 deg with 180 deg = full extension -> 95 deg knee flexion, 80 deg hip flexion.
+CALIBRATION_DOF = "R_Knee_y"                  # raw + = flexion: extension uses the negative cap (active_nm[0])
+CALIBRATION_POSTURE_RAW_DEG = {"R_Knee_y": 180.0 - 85.0, "R_Hip_y": -(180.0 - 100.0)}     # raw Hip_y + = extension
+SOURCE_TAG = "SALVAGGIO2026_HMV53_K7"
+SOURCE_K7 = {
+    "url": "https://doi.org/10.1111/sms.70328",
+    "cohort": "Salvaggio et al. 2026 Scand J Med Sci Sports (PMC13326521): healthy young adults, 32 volunteers (15 F 26 +- 3 y, "
+              "17 M 25 +- 3 y), 24 analysed; seated, knee 85 deg and hip 100 deg (180 deg = full extension), ballistic isometric "
+              "knee extension, torque 2048 Hz, low-pass 200 Hz",
+    "location": "Table 1: voluntary RTDpeak 1857.6 (SD 636.9) N m/s, MVT 171.2 (SD 53.6) N m. v5.3 K7: tau = model knee extension "
+                "cap at knee 95 deg / hip 80 deg flexion / RTDpeak (first-order rise: RTDpeak = cap / tau). Only the knee is "
+                "calibrated; the same tau on other DOFs and an equal fall time constant are ASSUMPTIONS (human-plant-v2 "
+                "output/261216/e06_val_strengthen_hm53 data/v53_decisions.json)",
+}
+
+
+def knee_extension_cap_nm(profile: dict | None = None) -> float:
+    """Isometric (qd = 0) knee extension strength cap (N m) of the v5.2 joint data at the Salvaggio posture (float64, CPU)."""
+    import torch
+    from ..common.dynamics import HumanJointModel
+    from ..human_model_v5_2.model_config import human_model_parameters
+    prof = profile if profile is not None else json.loads((HERE / INPUTS["profile_v52"]).read_text())
+    par = human_model_parameters(); par.pop("series_elastic")
+    names = list(prof["joints"])
+    m = HumanJointModel(prof, names, "cpu", torch.float64, **par)
+    q = torch.zeros(1, len(names), dtype=torch.float64)
+    for n, deg in CALIBRATION_POSTURE_RAW_DEG.items():
+        q[0, names.index(n)] = math.radians(deg)
+    negative, _, outside = m.strength_caps(q, torch.zeros_like(q))
+    i = names.index(CALIBRATION_DOF)
+    if bool(outside[0, i]):
+        raise RuntimeError("calibration posture outside the strength-model domain")
+    return float(negative[0, i])
+
+
+def command_lag_block(cap_nm: float) -> dict:
+    tau = cap_nm / SALVAGGIO_RTD_PEAK_NM_PER_S
+    return {
+        "time_constant_s": tau, "applies_to": "every DOF (one value); rise and fall",
+        "law": "c_sat = q + clip(kp (command - q), -negative, +positive) / kp; c_f += (1 - exp(-dt / tau)) (c_sat - c_f); "
+               "drive target = c_f (common/dynamics.HumanJointModel.filter_command)",
+        "calibration": {"dof": CALIBRATION_DOF, "direction": "extension (negative cap)",
+                        "posture_raw_deg": dict(CALIBRATION_POSTURE_RAW_DEG), "joint_velocity_rad_s": 0.0,
+                        "cap_nm": cap_nm, "human_rtd_peak_nm_per_s": SALVAGGIO_RTD_PEAK_NM_PER_S,
+                        "human_mvt_nm": SALVAGGIO_MVT_NM, "relation": "tau = cap / RTDpeak (continuous first order)"},
+        "assumptions": ["same tau on every DOF other than the calibrated knee extension (no per-joint data used)",
+                        "fall (relaxation) time constant = rise time constant (no relaxation-rate data used)",
+                        "DOFs other than R_Knee_y / R_Hip_y at raw 0 for the cap (v5.2 knee cap does not depend on them)"],
+        "evidence": SOURCE_TAG}
+
+
+def derive_profile(prof: dict) -> dict:
+    """v5.2 profile dict -> v5.3 profile dict (new dict)."""
+    prof = json.loads(json.dumps(prof))
+    prof["id"] = "human_model_v5_3"
+    prof["description"] = ("human_model_v5.3 (2026-12-16): v5.2 profile with K7 referent-command lag (one time constant from the "
+                           "Salvaggio 2026 knee extension RTDpeak; human-plant-v2 output/261216/e06_val_strengthen_hm53). "
+                           + prof["description"])
+    if K7_COMMAND_LAG:
+        prof["command_lag"] = command_lag_block(knee_extension_cap_nm())
+        prof["sources"][SOURCE_TAG] = SOURCE_K7
+    return prof
+
+
+def derive_mjcf(text: str) -> str:
+    """v5.2 MJCF text -> v5.3 MJCF text (model name only)."""
+    old = '<mujoco model="human_model_v5_2'
+    if text.count(old) != 1:
+        raise RuntimeError("v5.2 MJCF model name not found once")
+    return text.replace(old, '<mujoco model="human_model_v5_3')
+
+
+def build(out_dir: Path) -> dict:
+    for k, v in PINNED.items():
+        if B50.sha(HERE / INPUTS[k]) != v:
+            raise RuntimeError(f"{INPUTS[k]} is not the reviewed v5.2 file")
+    out = {k: out_dir / v for k, v in NAMES.items()}
+    for p in out.values():
+        p.parent.mkdir(parents=True, exist_ok=True)
+    out["mjcf"].write_text(derive_mjcf((HERE / INPUTS["mjcf_v52"]).read_text()))
+    prof_all = derive_profile(json.loads((HERE / INPUTS["profile_v52"]).read_text()))
+    out["profile"].write_text(json.dumps(prof_all, indent=1) + "\n")
+    facts = B50.model_facts(out["mjcf"])
+    prof = prof_all["joints"]
+    import numpy as np
+    for b in facts["bodies"]:
+        for j in b["joints"]:
+            if not np.allclose(prof[j["name"]]["rom_deg"], j["range_deg"], atol=1e-9):
+                raise RuntimeError(f"profile / MJCF limit mismatch: {j['name']}")
+    rows = B50.build_usd(facts, out["usd"])
+    for r in rows:
+        r["source"] = "human_model_v5_3.xml"
+    out["joint_map"].write_text(json.dumps(dict(model_id="human_model_v5_3", dof_count=len(rows), lower_dofs=14, joints=rows), indent=1) + "\n")
+    lag = prof_all.get("command_lag")
+    man = dict(model_id="human_model_v5.3", status="candidate", total_mass_kg=sum(b["mass"] for b in facts["bodies"]),
+               derived_from=dict(path=INPUTS["mjcf_v52"], sha256=PINNED["mjcf_v52"]),
+               changes=dict(K7_command_lag_s=lag["time_constant_s"] if lag else None,
+                            K7_calibration_cap_nm=lag["calibration"]["cap_nm"] if lag else None),
+               body_pairs_filtered=[list(p) for p in B50.BODY_PAIRS],
+               ground_only_shapes=[g["name"] for b in facts["bodies"] for g in b["geoms"] if g["ground_only"]],
+               inputs={k: dict(path=v, sha256=B50.sha(HERE / v)) for k, v in INPUTS.items()},
+               outputs={k: dict(path=NAMES[k], sha256=B50.sha(out[k])) for k in ("mjcf", "usd", "joint_map", "profile")})
+    out["manifest"].write_text(json.dumps(man, indent=1) + "\n")
+    return man
+
+
+def verify_manifest() -> dict:
+    """Run-time check (no pxr / mujoco): every v5.3 file is the one the builder saw or wrote."""
+    man = json.loads((HERE / NAMES["manifest"]).read_text())
+    for row in list(man["inputs"].values()) + list(man["outputs"].values()):
+        if B50.sha(HERE / row["path"]) != row["sha256"]:
+            raise ValueError(f"human_model_v5.3 file differs from build_manifest.json: {row['path']} (rerun build_assets)")
+    return man
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true", help="rebuild in a temp dir and compare with the committed files")
+    if not ap.parse_args().check:
+        print(json.dumps(build(HERE)["outputs"], indent=1))
+        return
+    with tempfile.TemporaryDirectory() as td:
+        build(Path(td))
+        bad = [v for v in NAMES.values() if (Path(td) / v).read_bytes() != (HERE / v).read_bytes()]
+    print("MISMATCH " + str(bad) if bad else f"check ok: {len(NAMES)} outputs byte-identical")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

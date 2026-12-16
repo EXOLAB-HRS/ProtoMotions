@@ -73,8 +73,16 @@ def fatigue_compartment_step(state, target, *, fatigue_rate, recovery_rate, dt, 
 
 
 class HumanJointModel:
-    def __init__(self, profile, dof_names, device="cpu", dtype=torch.float32, *, features=(), strength_cohort='equal_sex', strength_reference_size=None, active_strength_scale=None, fatigue_regions=None, fatigue_rest_multiplier=1.0, passive_joint_parameters=None, pose_strength_model=None, passive_exponentials=None, limit_damping=None, knee_plantarflexion_coupling=None):
+    def __init__(self, profile, dof_names, device="cpu", dtype=torch.float32, *, features=(), strength_cohort='equal_sex', strength_reference_size=None, active_strength_scale=None, fatigue_regions=None, fatigue_rest_multiplier=1.0, passive_joint_parameters=None, pose_strength_model=None, passive_exponentials=None, limit_damping=None, knee_plantarflexion_coupling=None, command_lag_s=None):
         validate_profile(profile)
+        # human_model_v5.3 K7 (2026-12-16): referent-command lag time constant (s); None = off (v5.2 torques). filter_command.
+        if command_lag_s is not None:
+            command_lag_s = float(command_lag_s)
+            if not (math.isfinite(command_lag_s) and command_lag_s > 0):
+                raise ValueError('command_lag_s must be a positive finite time constant in s, or None')
+        self.command_lag_s = command_lag_s
+        self._lag_command = None      # [..., DOF] filtered referent command c_f (rad), allocated on first use
+        self._lag_fresh = None        # [..., 1] bool: next filter call starts c_f at the pre-clipped command
         self.features = frozenset(features)
         if (not math.isfinite(fatigue_rest_multiplier) or fatigue_rest_multiplier < 1
                 or (fatigue_rest_multiplier != 1 and "fatigue" not in self.features)):
@@ -494,6 +502,11 @@ class HumanJointModel:
         """Clear candidate activation at episode boundaries, including partial reset."""
         if getattr(self, "see", None) is not None:
             self.see.reset(env_ids)
+        if getattr(self, "_lag_fresh", None) is not None:      # K7: c_f restarts at the first command after the reset
+            if env_ids is None:
+                self._lag_fresh.fill_(True)
+            else:
+                self._lag_fresh[env_ids] = True
         if self._activation is not None:
             if env_ids is None:
                 self._activation.zero_()
@@ -506,6 +519,30 @@ class HumanJointModel:
             else:
                 self._fatigue[env_ids] = 0
                 self._fatigue[env_ids,...,0] = 1
+
+    def filter_command(self, command, q, qd, kp, kd, negative, positive, dt):
+        """human_model_v5.3 K7 referent-command lag: one physics substep of the filtered PD target (rad).
+
+        c_sat = q + clip(kp (command - q), -negative, +positive) / kp   (the target that just saturates the cap; = command
+                where kp == 0), c_f += (1 - exp(-dt / tau)) (c_sat - c_f), returned c_f is the drive target. The state c_f is
+        per environment and DOF; after construction or reset(env_ids) it starts at c_sat of the first command it sees, so an
+        episode starts without a transient from the previous one. kd / qd are part of the contract (the drive's damping acts
+        on c_f unchanged) but the pre-clip uses the stiffness term only (isometric saturation). With command_lag_s None the
+        command is returned unchanged and no state is touched (v5.2 torques). dt: physics substep (s, Python float).
+        Updated in place, so it runs inside the captured CUDA graph (static state buffers)."""
+        if self.command_lag_s is None:
+            return command
+        kp = kp.expand_as(command)
+        if self._lag_command is None or self._lag_command.shape != command.shape:
+            self._lag_command = command.detach().clone()
+            self._lag_fresh = torch.ones((*command.shape[:-1], 1), device=command.device, dtype=torch.bool)
+        drive = torch.maximum(torch.minimum(kp * (command - q), positive), -negative)
+        c_sat = torch.where(kp > 0, q + drive / kp.clamp_min(torch.finfo(command.dtype).tiny), command)
+        previous = torch.where(self._lag_fresh, c_sat, self._lag_command)
+        alpha = 1.0 - math.exp(-float(dt) / self.command_lag_s)           # Python float: no host sync in graph capture
+        self._lag_command.copy_(previous + alpha * (c_sat - previous))
+        self._lag_fresh.fill_(False)
+        return self._lag_command
 
     def limit_active(self, requested):
         return torch.maximum(torch.minimum(requested, self.positive), -self.negative)
@@ -695,6 +732,11 @@ class HumanJointModel:
         q, qd = state.dof_pos, state.dof_vel
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
         negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
+        if self.command_lag_s is not None:     # v5.3 K7: drive target (and SEE / VIC target) = filtered referent command
+            command = self.filter_command(command, q, qd, simulator._common_p_gains, simulator._common_d_gains,
+                                          negative, positive, 1.0 / simulator.config.sim.fps)
+            requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
+            simulator.human_lag_command = command
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
@@ -794,6 +836,11 @@ class HumanJointModel:
         qd = g["qd_sim"][:, g["to_common"]]
         requested = g["p_gains"] * (g["command"] - q)
         requested -= g["d_gains"] * qd
+        if self.command_lag_s is not None:     # v5.3 K7 (same code path as the eager explicit / implicit paths)
+            negative, positive, _ = self.strength_caps(q, qd)
+            command = self.filter_command(g["command"], q, qd, g["p_gains"], g["d_gains"], negative, positive, g["dt"])
+            requested = g["p_gains"] * (command - q)
+            requested -= g["d_gains"] * qd
         total, active, passive, elastic, damping, negative, positive, outside = self._torque_components(
             requested, q, qd, dt=g["dt"])
         return dict(requested=requested, total=total, active=active, passive=passive, elastic=elastic,
@@ -808,24 +855,28 @@ class HumanJointModel:
         qd = g["qd_sim"][:, g["to_common"]]
         requested = g["p_gains"] * (g["command"] - q) - g["d_gains"] * qd
         negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
+        command = g["command"]
+        if self.command_lag_s is not None:     # v5.3 K7 (same code path as _apply_implicit)
+            command = self.filter_command(command, q, qd, g["p_gains"], g["d_gains"], negative, positive, g["dt"])
+            requested = g["p_gains"] * (command - q) - g["d_gains"] * qd
         cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)
         ff = None
         if g.get("ff_prior") is not None:
-            prior = _vic_prior_substep(g["ff_prior"], g.get("prior_kgap"), g.get("prior_bgap"), g["command"], q, qd)
+            prior = _vic_prior_substep(g["ff_prior"], g.get("prior_kgap"), g.get("prior_bgap"), command, q, qd)
             ff, cap, active = _vic_feedforward(prior, g["ff_res_t"], g["ff_res"], g["ff_c"],
                                                requested, negative, positive, g.get("ff_reflex"))
             passive = passive + ff
         if self.see is not None:
             cap, active, passive = self._see_substep(
-                q, qd, g["command"], g["p_gains"], g["d_gains"], ff, g.get("prior_kgap"), g.get("prior_bgap"),
+                q, qd, command, g["p_gains"], g["d_gains"], ff, g.get("prior_kgap"), g.get("prior_bgap"),
                 negative, positive, cap, active, passive, elastic + damping, g["dt"])
         total = active + passive if self.see is None else passive + active.index_fill(1, self.see.idx, 0.0)
         return dict(requested=requested, total=total, active=active, passive=passive,
                     elastic=elastic, damping=damping, negative=negative, positive=positive, outside=outside,
-                    cap_sim=cap[..., g["to_sim"]], command_sim=g["command"][..., g["to_sim"]],
+                    cap_sim=cap[..., g["to_sim"]], command_sim=command[..., g["to_sim"]],
                     torque_sim=passive[..., g["to_sim"]],
                     finite=torch.isfinite(g["q_sim"]).all() & torch.isfinite(g["qd_sim"]).all())
 
@@ -864,6 +915,12 @@ class HumanJointModel:
             if self._packed_strength is None:
                 self._pack_strength_rows()
             see_state = self.see.state_dict() if self.see is not None else None
+            lag_state = None
+            if self.command_lag_s is not None:     # v5.3 K7: allocate c_f before capture (static buffer), keep it through warm-up
+                if self._lag_command is None or self._lag_command.shape != command.shape:
+                    self._lag_command = command.detach().clone()
+                    self._lag_fresh = torch.ones((*command.shape[:-1], 1), device=command.device, dtype=torch.bool)
+                lag_state = (self._lag_command.clone(), self._lag_fresh.clone())
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
@@ -872,6 +929,8 @@ class HumanJointModel:
             torch.cuda.current_stream().wait_stream(stream)
             if see_state is not None:     # warm-up must not advance the tendon / CE state
                 self.see.load_state_dict(see_state)
+            if lag_state is not None:     # nor the K7 filtered command
+                self._lag_command.copy_(lag_state[0]); self._lag_fresh.copy_(lag_state[1])
             self._graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(self._graph):
                 self._graph_out = body()
@@ -901,6 +960,8 @@ class HumanJointModel:
         simulator.human_strength_outside_domain = out["outside"]
         if self.see is not None:
             simulator.human_see_ce_power, simulator.human_see_mask = self.see.ce_power_full, self.see.mask
+        if self.command_lag_s is not None:
+            simulator.human_lag_command = self._lag_command
         if implicit:
             self._write_implicit(simulator, out["cap_sim"], out["command_sim"], out["torque_sim"])
         else:
@@ -937,7 +998,16 @@ class HumanJointModel:
         if mode in (ControlType.BUILT_IN_PD, ControlType.PROPORTIONAL):
             requested = simulator._common_p_gains * (command - state.dof_pos)
             requested -= simulator._common_d_gains * state.dof_vel
+            if self.command_lag_s is not None:     # v5.3 K7 on the explicit path: same filter, caps at this state
+                negative, positive, _ = self.strength_caps(state.dof_pos, state.dof_vel)
+                command = self.filter_command(command, state.dof_pos, state.dof_vel, simulator._common_p_gains,
+                                              simulator._common_d_gains, negative, positive, 1.0 / simulator.config.sim.fps)
+                requested = simulator._common_p_gains * (command - state.dof_pos)
+                requested -= simulator._common_d_gains * state.dof_vel
+                simulator.human_lag_command = command
         elif mode == ControlType.TORQUE:
+            if self.command_lag_s is not None:
+                raise ValueError("command_lag_s (v5.3 K7) filters a PD target; torque commands are not supported")
             requested = command
         else:
             raise ValueError(f"Unsupported human model command mode: {mode}")
