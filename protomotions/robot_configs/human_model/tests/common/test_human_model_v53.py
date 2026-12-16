@@ -1,5 +1,5 @@
 """human_model_v5.3 (2026-12-16): v5.2 + K7 referent-command lag (HumanJointModel.filter_command) + K8 command range reaches
-the strength cap (pd_v5_3.json scale_deg).
+the strength cap (pd_v5_3.json scale_deg) + K9 semi-implicit SEE strength cap (series_elastic cap_semi_implicit).
 
 Off (command_lag_s None / K7 switches False) = v5.2 exactly; isometric step at the Salvaggio 2026 posture gives RTDpeak = 1857.6
 N m/s; first-order shape; instantaneous stiffness kp under a perturbation; reset; every force path calls the same filter; L / R;
@@ -28,8 +28,10 @@ RTD = 1857.6                       # Salvaggio 2026 Table 1 mean voluntary RTDpe
 POSTURE = {"R_Knee_y": 95.0, "R_Hip_y": -80.0, "L_Knee_y": 95.0, "L_Hip_y": -80.0}     # knee 85 / hip 100 deg on the 180 scale
 
 
-def _model(mc, *, see=True, lag="profile", dtype=torch.float64, envs=1):
+def _model(mc, *, see=True, lag="profile", dtype=torch.float64, envs=1, k9=None):
     par = mc.human_model_parameters(); see_cfg = par.pop("series_elastic")
+    if k9 is not None:                                   # K9 semi-implicit SEE cap: None = the resource's own setting
+        see_cfg = dict(see_cfg, cap_semi_implicit=k9)
     if lag != "profile":
         par.pop("command_lag_s", None)
         if lag is not None:
@@ -95,7 +97,7 @@ def _q(names, deg, envs=1):
 def test_lag_off_is_v52_byte_identical():
     torch.manual_seed(0)
     m52, names = _model(M52, envs=4)
-    m53, names53 = _model(M53, lag=None, envs=4)
+    m53, names53 = _model(M53, lag=None, envs=4, k9=False)
     assert names == names53 and m53.command_lag_s is None
     kp, kd = _gains(names)
     s52, s53 = FakeSim(names, kp, kd, envs=4), FakeSim(names, kp, kd, envs=4)
@@ -126,6 +128,7 @@ def test_lag_off_is_v52_byte_identical():
 
 def test_k7_switch_off_gives_v52_parameters_and_profile(monkeypatch):
     monkeypatch.setattr(M53, "K7_COMMAND_LAG", False)
+    monkeypatch.setattr(M53, "K9_SEE_CAP_SEMI_IMPLICIT", False)
     assert M53.human_model_parameters() == M52.human_model_parameters()
     monkeypatch.setattr(B53, "K7_COMMAND_LAG", False)
     v52 = json.loads((B53.HERE / B53.INPUTS["profile_v52"]).read_text())
@@ -143,9 +146,10 @@ def test_profile_and_parameters_on():
     for k in v52:
         if k not in ("id", "description", "sources"):
             assert v53[k] == v52[k], k
-    assert {k: v for k, v in v53["sources"].items() if k != "SALVAGGIO2026_HMV53_K7"} == v52["sources"]
+    assert {k: v for k, v in v53["sources"].items() if k not in ("SALVAGGIO2026_HMV53_K7", "KATZ1939_HMV53_K9")} == v52["sources"]
     par = M53.human_model_parameters()
     assert par.pop("command_lag_s") == v53["command_lag"]["time_constant_s"]
+    assert par["series_elastic"].pop("cap_semi_implicit") is True
     assert par == M52.human_model_parameters()
     rc = M53.robot_config()
     assert selected_model_parameters(rc)["command_lag_s"] == v53["command_lag"]["time_constant_s"]
@@ -294,7 +298,7 @@ def test_every_path_calls_filter_command(monkeypatch):
     sa, sb = FakeSim(names, kp, kd, envs=2), FakeSim(names, kp, kd, envs=2)
     see_targets = []
     see_orig = mb.see.substep
-    mb.see.substep = lambda q, qd, target, *r: (see_targets.append(target.clone()), see_orig(q, qd, target, *r))[1]
+    mb.see.substep = lambda q, qd, target, *r, **kw: (see_targets.append(target.clone()), see_orig(q, qd, target, *r, **kw))[1]
     for step in range(10):
         q = ma.lower + (ma.upper - ma.lower) * torch.rand(2, len(names), dtype=torch.float64)
         qd = torch.randn_like(q); cmd = q + torch.randn_like(q)
@@ -434,3 +438,101 @@ def test_see_preclip_uses_ce_angle():
     assert float(ref[0, i]) == float(m.see.D["PF"][0, list(m.see.joints).index("R_Ankle_y")])
     command[0, i] = -3.0                                                    # toward dorsiflexion: DF channel, phi = q - D
     assert float(m.pd_reference(sim.q, command)[0, i]) == -float(m.see.D["DF"][0, list(m.see.joints).index("R_Ankle_y")])
+
+
+# ---------------------------------------------------------------- K9 semi-implicit SEE strength cap
+def _held_ankle(k9, lag="profile", sign=1.0, seconds=10.0, fps=240.0, decimation=1, perturb_at_s=None, motion=None, mc=None):
+    """Right ankle (SEE) driven by a saturating command; every DOF at raw 0 unless motion(t) gives the ankle angle (rad).
+    Returns per-substep active ankle torque, the cap in force, tendon energy, CE force and tendon stretch (PF or DF channel)."""
+    m, names = _model(mc or M53, lag=lag, k9=k9)
+    kp, kd = _gains(names)
+    sim = FakeSim(names, kp, kd, fps=fps)
+    i = names.index("R_Ankle_y"); j = list(m.see.joints).index("R_Ankle_y")
+    ch = "PF" if sign > 0 else "DF"
+    n = int(seconds * fps); out = {k: torch.zeros(n, dtype=torch.float64) for k in ("tau", "cap", "energy", "force", "D")}
+    command = sim.q.clone()
+    for k in range(n):
+        t = k / fps
+        if motion is not None:
+            q_new = motion(t); sim.qd[0, i] = (q_new - float(sim.q[0, i])) * fps; sim.q[0, i] = q_new
+        if k % decimation == 0:                                              # command held over a control step
+            command = sim.q.clone(); command[0, i] = 3.0 * sign
+        if perturb_at_s is not None and k == int(perturb_at_s * fps):
+            sim.q[0, i] += math.radians(0.5)                                 # one-substep 0.5 deg joint perturbation
+        elif perturb_at_s is not None and k == int(perturb_at_s * fps) + 1:
+            sim.q[0, i] -= math.radians(0.5)
+        _implicit(m, sim, command)
+        out["tau"][k] = float(sim.human_active_torques[0, i]) * sign
+        out["cap"][k] = float((sim.human_positive_caps if sign > 0 else sim.human_negative_caps)[0, i])
+        out["energy"][k] = float(m.see.tendon_energy[0, j]); out["force"][k] = float(m.see.force[ch][0, j]); out["D"][k] = float(m.see.D[ch][0, j])
+    return out
+
+
+def _alternations(x):
+    """Number of sign changes of the step-to-step difference (period-2 chatter flips it every substep)."""
+    d = x.diff()
+    d = d[d.abs() > 1e-9 * x.abs().max()]
+    return int((d[1:] * d[:-1] < 0).sum())
+
+
+def test_k9_config_switch():
+    assert M53.human_model_parameters()["series_elastic"]["cap_semi_implicit"] is True
+    for mc in (M52,):                                                       # v4.0-v5.2 configs: key absent = off
+        assert "cap_semi_implicit" not in mc.human_model_parameters()["series_elastic"]
+    m, _ = _model(M53); assert m.see.cap_semi_implicit is True
+    m, _ = _model(M52); assert m.see.cap_semi_implicit is False
+
+
+@pytest.mark.parametrize("sign", (1.0, -1.0))
+def test_k9_held_ankle_reaches_and_holds_cap(sign):
+    """Held ankle at 0 deg, saturating command, 240 Hz, 10 s. Tolerance 1e-3 of the cap: the cap itself depends on the CE
+    velocity, which decays to 0 only asymptotically (the tendon creeps); chatter is a > 30 % swing, so 1e-3 separates them."""
+    r = _held_ankle(True, sign=sign)
+    late = slice(int(2 * 240), None)                                        # after 2 s (> 20 tau)
+    assert float(((r["tau"][late] - r["cap"][late]).abs() / r["cap"][late]).max()) < 1e-3
+    assert _alternations(r["tau"][late]) == 0                               # no period-2 oscillation
+    if sign > 0:                                                            # before K9 (same K7 / K8): dip near 8 s
+        r0 = _held_ankle(False, sign=sign)
+        assert float((r0["tau"][late] / r0["cap"][late]).min()) < 0.7
+
+
+def test_k9_control_rate_with_perturbation():
+    """Command held over 8-substep control steps (30 Hz), 0.5 deg joint kick at 8 s (where v5.3 without K9 fell into chatter).
+    Recovery is smooth (one minimum, no direction flips after it) and back within 1e-3 of the cap 1 s later (time constant ~0.25 s:
+    K7 lag plus tendon); without K9 the same run drops to 0.62 x cap."""
+    r = _held_ankle(True, decimation=8, perturb_at_s=8.0)
+    kick = int(8.0 * 240)
+    assert _alternations(r["tau"][kick + 2:]) <= 1                          # one minimum, then a monotone recovery
+    after = slice(int(9.0 * 240), None)
+    assert float(((r["tau"][after] - r["cap"][after]).abs() / r["cap"][after]).max()) < 1e-3
+    assert float((r["tau"][kick:] / r["cap"][kick:]).min()) > 0.9
+
+
+def test_k9_walking_like_motion_smooth():
+    """Ankle 10 deg amplitude at 1 Hz (stride-like), saturating plantarflexion command: the torque follows the cap smoothly.
+    Bound: per-substep change <= the change of the cap itself plus the tendon stiffness times the joint step (no extra jumps),
+    and few direction changes per cycle (a smooth curve; chatter flips every substep)."""
+    amp = math.radians(10.0)
+    motion = lambda t: amp * math.sin(2 * math.pi * t)                   # noqa: E731
+    r = _held_ankle(True, motion=motion, seconds=6.0)
+    steady = slice(int(2 * 240), None)
+    tau, cap = r["tau"][steady], r["cap"][steady]
+    k_lin = 450.0                                                           # PF tendon linear stiffness of the resource (asserted below)
+    m, _ = _model(M53); assert m.see.channels["PF"].k_nm_per_rad == pytest.approx(k_lin)
+    dq_max = amp * 2 * math.pi / 240
+    assert float(tau.diff().abs().max()) <= float(cap.diff().abs().max()) + k_lin * dq_max
+    assert _alternations(tau) <= 4 * 4                                      # <= 4 per 1 s cycle over 4 cycles
+    r0 = _held_ankle(False, motion=motion, seconds=6.0, lag=None, mc=M52)  # v5.2 for the record: chatters
+    assert _alternations(r0["tau"][steady]) > 100
+
+
+def test_k9_tendon_passive_over_cycle():
+    """Over whole cycles of the periodic motion the work the CE does on the tendon (force x stretch change) is not less than
+    the tendon energy change: the tendon element creates no energy (only the damping can take some)."""
+    motion = lambda t: math.radians(10.0) * math.sin(2 * math.pi * t)    # noqa: E731
+    r = _held_ankle(True, motion=motion, seconds=6.01)
+    a, b = 2 * 240, 6 * 240                                                 # 4 whole cycles
+    work = float((r["force"][a + 1:b + 1] * r["D"][a + 1:b + 1].sub(r["D"][a:b])).sum())
+    d_energy = float(r["energy"][b] - r["energy"][a])
+    assert work >= d_energy - 1e-9
+    assert abs(d_energy) < 1e-3 * float(r["energy"][a:b].max())             # periodic: back to the same stored energy

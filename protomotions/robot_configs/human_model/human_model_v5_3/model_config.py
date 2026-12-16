@@ -11,6 +11,10 @@ On SEE joints (ankle) the pre-clip is taken at the engaged CE angle (HumanJointM
 K8: command range reaches the strength cap: profiles/pd_v5_3.json = pd_v5_2.json with scale_deg raised (Ankle_y 74.4 -> 139,
 Subtalar_x 50 -> 126, Toe_y 90 -> 129 deg, L and R; computed by build_assets.py from the model; offset / kp / kd unchanged) so that
 every leg DOF can command its full active cap at the neutral posture. v5.2 checkpoints are not action-compatible on these DOFs.
+K9: ankle series-elastic strength cap at this substep's CE velocity (semi-implicit secant in common/dynamics._see_substep,
+closed form in series_elastic.channel_step) with the lengthening side floored at the isometric cap (_caps_at_ce); the v5.2 explicit
+cap chattered (period 2) or ran away when the CE sat at its cap. Switch K9_SEE_CAP_SEMI_IMPLICIT (series_elastic config key
+cap_semi_implicit; absent in v4.0-v5.2 = off, byte-identical).
 Everything else (body, DOF order, offsets and gains, passive terms = passive_v5_2, stand pose, assets derived from the pinned v5.2
 files apart from names / profile id / K7 block / K8 scales) is v5.2.
 K7_COMMAND_LAG = False (model_config) and build_assets.K8_COMMAND_REACHES_CAP = False give the v5.2 plant (tests/common/test_human_model_v53.py).
@@ -55,6 +59,7 @@ def pd_table():
 
 
 K7_COMMAND_LAG = True        # False: no command lag = the v5.2 plant
+K9_SEE_CAP_SEMI_IMPLICIT = True   # False: ankle SEE strength cap at the previous substep's CE velocity (v4.0-v5.2)
 
 
 def command_lag():
@@ -68,6 +73,8 @@ def human_model_parameters():
     out = v52_parameters()
     if K7_COMMAND_LAG:
         out["command_lag_s"] = float(command_lag()["time_constant_s"])
+    if K9_SEE_CAP_SEMI_IMPLICIT:
+        out["series_elastic"]["cap_semi_implicit"] = True
     return out
 
 

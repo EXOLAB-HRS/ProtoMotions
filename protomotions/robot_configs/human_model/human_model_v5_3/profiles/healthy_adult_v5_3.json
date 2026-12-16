@@ -155,6 +155,11 @@
    "url": "https://doi.org/10.1111/sms.70328",
    "cohort": "Salvaggio et al. 2026 Scand J Med Sci Sports (PMC13326521): healthy young adults, 32 volunteers (15 F 26 +- 3 y, 17 M 25 +- 3 y), 24 analysed; seated, knee 85 deg and hip 100 deg (180 deg = full extension), ballistic isometric knee extension, torque 2048 Hz, low-pass 200 Hz",
    "location": "Table 1: voluntary RTDpeak 1857.6 (SD 636.9) N m/s, MVT 171.2 (SD 53.6) N m. v5.3 K7: tau = model knee extension cap at knee 95 deg / hip 80 deg flexion / RTDpeak (first-order rise: RTDpeak = cap / tau). Only the knee is calibrated; the same tau on other DOFs and an equal fall time constant are ASSUMPTIONS (human-plant-v2 output/261216/e06_val_strengthen_hm53 data/v53_decisions.json)"
+  },
+  "KATZ1939_HMV53_K9": {
+   "url": "https://doi.org/10.1113/jphysiol.1939.sp003756",
+   "cohort": "Katz 1939 J Physiol 96:45-64, frog sartorius; the force-velocity relation (lengthening force exceeds isometric)",
+   "location": "v5.3 K9 (model_config.K9_SEE_CAP_SEMI_IMPLICIT, series_elastic cap_semi_implicit): on the SEE (ankle) columns the strength cap is evaluated at this substep's CE velocity (semi-implicit, secant between the previous and the trial CE velocity) and its lengthening side is floored at the isometric cap, max(cap(v), cap(0)), no new constant. The packed Anderson 2007 table falls below isometric when lengthening (ankle PF 154.1 N m at 0, 140.3 at the eccentric limit), which with the CE at its cap is negative damping (tendon runaway / chatter; human-plant-v2 e06 data/v53_decisions.json K9)"
   }
  },
  "joints": {

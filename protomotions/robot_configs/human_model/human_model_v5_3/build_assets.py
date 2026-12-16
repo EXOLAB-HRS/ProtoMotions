@@ -125,6 +125,17 @@ def derive_pd(pd: dict) -> dict:
     return pd
 
 
+SOURCE_TAG_K9 = "KATZ1939_HMV53_K9"
+SOURCE_K9 = {
+    "url": "https://doi.org/10.1113/jphysiol.1939.sp003756",
+    "cohort": "Katz 1939 J Physiol 96:45-64, frog sartorius; the force-velocity relation (lengthening force exceeds isometric)",
+    "location": "v5.3 K9 (model_config.K9_SEE_CAP_SEMI_IMPLICIT, series_elastic cap_semi_implicit): on the SEE (ankle) columns the strength "
+                "cap is evaluated at this substep's CE velocity (semi-implicit, secant between the previous and the trial CE velocity) "
+                "and its lengthening side is floored at the isometric cap, max(cap(v), cap(0)), no new constant. The packed Anderson "
+                "2007 table falls below isometric when lengthening (ankle PF 154.1 N m at 0, 140.3 at the eccentric limit), which "
+                "with the CE at its cap is negative damping (tendon runaway / chatter; human-plant-v2 e06 data/v53_decisions.json K9)"}
+
+
 def knee_extension_cap_nm(profile: dict | None = None) -> float:
     """Isometric (qd = 0) knee extension strength cap (N m) of the v5.2 joint data at the Salvaggio posture (float64, CPU)."""
     import torch
@@ -170,6 +181,9 @@ def derive_profile(prof: dict) -> dict:
     if K7_COMMAND_LAG:
         prof["command_lag"] = command_lag_block(knee_extension_cap_nm())
         prof["sources"][SOURCE_TAG] = SOURCE_K7
+    from .model_config import K9_SEE_CAP_SEMI_IMPLICIT
+    if K9_SEE_CAP_SEMI_IMPLICIT:
+        prof["sources"][SOURCE_TAG_K9] = SOURCE_K9
     return prof
 
 

@@ -102,22 +102,31 @@ def _solve(c: Tensor, a: Tensor, k, toe) -> Tensor:
     return torch.where(g_toe >= 0, lin, quad)
 
 
-def channel_step(c: Tensor, a1: Tensor, cap: Tensor, D_prev: Tensor, dt: float, ch: TendonChannel):
+def channel_step(c: Tensor, a1: Tensor, cap: Tensor, D_prev: Tensor, dt: float, ch: TendonChannel, cap_slope=None):
     """One backward-Euler step of a channel. c = s u(phi = q, phid = (q - phi_prev)/dt); a1 = Kp + Kd / dt.
 
     Solves clip(c - a1 D, 0, cap) = T(D) + c_T (D - D_prev) / dt for D >= 0 (left side non-increasing, right side
     increasing in D: one root). Returns (D, CE torque a >= 0 = tendon force as joint torque magnitude).
+    cap_slope (human_model_v5.3 K9, None = off): the cap is linear in this step's stretch, cap(D) = cap + cap_slope D with
+    cap_slope <= 0 (force-velocity: CE velocity is linear in D within the step), so the cap branch stays one closed-form
+    root: cap + h D_prev - (h - cap_slope) D = T(D).
     """
     k, toe, cT = ch.k_nm_per_rad, ch.toe_rad, ch.damping_nms_per_rad
     h = cT / dt
     zero = torch.zeros_like(c)
     D_free = _solve(c + h * D_prev, a1 + h, k, toe)              # CE between 0 and cap
-    D_cap = _solve(cap + h * D_prev, zero + h, k, toe)           # CE at its cap
+    if cap_slope is None:
+        D_cap = _solve(cap + h * D_prev, zero + h, k, toe)       # CE at its cap
+        cap_cap, cap_at = cap, lambda D: cap
+    else:
+        D_cap = _solve(cap + h * D_prev, h - cap_slope, k, toe)  # CE at its (velocity-dependent) cap, semi-implicit
+        cap_at = lambda D: cap + cap_slope * D                   # noqa: E731
+        cap_cap = cap_at(D_cap)
     D_off = _solve(h * D_prev, zero + h, k, toe)                 # CE silent (tendon damping only)
-    use_cap = (c - a1 * D_cap) >= cap
+    use_cap = (c - a1 * D_cap) >= cap_cap
     use_off = (c - a1 * D_off) <= 0
     D = torch.where(use_cap, D_cap, torch.where(use_off, D_off, D_free))
-    a = (c - a1 * D).clamp(min=0).minimum(cap.clamp_min(0))
+    a = (c - a1 * D).clamp(min=0).minimum(cap_at(D).clamp_min(0))
     return D, a
 
 
@@ -143,6 +152,9 @@ class SeriesElasticAnkle:
         self.pos_name = next(n for n, ch in self.channels.items() if ch.sign == 1.0)
         self.neg_name = next(n for n, ch in self.channels.items() if ch.sign == -1.0)
         self.cap_at_ce_velocity = bool(config.get("cap_at_ce_velocity", True))
+        # human_model_v5.3 K9 (absent = off: v4.0-v5.2): strength cap at this substep's CE velocity (semi-implicit, see
+        # HumanJointModel._see_substep) instead of the previous substep's, which chattered at the cap.
+        self.cap_semi_implicit = bool(config.get("cap_semi_implicit", False)) and self.cap_at_ce_velocity
         n, j = num_envs, len(self.joints)
         z = lambda: torch.zeros((n, j), device=device, dtype=dtype)
         self.phi = {c: z() for c in self.channels}        # CE angle per channel (rad, joint frame)
@@ -174,15 +186,18 @@ class SeriesElasticAnkle:
                 v[c].copy_(s[f"{k}_{c}"])
         self.fresh.copy_(s["fresh"])
 
-    def cap_velocity(self, qd: Tensor) -> Tensor:
-        """Joint velocities with SEE columns replaced by the engaged channel's CE velocity (for strength caps)."""
+    def cap_velocity(self, qd: Tensor, trial: bool = False) -> Tensor:
+        """Joint velocities with SEE columns replaced by the engaged channel's CE velocity (for strength caps).
+        trial (K9): from the last substep(commit=False) instead of the committed state."""
         if not self.cap_at_ce_velocity:
             return qd
         qj = qd[:, self.idx]
         P, Nn = self.pos_name, self.neg_name
-        pf_on, df_on = self.force[P] > 0, self.force[Nn] > 0
-        ce = torch.where(pf_on, self.phid[P], torch.where(df_on, self.phid[Nn], qj))
-        ce = torch.where(self.fresh, qj, ce)
+        force, phid = (self._trial["force"], self._trial["phid"]) if trial else (self.force, self.phid)
+        pf_on, df_on = force[P] > 0, force[Nn] > 0
+        ce = torch.where(pf_on, phid[P], torch.where(df_on, phid[Nn], qj))
+        if not trial:
+            ce = torch.where(self.fresh, qj, ce)
         out = qd.clone()
         out[:, self.idx] = ce
         return out
@@ -202,30 +217,49 @@ class SeriesElasticAnkle:
 
     # ---- one physics substep ----
     def substep(self, q: Tensor, qd: Tensor, target: Tensor, kp: Tensor, kd: Tensor, ff: Tensor,
-                negative: Tensor, positive: Tensor, dt: float):
+                negative: Tensor, positive: Tensor, dt: float, *, cap_lin=None, commit: bool = True):
         """All tensors [N, ndof] (plant order). Returns (joint torque [N, nsee], tendon torque per channel dict).
 
         kp / kd: the CE gains (policy VIC gains, plus any beta-prior gaps); ff: state-independent feed-forward
         (VIC ff_res + reflex + static prior). negative / positive: strength caps (>= 0) for the SEE columns.
+        cap_lin (K9): dict(pos_slope, neg_slope, v_ref) [N, ndof]: caps linear in the CE velocity v of each channel,
+        cap_c(v) = cap_c + slope_c (v - v_ref); v = (q + s D - phi_prev) / dt is linear in D (channel_step cap_slope).
+        commit False (K9 trial): nothing is written to the state; the results are kept in self._trial.
         """
         i = self.idx
         qj, qdj, tgt = q[:, i], qd[:, i], target[:, i]
         kpj, kdj, ffj = kp[:, i], kd[:, i], ff[:, i]
         caps = {self.pos_name: positive[:, i], self.neg_name: negative[:, i]}
+        if cap_lin is not None:
+            slopes = {self.pos_name: cap_lin["pos_slope"][:, i], self.neg_name: cap_lin["neg_slope"][:, i]}
+            v_ref = cap_lin["v_ref"][:, i]
         a1 = kpj + kdj / dt
         tau = torch.zeros_like(qj)
+        new = {k: {} for k in ("phi", "phid", "D", "force", "cap")}
         for name, ch in self.channels.items():
             s = ch.sign
             phi_prev = torch.where(self.fresh, qj, self.phi[name])
             D_prev = torch.where(self.fresh, torch.zeros_like(qj), self.D[name])
             u = kpj * (tgt - qj) - kdj * (qj - phi_prev) / dt + ffj      # u at phi = q, backward-Euler velocity
-            D, a = channel_step(s * u, a1, caps[name], D_prev, dt, ch)
+            if cap_lin is None:
+                D, a = channel_step(s * u, a1, caps[name], D_prev, dt, ch)
+            else:
+                g = slopes[name]
+                cap0 = caps[name] + g * ((qj - phi_prev) / dt - v_ref)   # cap at D = 0 of this step
+                D, a = channel_step(s * u, a1, cap0, D_prev, dt, ch, cap_slope=g * s / dt)
+                new["cap"][name] = (cap0 + g * s / dt * D).clamp_min(0)
             phi = qj + s * D
-            self.phid[name].copy_((phi - phi_prev) / dt)
-            self.phi[name].copy_(phi)
-            self.D[name].copy_(D)
-            self.force[name].copy_(a)
+            new["phi"][name], new["phid"][name], new["D"][name], new["force"][name] = phi, (phi - phi_prev) / dt, D, a
             tau = tau + s * a
+        if not commit:
+            self._trial = new
+            return tau
+        for name in self.channels:
+            self.phid[name].copy_(new["phid"][name])
+            self.phi[name].copy_(new["phi"][name])
+            self.D[name].copy_(new["D"][name])
+            self.force[name].copy_(new["force"][name])
+        self.cap_used = new["cap"]                                 # K9: caps in force at this substep's CE velocity
         self.fresh.fill_(False)
         # CE (muscle) mechanical power and tendon energy, for metabolic proxies and recorders.
         ce_power = sum(ch.sign * self.force[n] * self.phid[n] for n, ch in self.channels.items())
@@ -255,8 +289,10 @@ class SeriesElasticJoints:
     def __init__(self, config: Dict, dof_names: Sequence[str], num_envs: int, device, dtype=torch.float32):
         self.config = config
         cap = bool(config.get("cap_at_ce_velocity", True))
-        self.groups = [SeriesElasticAnkle(dict(g, cap_at_ce_velocity=cap), dof_names, num_envs, device, dtype)
+        semi = bool(config.get("cap_semi_implicit", False))
+        self.groups = [SeriesElasticAnkle(dict(g, cap_at_ce_velocity=cap, cap_semi_implicit=semi), dof_names, num_envs, device, dtype)
                        for g in config["groups"]]
+        self.cap_semi_implicit = self.groups[0].cap_semi_implicit
         self.joints = [j for g in self.groups for j in g.joints]
         if len(set(self.joints)) != len(self.joints):
             raise ValueError("a joint may belong to one SEE group only")
@@ -278,9 +314,9 @@ class SeriesElasticJoints:
         for n, g in enumerate(self.groups):
             g.load_state_dict({k[len(f"g{n}_"):]: v for k, v in s.items() if k.startswith(f"g{n}_")})
 
-    def cap_velocity(self, qd: Tensor) -> Tensor:
+    def cap_velocity(self, qd: Tensor, trial: bool = False) -> Tensor:
         for g in self.groups:
-            qd = g.cap_velocity(qd)
+            qd = g.cap_velocity(qd, trial)
         return qd
 
     def pd_reference_angle(self, q, target):
@@ -288,8 +324,10 @@ class SeriesElasticJoints:
             q = g.pd_reference_angle(q, target)
         return q
 
-    def substep(self, q, qd, target, kp, kd, ff, negative, positive, dt):
-        taus = [g.substep(q, qd, target, kp, kd, ff, negative, positive, dt) for g in self.groups]
+    def substep(self, q, qd, target, kp, kd, ff, negative, positive, dt, *, cap_lin=None, commit=True):
+        taus = [g.substep(q, qd, target, kp, kd, ff, negative, positive, dt, cap_lin=cap_lin, commit=commit) for g in self.groups]
+        if not commit:
+            return torch.cat(taus, -1)
         self.ce_power_full.zero_()
         for g in self.groups:
             self.ce_power_full[:, g.idx] = g.ce_power_full[:, g.idx]

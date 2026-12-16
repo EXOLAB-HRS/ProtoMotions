@@ -738,7 +738,7 @@ class HumanJointModel:
         state = simulator._get_simulator_dof_state().convert_to_common(simulator.data_conversion)
         q, qd = state.dof_pos, state.dof_vel
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
-        negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
+        negative, positive, outside = self._caps_at_ce(q, qd)
         if self.command_lag_s is not None:     # v5.3 K7: drive target (and SEE / VIC target) = filtered referent command
             command = self.filter_command(command, self.pd_reference(q, command), qd, simulator._common_p_gains,
                                           simulator._common_d_gains, negative, positive, 1.0 / simulator.config.sim.fps)
@@ -779,6 +779,25 @@ class HumanJointModel:
         to_sim = simulator.data_conversion.dof_convert_to_sim
         self._write_implicit(simulator, cap[..., to_sim], command[..., to_sim], passive[..., to_sim])
 
+    def _caps_at_ce(self, q, qd, ce_velocity=None):
+        """Strength caps with the SEE columns at the CE velocity (v4.0). human_model_v5.3 K9 (see.cap_semi_implicit): on the SEE
+        columns the eccentric side of the force-velocity curve is floored at the isometric cap. The packed strength table
+        (Anderson 2007 form) falls below isometric when lengthening (ankle plantarflexion: 154.1 N m at 0, 151.9 at -0.1 rad/s,
+        140.3 at the eccentric limit), the opposite of muscle (eccentric force >= isometric, Katz 1939); with the CE held at
+        its cap that falling branch is negative damping and the tendon runs away. No new constant: max(cap(v), cap(0))."""
+        if self.see is None:
+            return self.strength_caps(q, qd)
+        v = self.see.cap_velocity(qd) if ce_velocity is None else ce_velocity
+        negative, positive, outside = self.strength_caps(q, v)
+        if getattr(self.see, "cap_semi_implicit", False):
+            i = self.see.idx
+            v0 = v.index_fill(1, i, 0.0)
+            negative_iso, positive_iso, _ = self.strength_caps(q, v0)
+            vi = v[:, i]
+            positive = positive.index_copy(1, i, torch.where(vi < 0, torch.maximum(positive[:, i], positive_iso[:, i]), positive[:, i]))
+            negative = negative.index_copy(1, i, torch.where(vi > 0, torch.maximum(negative[:, i], negative_iso[:, i]), negative[:, i]))
+        return negative, positive, outside
+
     def _see_substep(self, q, qd, command, kp, kd, ff, kgap, bgap, negative, positive, cap, active, passive, tissue, dt):
         """human_model_v4.0: route the ankle (SEE joints) active torque through the series elastic element.
 
@@ -794,11 +813,39 @@ class HumanJointModel:
         if kgap is not None:
             kp_ce, kd_ce = kp + kgap, kd + bgap
             ff_ce = ff_ce - (kgap * (command - q) - bgap * qd)
-        tau = self.see.substep(q, qd, command, kp_ce, kd_ce, ff_ce, negative, positive, dt)
+        cap_lin = None
+        if getattr(self.see, "cap_semi_implicit", False):
+            # human_model_v5.3 K9: strength cap at THIS substep's CE velocity. The caps above use the previous substep's CE
+            # velocity; with the CE at its cap that explicit force-velocity feedback chattered (period 2 at 240 Hz). A trial
+            # step (no state written) gives the new CE velocity, the caps are evaluated there too, and the step is re-solved
+            # with each cap linear in the CE velocity between the two points (secant; closed form in channel_step). Slopes
+            # keep the force-velocity sign (cap falls with shortening), so the cap acts as extra CE damping, never negative.
+            v_ref = self.see.cap_velocity(qd)
+            self.see.substep(q, qd, command, kp_ce, kd_ce, ff_ce, negative, positive, dt, commit=False)
+            v_new = self.see.cap_velocity(qd, trial=True)
+            negative_new, positive_new, _ = self._caps_at_ce(q, qd, v_new)
+            dv = v_new - v_ref
+            moved = dv.abs() > torch.finfo(dv.dtype).eps * (1 + v_ref.abs())
+            dv = torch.where(moved, dv, torch.ones_like(dv))
+            cap_lin = dict(pos_slope=torch.where(moved, (positive_new - positive) / dv, torch.zeros_like(dv)).clamp(max=0),
+                           neg_slope=torch.where(moved, (negative_new - negative) / dv, torch.zeros_like(dv)).clamp(min=0),
+                           v_ref=v_ref)
+        tau = self.see.substep(q, qd, command, kp_ce, kd_ce, ff_ce, negative, positive, dt, cap_lin=cap_lin)
+        if cap_lin is not None:          # report the caps in force (diagnostics: human_*_caps)
+            negative.index_copy_(1, i, self._see_cap_columns(self.see.neg_name if hasattr(self.see, "neg_name") else None, negative[:, i], False))
+            positive.index_copy_(1, i, self._see_cap_columns(self.see.pos_name if hasattr(self.see, "pos_name") else None, positive[:, i], True))
         cap = cap.index_fill(1, i, 0.0)
         active = active.index_copy(1, i, tau)
         passive = passive.index_copy(1, i, tissue[:, i] + tau)
         return cap, active, passive
+
+    def _see_cap_columns(self, name, fallback, positive_side):
+        """K9: caps in force at the SEE columns (series_elastic cap_used), group by group; fallback where none."""
+        groups = getattr(self.see, "groups", [self.see])
+        cols = [g.cap_used.get(g.pos_name if positive_side else g.neg_name) for g in groups]
+        if any(c is None for c in cols):
+            return fallback
+        return torch.cat(cols, -1)
 
     def _write_implicit(self, simulator, cap_sim, command_sim, passive_sim):
         """Drive limit, target and feed-forward effort for one substep.
@@ -861,7 +908,7 @@ class HumanJointModel:
         q = g["q_sim"][:, g["to_common"]]
         qd = g["qd_sim"][:, g["to_common"]]
         requested = g["p_gains"] * (g["command"] - q) - g["d_gains"] * qd
-        negative, positive, outside = self.strength_caps(q, qd if self.see is None else self.see.cap_velocity(qd))
+        negative, positive, outside = self._caps_at_ce(q, qd)
         command = g["command"]
         if self.command_lag_s is not None:     # v5.3 K7 (same code path as _apply_implicit)
             command = self.filter_command(command, self.pd_reference(q, command), qd, g["p_gains"], g["d_gains"],
