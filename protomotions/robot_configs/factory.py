@@ -96,6 +96,9 @@ def robot_config(robot_name: str, **updates) -> RobotConfig:
     elif robot_name in ("human_model_v5.3", "human_model_v5_3"):
         from protomotions.robot_configs.human_model.human_model_v5_3.model_config import robot_config as v53_config
         config = v53_config()
+    elif robot_name in ("human_model_v5.4", "human_model_v5_4"):
+        from protomotions.robot_configs.human_model.human_model_v5_4.model_config import robot_config as v54_config
+        config = v54_config()
     elif robot_name == "soma23":
         from protomotions.robot_configs.soma23 import Soma23RobotConfig
 

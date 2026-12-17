@@ -157,6 +157,13 @@ class HumanJointModel:
         self.k_negative = tensor([r["stiffness_nm_per_rad"][0] for r in rows])
         self.k_positive = tensor([r["stiffness_nm_per_rad"][1] for r in rows])
         self.damping = tensor([r["damping_nms_per_rad"] for r in rows])
+        # human_model_v5.4 K10 (2026-12-17): short-range damper (short_range_torque). Profile joint fields
+        # short_range_damping_nms_per_rad / short_range_window_deg; absent = 0 = element absent (v5.0-v5.3: zeros, unused).
+        # has_short_range is a Python bool fixed here: with it False no force path touches the element (v5.3 bit for bit).
+        self.short_range_b = tensor([float(r.get("short_range_damping_nms_per_rad", 0.0)) for r in rows])
+        self.short_range_zmax = tensor([math.radians(float(r.get("short_range_window_deg", 0.0))) for r in rows])
+        self.has_short_range = any(float(r.get("short_range_damping_nms_per_rad", 0.0)) > 0 for r in rows)
+        self._sr_z = None             # [..., DOF] bristle displacement z (rad), allocated on first use (static buffer)
         # human_model_v4.2 (proposal 12-08): one-sided limit damping, active only past theta0 on `side` of the axis
         # (knee hyperextension stop). Gate ramps 0 -> 1 over ramp_deg; dissipative, capped like damping. The switch
         # is a Python bool fixed here, so the force path (also CUDA-graph captured) has no tensor -> host sync.
@@ -226,6 +233,7 @@ class HumanJointModel:
         self.backend_limit += (self.k_negative + self.k_positive > 0) * self.spring_cap
         self.backend_limit += (self.damping > 0) * self.damping_cap
         self.backend_limit += (self.limit_damping_b > 0) * self.damping_cap
+        self.backend_limit += (self.short_range_b > 0) * self.damping_cap     # K10: clipped at damping_cap on its own
         # Engines need a positive motor ceiling even for near-locked passive axes.
         self.backend_limit = self.backend_limit.clamp_min(0.01)
         self._activation = None
@@ -511,6 +519,11 @@ class HumanJointModel:
                 self._lag_fresh.fill_(True)
             else:
                 self._lag_fresh[env_ids] = True
+        if getattr(self, "_sr_z", None) is not None:          # K10: the bristle restarts at z = 0 (in place: graph buffer)
+            if env_ids is None:
+                self._sr_z.zero_()
+            else:
+                self._sr_z[env_ids] = 0
         if self._activation is not None:
             if env_ids is None:
                 self._activation.zero_()
@@ -631,6 +644,41 @@ class HumanJointModel:
             out = out - (self.limit_damping_coeff(q) * qd).clamp(-self.damping_cap, self.damping_cap)
         return out
 
+    @property
+    def short_range_z(self):
+        """K10 state z [..., DOF] (rad), None before the first substep."""
+        return self._sr_z
+
+    def _sr_alloc(self, like):
+        if self._sr_z is None or self._sr_z.shape != like.shape:
+            self._sr_z = torch.zeros_like(like)
+
+    def short_range_torque(self, qd, dt):
+        """human_model_v5.4 K10 short-range damper: one physics substep (in place on the state, so it runs inside the captured
+        CUDA graph). Per DOF, qd in the model's own (common) DOF order and sign, dt the substep (s, Python float):
+            z_trial = z + qd dt;  z_new = clip(z_trial, -z_max, +z_max);  tau_sr = -b_short (z_new - z) / dt;  z = z_new
+        tau_sr opposes the motion while the bristle follows (inside the window tau_sr = -b_short qd), 0 while it slides at +-z_max;
+        on a reversal it acts again over 2 z_max of travel. |tau_sr| <= b_short |qd| and tau_sr qd <= 0 (dissipative). z = 0 at
+        allocation and after reset(env_ids). tau_sr is clipped at numerics damping_force_cap_nm on its own (decision 2026-12-17,
+        backend_limit accounts for it): the viscous and limit-damping terms keep their own clip unchanged. Equal number for number
+        (float64) to the reference class SRD (human-plant-v2 output/261217/e01 scripts/knee_short_range_damper_proto.py) while
+        b_short |z_new - z| / dt <= damping_force_cap_nm (|qd| <= 20.7 rad/s at the knee). Only the simulator substep paths call
+        it (_apply_implicit, _graph_body_implicit, apply / _graph_body through _torque_components(short_range=True)); torques()
+        stays stateless."""
+        self._sr_alloc(qd)
+        z = self._sr_z
+        z_new = torch.maximum(torch.minimum(z + qd * dt, self.short_range_zmax), -self.short_range_zmax)
+        tau = -self.short_range_b * ((z_new - z) / dt)
+        z.copy_(z_new)
+        return tau.clamp(-self.damping_cap, self.damping_cap)
+
+    def _damping_substep(self, qd, q, dt):
+        """Joint damping torque of one simulator substep: damping_torque (v5.3, unchanged) + K10 tau_sr when configured."""
+        damping = self.damping_torque(qd, q)
+        if self.has_short_range:                               # Python bool: off = no extra op (v5.3 bit for bit)
+            damping = damping + self.short_range_torque(qd, dt)
+        return damping
+
     def passive_torque(self, q, qd):
         return self.elastic_torque(q) + self.damping_torque(qd, q)
 
@@ -718,8 +766,11 @@ class HumanJointModel:
         """
         return self._torque_components(requested, q, qd, dt=dt, coactivation=coactivation)[:3]
 
-    def _torque_components(self, requested, q, qd, *, dt=None, coactivation=None):
-        """Compute a single physical step and retain its exact diagnostic terms."""
+    def _torque_components(self, requested, q, qd, *, dt=None, coactivation=None, short_range=False):
+        """Compute a single physical step and retain its exact diagnostic terms.
+
+        short_range=True (simulator substep paths apply / _graph_body only): add the K10 short-range damper to the damping term
+        and advance its state; requires dt."""
         if requested.shape != q.shape or qd.shape != q.shape or q.shape[-1] != len(self.names):
             raise ValueError("requested, q and qd must share [..., dof] shape")
         if coactivation is not None:
@@ -773,7 +824,7 @@ class HumanJointModel:
                 self._activation = target + (self._activation - target) * torch.exp(-dt / tau)
                 active = self._activation[..., 1] * positive - self._activation[..., 0] * negative
         elastic = self.elastic_torque(q)
-        damping = self.damping_torque(qd, q)
+        damping = self._damping_substep(qd, q, dt) if short_range else self.damping_torque(qd, q)
         passive = elastic + damping
         return active + passive, active, passive, elastic, damping, negative, positive, outside
 
@@ -801,7 +852,7 @@ class HumanJointModel:
             side = torch.where(self._lag_pin, self._lag_clip, requested)
             simulator.human_lag_command = command
         cap = torch.where(side >= 0, positive, negative).clamp_min(0)
-        elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
+        elastic, damping = self.elastic_torque(q), self._damping_substep(qd, q, 1.0 / simulator.config.sim.fps)  # + K10 (v5.4)
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)  # estimate, for logging
         ff = None
@@ -952,7 +1003,7 @@ class HumanJointModel:
             requested = g["p_gains"] * (command - q)
             requested -= g["d_gains"] * qd
         total, active, passive, elastic, damping, negative, positive, outside = self._torque_components(
-            requested, q, qd, dt=g["dt"])
+            requested, q, qd, dt=g["dt"], short_range=True)
         return dict(requested=requested, total=total, active=active, passive=passive, elastic=elastic,
                     damping=damping, negative=negative, positive=positive, outside=outside,
                     torque_sim=total[..., g["to_sim"]],
@@ -973,7 +1024,7 @@ class HumanJointModel:
             requested = g["p_gains"] * (command - q) - g["d_gains"] * qd
             side = torch.where(self._lag_pin, self._lag_clip, requested)
         cap = torch.where(side >= 0, positive, negative).clamp_min(0)
-        elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
+        elastic, damping = self.elastic_torque(q), self._damping_substep(qd, q, g["dt"])   # + K10 (v5.4), as _apply_implicit
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)
         ff = None
@@ -1032,6 +1083,10 @@ class HumanJointModel:
             if self.command_lag_s is not None:     # v5.3 K7: allocate c_f before capture (static buffer), keep it through warm-up
                 self._lag_alloc(command)
                 lag_state = [x.clone() for x in self._lag_state()]
+            sr_state = None
+            if self.has_short_range:               # v5.4 K10: allocate z before capture (static buffer), keep it through warm-up
+                self._sr_alloc(command)
+                sr_state = self._sr_z.clone()
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
@@ -1043,6 +1098,8 @@ class HumanJointModel:
             if lag_state is not None:     # nor the K7 filtered command
                 for x, saved in zip(self._lag_state(), lag_state):
                     x.copy_(saved)
+            if sr_state is not None:      # nor the K10 bristle displacement
+                self._sr_z.copy_(sr_state)
             self._graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(self._graph):
                 self._graph_out = body()
@@ -1050,9 +1107,9 @@ class HumanJointModel:
             # 2026-12-08 (v42 review): make the capture visible in the run log (once per capture key).
             import logging
             logging.getLogger(__name__).info(
-                "[human_model] CUDA graph captured (%s path, %d envs, %.0f Hz, see=%s, limit_damping=%s)",
+                "[human_model] CUDA graph captured (%s path, %d envs, %.0f Hz, see=%s, limit_damping=%s, short_range=%s)",
                 "implicit" if implicit else "explicit", int(data.joint_pos.shape[0]), float(simulator.config.sim.fps),
-                self.see is not None, self.has_limit_damping)
+                self.see is not None, self.has_limit_damping, self.has_short_range)
         g = self._graph_io
         g["q_sim"].copy_(data.joint_pos)
         g["qd_sim"].copy_(data.joint_vel)
@@ -1124,7 +1181,7 @@ class HumanJointModel:
         else:
             raise ValueError(f"Unsupported human model command mode: {mode}")
         total, active, passive, elastic, damping, negative, positive, outside = self._torque_components(
-            requested, state.dof_pos, state.dof_vel, dt=1.0 / simulator.config.sim.fps)
+            requested, state.dof_pos, state.dof_vel, dt=1.0 / simulator.config.sim.fps, short_range=True)
         simulator.human_requested_torques = requested
         simulator.human_active_torques = active
         simulator.human_passive_torques = passive

@@ -48,6 +48,9 @@ def _configure_gains(robot):
     if robot.human_model_profile == 'human_model_v5_3':      # v5.3: kp / kd as v5.2 (pd_v5_3.json: K8 scales)
         from ..human_model_v5_3.model_config import configure_gains
         return configure_gains(robot)
+    if robot.human_model_profile == 'human_model_v5_4':      # v5.4: the v5.3 table (pd_v5_3.json), unchanged
+        from ..human_model_v5_4.model_config import configure_gains
+        return configure_gains(robot)
     from protomotions.robot_configs.base import ControlType
     settings=json.loads((Path(__file__).parent/'profiles/strength_scenarios.json').read_text())
     robot.control.control_type=ControlType.PROPORTIONAL

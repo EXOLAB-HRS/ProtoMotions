@@ -32,8 +32,9 @@ from .human_model_v5_0.model_config import MODEL as V50
 from .human_model_v5_1.model_config import MODEL as V51
 from .human_model_v5_2.model_config import MODEL as V52
 from .human_model_v5_3.model_config import MODEL as V53
+from .human_model_v5_4.model_config import MODEL as V54
 
-_DEFINITIONS = {d['model_id']: d for d in (V1,V2,V3,V31,V33,V34,V35,V36,V40,V42,V50,V51,V52,V53)}
+_DEFINITIONS = {d['model_id']: d for d in (V1,V2,V3,V31,V33,V34,V35,V36,V40,V42,V50,V51,V52,V53,V54)}
 
 _PACKAGE = Path(__file__).resolve().parent
 
@@ -83,6 +84,8 @@ def get_model(name="human_model_v1", *, require_runnable=True):
         data = V52   # 2026-12-16 CANDIDATE (name requested by the user): v5.1 + plant changes K1-K6 (261216 e03)
     elif name in ("human_model_v5.3", "human_model_v5_3"):
         data = V53   # 2026-12-16 (name approved by the user): v5.2 + K7 referent-command lag (human-plant-v2 261216 e06)
+    elif name in ("human_model_v5.4", "human_model_v5_4"):
+        data = V54   # 2026-12-17 (version approved by the user): v5.3 + K10 knee short-range damper (human-plant-v2 261217 e02)
     else:
         raise ValueError(f"Unknown human model: {name!r}")
     model = ModelDefinition(data["model_id"], data["profile_id"], data["status"], data["runnable"])

@@ -46,6 +46,11 @@ def validate_profile(profile):
                 raise ValueError(f"Invalid {field}: {name}")
         if not math.isfinite(joint["damping_nms_per_rad"]) or joint["damping_nms_per_rad"] < 0:
             raise ValueError(f"Invalid damping: {name}")
+        # human_model_v5.4 K10 short-range damper (optional; absent = 0 = no element): finite, b >= 0, window > 0 where b > 0.
+        b_sr = joint.get("short_range_damping_nms_per_rad", 0.0)
+        w_sr = joint.get("short_range_window_deg", 0.0)
+        if not (math.isfinite(b_sr) and math.isfinite(w_sr)) or b_sr < 0 or w_sr < 0 or (b_sr > 0 and not w_sr > 0):
+            raise ValueError(f"Invalid short-range damper: {name}")
         if not lo <= joint["rest_deg"] <= hi:
             raise ValueError(f"Rest position outside ROM: {name}")
         for source in joint["evidence"].values():

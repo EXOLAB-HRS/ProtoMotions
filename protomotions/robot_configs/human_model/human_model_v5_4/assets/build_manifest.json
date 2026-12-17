@@ -1,0 +1,53 @@
+{
+ "model_id": "human_model_v5.4",
+ "status": "candidate",
+ "derived_from": {
+  "path": "../human_model_v5_3/profiles/healthy_adult_v5_3.json",
+  "sha256": "cc6c99f490a244b99da39cae8412988abc5317ef40d1b062f73de994343b4e87"
+ },
+ "changes": {
+  "K10_short_range_damper": {
+   "R_Knee_y": {
+    "b_short_nms_per_rad": 1.45,
+    "z_max_deg": 2.25
+   },
+   "L_Knee_y": {
+    "b_short_nms_per_rad": 1.45,
+    "z_max_deg": 2.25
+   }
+  },
+  "K10_stability_b_short_dt_over_I_eff": 0.02037953354996887
+ },
+ "asset_bytes_changed": false,
+ "note": "MJCF, USD, joint map and PD table are the v5.3 files (model_config.MODEL points at them); only the profile is new",
+ "inputs": {
+  "profile_v53": {
+   "path": "../human_model_v5_3/profiles/healthy_adult_v5_3.json",
+   "sha256": "cc6c99f490a244b99da39cae8412988abc5317ef40d1b062f73de994343b4e87"
+  }
+ },
+ "reused": {
+  "mjcf": {
+   "path": "../human_model_v5_3/assets/human_model_v5_3.xml",
+   "sha256": "2f2afe04619d7d0afcd8687595bd9b2c88862161556904c679c2bddb84af34ab"
+  },
+  "usd": {
+   "path": "../human_model_v5_3/assets/human_model_v5_3.usda",
+   "sha256": "358075bfaa2dd63e9dc97b539fc90383436c7104677329b4e52cdcf441e86228"
+  },
+  "joint_map": {
+   "path": "../human_model_v5_3/joint_map.json",
+   "sha256": "2ee0a6f0bc3ab2b5cf9d6b4e94e81a7dc11241af8b1f5a441744b4d6dfe6387d"
+  },
+  "pd_table": {
+   "path": "../human_model_v5_3/profiles/pd_v5_3.json",
+   "sha256": "e22a69fa8d29c4630f4c7c471f2372bf083a29378264cf73f832503bbc7ebb7e"
+  }
+ },
+ "outputs": {
+  "profile": {
+   "path": "profiles/healthy_adult_v5_4.json",
+   "sha256": "8ccd78249deb5729707b70f71a085d44ffc1c22248b8b657a9041ff157f77bf6"
+  }
+ }
+}
