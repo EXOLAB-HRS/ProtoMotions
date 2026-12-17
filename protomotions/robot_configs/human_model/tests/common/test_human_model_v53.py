@@ -561,15 +561,19 @@ def test_k7_zero_cap_holds_zero_drive_limit(case, dtype, vic):
         assert bool((torch.sign(demand[:, h]) == pushed).all())
         se.q, se.qd, sg.q, sg.qd = q.clone(), qd.clone(), q.clone(), qd.clone()
         held = _implicit(me, se, c)["cap"]
-        pin_e, clip_e, req_e = me._lag_pin.clone(), me._lag_clip.clone(), se.human_requested_torques.clone()
+        clip_e, req_e = me._lag_clip.clone(), se.human_requested_torques.clone()
+        pin_e = getattr(me, "_lag_pin", None)
+        pin_e = None if pin_e is None else pin_e.clone()
         gout = _graph_vic(mg, sg, c, vic)
-        pin_g, clip_g = mg._lag_pin.clone(), mg._lag_clip.clone()
-        assert bool(pin_e[:, h].all()) and torch.equal(pin_e, pin_g) and torch.equal(req_e, gout["requested"])
+        clip_g, pin_g = mg._lag_clip.clone(), getattr(mg, "_lag_pin", None)
         pos, neg = se.human_positive_caps, se.human_negative_caps
         zero_cap = pos[:, h] if pushed > 0 else neg[:, h]
         assert bool((zero_cap == 0).all()), (case, step)
-        for path, cap, pin, clip in (("eager", held, pin_e, clip_e), ("graph", gout["cap_sim"], pin_g, clip_g)):
+        for path, cap in (("eager", held), ("graph", gout["cap_sim"])):           # behaviour first (506b198 fails here)
             assert bool((cap[:, h] == 0).all()), (case, path, step, cap[:, h][cap[:, h] != 0][:4])
+        assert pin_e is not None and pin_g is not None, "filter_command must expose _lag_pin"
+        assert bool(pin_e[:, h].all()) and torch.equal(pin_e, pin_g) and torch.equal(req_e, gout["requested"])
+        for path, cap, pin, clip in (("eager", held, pin_e, clip_e), ("graph", gout["cap_sim"], pin_g, clip_g)):
             free = non_see & ~pin.any(0)                        # DOFs not pinned in any env: filtered-request side
             expect = torch.where(req_e >= 0, pos, neg).clamp_min(0)      # VIC: ff = 0, headroom = the caps
             assert torch.equal(cap[:, free], expect[:, free]), (case, path, step)
@@ -599,8 +603,48 @@ def test_k7_side_follows_filtered_request_on_reversal(dtype, vic):
     demand = kp[k] * (down[0, k] - q[0, k])
     pos, neg = float(se.human_positive_caps[0, k]), float(se.human_negative_caps[0, k])
     assert float(demand) < 0 < float(se.human_requested_torques[0, k]) and pos != neg
-    assert not bool(m._lag_pin[0, k]) and float(m._lag_clip[0, k]) == 0
     assert float(held[0, k]) == pos and float(g["cap_sim"][0, k]) == pos
+    pin = getattr(m, "_lag_pin", None)                        # regression guard: 506b198 behaves the same here
+    assert (pin is None or not bool(pin[0, k])) and float(m._lag_clip[0, k]) == 0
+
+
+@pytest.mark.parametrize("graph", [False, True])
+def test_k7_zero_cap_from_running_filter_characterization(graph):
+    """CHARACTERIZATION of a known limitation, not a requirement (review 2026-12-17, output/261217/e01 data/
+    review3_findings_sonnet.json id 5). A saturation toward a zero cap that starts from an already-running (unsaturated)
+    filter is not pinned: the filtered request approaches 0 from the opposite side as the lag deficit decays, so the side is
+    the opposite cap for the whole transient (identical to 506b198). R_Hip_y at 8 rad/s concentric (positive cap 0), 0.5 s
+    unsaturated tracking (demand -0.2 rad x kp), then a +0.5 rad x kp push: the held limit is the negative cap on every
+    substep of the next 0.6 s while the negative request decays toward 0. If this behaviour is changed on purpose, update
+    this test together with the decision."""
+    dt = torch.float64
+    m, names = _model(M53, dtype=dt)
+    kp, kd = _gains(names, dt)
+    sim = FakeSim(names, kp, kd, dtype=dt)
+    h = names.index(HIP)
+    sim.qd[0, h] = 8.0
+    def step(c):                                       # (held limit, negative cap, positive cap)
+        if graph:
+            g = _graph_implicit(m, sim, c)
+            return g["cap_sim"], g["negative"], g["positive"]
+        held = _implicit(m, sim, c)["cap"]
+        return held, sim.human_negative_caps, sim.human_positive_caps
+    base = sim.q.clone(); base[0, h] += float(kd[h]) * 8.0 / float(kp[h])    # demand = kp (offset), qd term cancelled
+    track = base.clone(); track[0, h] -= 0.2
+    for _ in range(120):                                                       # 0.5 s unsaturated tracking
+        step(track)
+        assert float(m._lag_clip[0, h]) == 0
+    push = base.clone(); push[0, h] += 0.5
+    req = []
+    for _ in range(144):                                                       # 0.6 s pushing into the zero cap
+        held, negc, posc = step(push)
+        neg, pos = float(negc[0, h]), float(posc[0, h])
+        r = float((m._lag_command[0, h] - sim.q[0, h]) * kp[h] - kd[h] * sim.qd[0, h])
+        pin = getattr(m, "_lag_pin", None)
+        assert pos == 0 and neg > 0 and float(m._lag_clip[0, h]) == 1 and (pin is None or not bool(pin[0, h]))
+        assert float(held[0, h]) == neg and r < 0                             # opposite cap held, request still negative
+        req.append(r)
+    assert all(b >= a for a, b in zip(req, req[1:])) and abs(req[-1]) < 1e-2 * abs(req[0])
 
 
 def test_k7_zero_cap_side_independent_of_dtype():

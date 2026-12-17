@@ -557,18 +557,25 @@ class HumanJointModel:
         exact zero-order-hold update), stage 2 = c_f = the returned drive target. Step response from rest:
         cap (1 - (1 + t/T) e^(-t/T)), peak slope cap / (e T) at t = T.
         Saturation: on a substep clipped in the same direction as the previous one, both stages first move by the change of
-        c_sat (which then depends only on q, qd and the cap), so the filter acts on the remaining deficit only: a converged
-        saturated drive stays exactly at the cap whatever the joint motion or cap change (no kp T qd deficit, no sign flip);
+        c_sat (which then depends only on q, qd and the cap), so the filter acts on the remaining deficit only: on non-SEE
+        joints a converged saturated drive stays exactly at the cap whatever the joint motion or cap change (no kp T qd
+        deficit, no sign flip). On SEE (ankle) columns the pre-clip is taken at the CE reference with the previous substep's
+        tendon stretch and K9 applies its own cap, so the tendon torque can stay below the cap (review 2026-12-17: up to
+        ~19.7 N m after a -8 rad/s velocity step);
         unsaturated, the lag acts on the command only and kp / kd act at once about c_f. States never jump (torque continuous
         across the boundary) and never hold more than the saturating target (no wind-up on a reversal).
         State per environment and DOF; after construction or reset(env_ids) both stages start at c_sat of the first command
         (no transient from the previous episode). command_lag_s None: command returned unchanged, no state touched (v5.2).
         q / qd: the angle / velocity the PD law acts on: joint, except SEE columns (pd_reference / pd_reference_velocity),
         else the tendon stretch would hold the ankle below its cap. dt: physics substep (s, Python float). In place, so it runs
-        inside the captured CUDA graph (static state buffers).
+        inside the captured CUDA graph (static state buffers). The pre-clip uses only kp, kd and the caps: the VIC feed-forward,
+        beta-prior gaps (kgap / bgap) and the joint reflex are ignored, and lag combined with any of them is untested.
         Drive-limit side (2026-12-17): _lag_pin marks DOFs clipped toward a cap that is 0 while c_f = c_sat holds exactly in
         exact arithmetic (fresh start, then every step riding the same clip direction): there the filtered request is exactly
-        0 and its computed sign is rounding, so the implicit paths take the clip direction (held limit 0) instead."""
+        0 and its computed sign is rounding, so the implicit paths take the clip direction (held limit 0) instead. Not
+        pinned: a saturation toward a zero cap entered from a running filter (the request then approaches 0 from the
+        opposite side; known limitation, test_k7_zero_cap_from_running_filter_characterization). On SEE columns the pin
+        has no effect (their drive limit is 0)."""
         if self.command_lag_s is None:
             return command
         kp, kd = kp.expand_as(command), kd.expand_as(command)
