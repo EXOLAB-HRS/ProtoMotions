@@ -471,10 +471,11 @@ def test_every_path_calls_filter_command(monkeypatch):
 
 
 # ---------------------------------------------------------------- drive-limit side with a zero cap (2026-12-17 fix)
-# The implicit drive limit is symmetric; its side must follow the unclipped PD demand on the unfiltered command (v5.2 rule,
-# >= 0 -> positive). With K7 the pre-clip pins the filtered request at the cap; where that cap is 0 the filtered request is
-# 0 up to rounding and used to pick the OPPOSITE cap (61-133 N m) on about half the substeps, differently in float32 / float64
-# (human-plant-v2 output/261217/e01_hm53_teacher_walk_check/evaluation/screening/graph_parity_gpu.json drive_limit_side).
+# The implicit drive limit is symmetric; its side follows the torque the drive produces, the filtered request (>= 0 ->
+# positive, as at 506b198). With K7 the pre-clip pins the filtered request at the cap; where that cap is 0 the request is
+# exactly 0 in exact arithmetic and its computed sign is rounding: it picked the OPPOSITE cap (61-133 N m) on about half the
+# substeps, differently in float32 / float64 (human-plant-v2 output/261217/e01_hm53_teacher_walk_check/evaluation/screening/
+# graph_parity_gpu.json drive_limit_side). There the side is the clip direction (held limit 0); elsewhere unchanged.
 HIP = "R_Hip_y"
 
 
@@ -532,10 +533,10 @@ def _set_vic(sim, envs, n, dtype):
 @pytest.mark.parametrize("vic", [False, True])
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("case", ["profile_concentric", "zero_pos_q_up", "zero_pos_q_down", "zero_neg_q_up", "zero_neg_q_down"])
-def test_k7_zero_cap_drive_limit_side_follows_unclipped_demand(case, dtype, vic):
+def test_k7_zero_cap_holds_zero_drive_limit(case, dtype, vic):
     """K7 on, pushed direction with a zero cap: the held drive limit is that zero cap (not the opposite cap), on every
-    substep (fresh filter and riding), in the eager and the graph-body path; and on every non-SEE DOF the side is the sign of
-    the unclipped demand kp (command - q) - kd qd on the unfiltered command (v5.2 rule, tie >= 0 -> positive)."""
+    substep (fresh filter and riding), in the eager and the graph-body path; on every other non-SEE DOF the side is the sign
+    of the filtered request (506b198 rule, tie >= 0 -> positive)."""
     envs, steps = 64, 6
     gen = torch.Generator().manual_seed(1217)
     zero = None if case == "profile_concentric" else ("positive" if "pos" in case else "negative")
@@ -560,19 +561,46 @@ def test_k7_zero_cap_drive_limit_side_follows_unclipped_demand(case, dtype, vic)
         assert bool((torch.sign(demand[:, h]) == pushed).all())
         se.q, se.qd, sg.q, sg.qd = q.clone(), qd.clone(), q.clone(), qd.clone()
         held = _implicit(me, se, c)["cap"]
+        pin_e, clip_e, req_e = me._lag_pin.clone(), me._lag_clip.clone(), se.human_requested_torques.clone()
         gout = _graph_vic(mg, sg, c, vic)
+        pin_g, clip_g = mg._lag_pin.clone(), mg._lag_clip.clone()
+        assert bool(pin_e[:, h].all()) and torch.equal(pin_e, pin_g) and torch.equal(req_e, gout["requested"])
         pos, neg = se.human_positive_caps, se.human_negative_caps
         zero_cap = pos[:, h] if pushed > 0 else neg[:, h]
         assert bool((zero_cap == 0).all()), (case, step)
-        for path, cap in (("eager", held), ("graph", gout["cap_sim"])):
+        for path, cap, pin, clip in (("eager", held, pin_e, clip_e), ("graph", gout["cap_sim"], pin_g, clip_g)):
             assert bool((cap[:, h] == 0).all()), (case, path, step, cap[:, h][cap[:, h] != 0][:4])
-            expect = torch.where(demand >= 0, pos, neg).clamp_min(0)
-            if vic:
-                ff = torch.zeros_like(pos)
-                expect = torch.where(demand >= 0, pos - ff, neg + ff).clamp_min(0)
-            assert torch.equal(cap[:, non_see], expect[:, non_see]), (case, path, step)
+            free = non_see & ~pin.any(0)                        # DOFs not pinned in any env: filtered-request side
+            expect = torch.where(req_e >= 0, pos, neg).clamp_min(0)      # VIC: ff = 0, headroom = the caps
+            assert torch.equal(cap[:, free], expect[:, free]), (case, path, step)
+            expect_pin = torch.where(clip > 0, pos, neg).clamp_min(0)
+            assert torch.equal(cap[pin & non_see], expect_pin[pin & non_see]) and bool((cap[pin & non_see] == 0).all())
             assert bool((cap[:, see_cols] == 0).all())
         q = q + qd / 240.0                                                  # next substep: the joint keeps moving
+
+
+@pytest.mark.parametrize("vic", [False, True])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_k7_side_follows_filtered_request_on_reversal(dtype, vic):
+    """(a) Nonzero caps, K7 lag: after a held positive command the policy reverses (unfiltered demand < 0) while the filtered
+    request is still > 0; the held limit is the positive cap (the drive's own direction), eager and graph body."""
+    m, names = _model(M53, dtype=dtype); mg, _ = _model(M53, dtype=dtype)
+    kp, kd = _gains(names, dtype)
+    se, sg = FakeSim(names, kp, kd, dtype=dtype), FakeSim(names, kp, kd, dtype=dtype)
+    if vic:
+        _set_vic(se, 1, len(names), dtype); _set_vic(sg, 1, len(names), dtype)
+    k = names.index("R_Knee_y")
+    q = _q(names, POSTURE).to(dtype); se.q, sg.q = q.clone(), q.clone()
+    up = q.clone(); up[0, k] += 0.1                                         # kp 0.1 rad < positive cap: unclipped
+    for _ in range(240):
+        _implicit(m, se, up); _graph_vic(mg, sg, up, vic)
+    down = q.clone(); down[0, k] -= 0.01
+    held = _implicit(m, se, down)["cap"]; g = _graph_vic(mg, sg, down, vic)
+    demand = kp[k] * (down[0, k] - q[0, k])
+    pos, neg = float(se.human_positive_caps[0, k]), float(se.human_negative_caps[0, k])
+    assert float(demand) < 0 < float(se.human_requested_torques[0, k]) and pos != neg
+    assert not bool(m._lag_pin[0, k]) and float(m._lag_clip[0, k]) == 0
+    assert float(held[0, k]) == pos and float(g["cap_sim"][0, k]) == pos
 
 
 def test_k7_zero_cap_side_independent_of_dtype():

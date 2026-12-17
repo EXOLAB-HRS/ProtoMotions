@@ -85,6 +85,8 @@ class HumanJointModel:
         self._lag_command = None      # [..., DOF] filtered referent command c_f (rad, stage 2), allocated on first use
         self._lag_stage1 = self._lag_input = self._lag_clip = None
         self._lag_fresh = None        # [..., 1] bool: next filter call starts c_f at the pre-clipped command
+        self._lag_exact = None        # [..., DOF] bool: both stages equal c_sat exactly in exact arithmetic (fresh, then riding)
+        self._lag_pin = None          # [..., DOF] bool, output: clipped toward a zero cap with c_f = c_sat (request exactly 0)
         self.features = frozenset(features)
         if (not math.isfinite(fatigue_rest_multiplier) or fatigue_rest_multiplier < 1
                 or (fatigue_rest_multiplier != 1 and "fatigue" not in self.features)):
@@ -539,9 +541,11 @@ class HumanJointModel:
             self._lag_input = command.detach().clone()
             self._lag_clip = torch.zeros_like(command)
             self._lag_fresh = torch.ones((*command.shape[:-1], 1), device=command.device, dtype=torch.bool)
+            self._lag_exact = torch.zeros_like(command, dtype=torch.bool)
+            self._lag_pin = torch.zeros_like(command, dtype=torch.bool)
 
     def _lag_state(self):
-        return (self._lag_stage1, self._lag_command, self._lag_input, self._lag_clip, self._lag_fresh)
+        return (self._lag_stage1, self._lag_command, self._lag_input, self._lag_clip, self._lag_fresh, self._lag_exact, self._lag_pin)
 
     def filter_command(self, command, q, qd, kp, kd, negative, positive, dt):
         """human_model_v5.3 K7 referent-command lag: one physics substep of the filtered PD target (rad).
@@ -561,7 +565,10 @@ class HumanJointModel:
         (no transient from the previous episode). command_lag_s None: command returned unchanged, no state touched (v5.2).
         q / qd: the angle / velocity the PD law acts on: joint, except SEE columns (pd_reference / pd_reference_velocity),
         else the tendon stretch would hold the ankle below its cap. dt: physics substep (s, Python float). In place, so it runs
-        inside the captured CUDA graph (static state buffers)."""
+        inside the captured CUDA graph (static state buffers).
+        Drive-limit side (2026-12-17): _lag_pin marks DOFs clipped toward a cap that is 0 while c_f = c_sat holds exactly in
+        exact arithmetic (fresh start, then every step riding the same clip direction): there the filtered request is exactly
+        0 and its computed sign is rounding, so the implicit paths take the clip direction (held limit 0) instead."""
         if self.command_lag_s is None:
             return command
         kp, kd = kp.expand_as(command), kd.expand_as(command)
@@ -574,7 +581,11 @@ class HumanJointModel:
         drive = torch.maximum(torch.minimum(raw, positive), -negative)
         c_sat = torch.where(clipped, q + (drive + kd * qd) / kp.clamp_min(torch.finfo(command.dtype).tiny), command)
         fresh = self._lag_fresh
-        ride = torch.where(clipped & (direction == self._lag_clip), c_sat - self._lag_input, torch.zeros_like(c_sat))
+        riding = clipped & (direction == self._lag_clip)
+        ride = torch.where(riding, c_sat - self._lag_input, torch.zeros_like(c_sat))
+        exact = fresh | (self._lag_exact & riding)        # riding keeps both stage deficits; fresh sets them to 0
+        self._lag_pin.copy_(exact & clipped & (torch.where(direction > 0, positive, negative) <= 0))
+        self._lag_exact.copy_(exact)
         s1 = torch.where(fresh, c_sat, self._lag_stage1 + ride)
         s2 = torch.where(fresh, c_sat, self._lag_command + ride)
         x = float(dt) / self.command_lag_s                                # Python floats: no host sync in graph capture
@@ -773,14 +784,14 @@ class HumanJointModel:
         state = simulator._get_simulator_dof_state().convert_to_common(simulator.data_conversion)
         q, qd = state.dof_pos, state.dof_vel
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
-        # Drive-limit side = sign of the unclipped demand on the unfiltered command (v5.2 rule). The K7 pre-clip pins the
-        # filtered request at the cap, so where that cap is 0 its sign is rounding and picked the opposite cap (2026-12-17).
-        side = requested
+        side = requested                        # drive-limit side: sign of the (filtered) request, v5.2 rule
         negative, positive, outside = self._caps_at_ce(q, qd)
         if self.command_lag_s is not None:     # v5.3 K7: drive target (and SEE / VIC target) = filtered referent command
             command = self.filter_command(command, self.pd_reference(q, command), self.pd_reference_velocity(qd), simulator._common_p_gains,
                                           simulator._common_d_gains, negative, positive, 1.0 / simulator.config.sim.fps)
             requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
+            # pinned at a zero cap the request is exactly 0 and its sign rounding: clip direction (limit 0), 2026-12-17
+            side = torch.where(self._lag_pin, self._lag_clip, requested)
             simulator.human_lag_command = command
         cap = torch.where(side >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
@@ -946,13 +957,14 @@ class HumanJointModel:
         q = g["q_sim"][:, g["to_common"]]
         qd = g["qd_sim"][:, g["to_common"]]
         requested = g["p_gains"] * (g["command"] - q) - g["d_gains"] * qd
-        side = requested                       # drive-limit side: unclipped demand, unfiltered command (as _apply_implicit)
+        side = requested                       # drive-limit side as in _apply_implicit
         negative, positive, outside = self._caps_at_ce(q, qd)
         command = g["command"]
         if self.command_lag_s is not None:     # v5.3 K7 (same code path as _apply_implicit)
             command = self.filter_command(command, self.pd_reference(q, command), self.pd_reference_velocity(qd), g["p_gains"], g["d_gains"],
                                           negative, positive, g["dt"])
             requested = g["p_gains"] * (command - q) - g["d_gains"] * qd
+            side = torch.where(self._lag_pin, self._lag_clip, requested)
         cap = torch.where(side >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
@@ -1140,8 +1152,8 @@ def _vic_feedforward(ff_prior, ff_res_target, ff_res, coeff, requested, negative
     runs inside the captured CUDA graph). The feed-forward torque is clipped to the strength caps
     and the PD drive keeps only the remaining headroom in the direction of its request, so
     feed-forward + PD stays within the active caps. Returns (ff, drive cap, active estimate).
-    side: torque whose sign picks the headroom direction (default requested; the implicit paths pass the unclipped
-    demand on the unfiltered command, which differs from requested only with the v5.3 K7 lag).
+    side: tensor whose sign picks the headroom direction (default requested; with the v5.3 K7 lag the implicit paths pass
+    the clip direction where the filter is pinned at a zero cap, HumanJointModel.filter_command _lag_pin).
     """
     side = requested if side is None else side
     ff_res.add_(coeff * (ff_res_target - ff_res))
