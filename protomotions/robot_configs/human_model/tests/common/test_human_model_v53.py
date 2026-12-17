@@ -470,6 +470,163 @@ def test_every_path_calls_filter_command(monkeypatch):
         ea.apply(sa)
 
 
+# ---------------------------------------------------------------- drive-limit side with a zero cap (2026-12-17 fix)
+# The implicit drive limit is symmetric; its side must follow the unclipped PD demand on the unfiltered command (v5.2 rule,
+# >= 0 -> positive). With K7 the pre-clip pins the filtered request at the cap; where that cap is 0 the filtered request is
+# 0 up to rounding and used to pick the OPPOSITE cap (61-133 N m) on about half the substeps, differently in float32 / float64
+# (human-plant-v2 output/261217/e01_hm53_teacher_walk_check/evaluation/screening/graph_parity_gpu.json drive_limit_side).
+HIP = "R_Hip_y"
+
+
+def _side_model(mc, dtype, envs, zero=None, lag="profile", k9=None):
+    """zero = 'positive' / 'negative': that cap of R_Hip_y set to 0 through active_strength_scale (a test configuration that
+    gives a zero cap at every velocity); None: profile caps (R_Hip_y positive cap is 0 above ~6.5 rad/s concentric)."""
+    m, names = _model(mc, dtype=dtype, envs=envs, lag=lag, k9=k9)
+    if zero is not None:
+        par = mc.human_model_parameters(); par.pop("series_elastic")
+        if lag != "profile":
+            par.pop("command_lag_s", None)
+            if lag is not None:
+                par["command_lag_s"] = lag
+        scale = dict(par.get("active_strength_scale") or {})
+        scale[HIP] = [0.0, 1.0] if zero == "negative" else [1.0, 0.0]
+        par["active_strength_scale"] = scale
+        see = m.see
+        m = HumanJointModel(load_profile(mc.PROFILE_ID), names, "cpu", dtype, **par)
+        m.see = see
+    return m, names
+
+
+def _side_states(names, m, envs, dtype, pushed, qd_hip, gen):
+    """Random state inside the ROM; R_Hip_y velocity qd_hip [envs] and a command whose unclipped demand on R_Hip_y has sign
+    `pushed` (kp * 0.5 rad); the other DOFs random command."""
+    n = len(names); h = names.index(HIP)
+    lo, hi = m.lower.double(), m.upper.double()
+    q = lo + (hi - lo) * torch.rand(envs, n, dtype=torch.float64, generator=gen)
+    qd = 2 * torch.randn(envs, n, dtype=torch.float64, generator=gen)
+    qd[:, h] = qd_hip
+    cmd = q + 0.5 * torch.randn(envs, n, dtype=torch.float64, generator=gen)
+    return q.to(dtype), qd.to(dtype), cmd.to(dtype), h
+
+
+def _graph_vic(m, sim, command, vic):
+    _graph_implicit_io(m, sim, command)
+    if vic:
+        m._graph_io.update(ff_prior=sim.vic_ff_prior, ff_res_t=sim.vic_ff_res_target, ff_res=sim.vic_ff_res, ff_c=sim.vic_ff_coeff)
+    return m._graph_body_implicit()
+
+
+def _graph_implicit_io(m, sim, command):
+    conv = sim.data_conversion
+    m._graph_io = dict(q_sim=sim.q.clone(), qd_sim=sim.qd.clone(), command=command.clone(), p_gains=sim._common_p_gains,
+                       d_gains=sim._common_d_gains, to_common=conv.dof_convert_to_common, to_sim=conv.dof_convert_to_sim,
+                       dt=1.0 / sim.config.sim.fps)
+
+
+def _set_vic(sim, envs, n, dtype):
+    z = torch.zeros(envs, n, dtype=dtype)
+    sim.vic_ff_prior, sim.vic_ff_res_target, sim.vic_ff_res = z.clone(), z.clone(), z.clone()
+    sim.vic_ff_coeff = torch.tensor(0.1, dtype=dtype)
+
+
+@pytest.mark.parametrize("vic", [False, True])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("case", ["profile_concentric", "zero_pos_q_up", "zero_pos_q_down", "zero_neg_q_up", "zero_neg_q_down"])
+def test_k7_zero_cap_drive_limit_side_follows_unclipped_demand(case, dtype, vic):
+    """K7 on, pushed direction with a zero cap: the held drive limit is that zero cap (not the opposite cap), on every
+    substep (fresh filter and riding), in the eager and the graph-body path; and on every non-SEE DOF the side is the sign of
+    the unclipped demand kp (command - q) - kd qd on the unfiltered command (v5.2 rule, tie >= 0 -> positive)."""
+    envs, steps = 64, 6
+    gen = torch.Generator().manual_seed(1217)
+    zero = None if case == "profile_concentric" else ("positive" if "pos" in case else "negative")
+    pushed = -1.0 if zero == "negative" else 1.0
+    if case == "profile_concentric":       # positive (hip-extension) cap of the profile is 0 above ~6.5 rad/s concentric
+        qd_hip = 7.0 + 5.0 * torch.rand(envs, dtype=torch.float64, generator=gen)
+    else:
+        qd_hip = (1.0 if case.endswith("up") else -1.0) * 5.0 * torch.rand(envs, dtype=torch.float64, generator=gen)
+    me, names = _side_model(M53, dtype, envs, zero)
+    mg, _ = _side_model(M53, dtype, envs, zero)
+    kp, kd = _gains(names, dtype)
+    se, sg = FakeSim(names, kp, kd, envs=envs, dtype=dtype), FakeSim(names, kp, kd, envs=envs, dtype=dtype)
+    if vic:
+        _set_vic(se, envs, len(names), dtype); _set_vic(sg, envs, len(names), dtype)
+    q, qd, cmd, h = _side_states(names, me, envs, dtype, pushed, qd_hip, gen)
+    see_cols = me.see.idx
+    non_see = torch.ones(len(names), dtype=torch.bool); non_see[see_cols] = False
+    for step in range(steps):
+        c = cmd.clone()
+        c[:, h] = q[:, h] + (pushed * 0.5 + kd[h] * qd[:, h] / kp[h])   # unclipped demand on R_Hip_y = pushed * kp * 0.5
+        demand = kp * (c - q) - kd * qd
+        assert bool((torch.sign(demand[:, h]) == pushed).all())
+        se.q, se.qd, sg.q, sg.qd = q.clone(), qd.clone(), q.clone(), qd.clone()
+        held = _implicit(me, se, c)["cap"]
+        gout = _graph_vic(mg, sg, c, vic)
+        pos, neg = se.human_positive_caps, se.human_negative_caps
+        zero_cap = pos[:, h] if pushed > 0 else neg[:, h]
+        assert bool((zero_cap == 0).all()), (case, step)
+        for path, cap in (("eager", held), ("graph", gout["cap_sim"])):
+            assert bool((cap[:, h] == 0).all()), (case, path, step, cap[:, h][cap[:, h] != 0][:4])
+            expect = torch.where(demand >= 0, pos, neg).clamp_min(0)
+            if vic:
+                ff = torch.zeros_like(pos)
+                expect = torch.where(demand >= 0, pos - ff, neg + ff).clamp_min(0)
+            assert torch.equal(cap[:, non_see], expect[:, non_see]), (case, path, step)
+            assert bool((cap[:, see_cols] == 0).all())
+        q = q + qd / 240.0                                                  # next substep: the joint keeps moving
+
+
+def test_k7_zero_cap_side_independent_of_dtype():
+    """Same inputs in float32 and float64: identical drive-limit side on R_Hip_y (zero pushed cap held in both)."""
+    envs = 64
+    gen = torch.Generator().manual_seed(7)
+    sides = {}
+    for dt in (torch.float32, torch.float64):
+        m, names = _side_model(M53, dt, envs)
+        kp, kd = _gains(names, dt)
+        sim = FakeSim(names, kp, kd, envs=envs, dtype=dt)
+        g = torch.Generator().manual_seed(7)
+        qd_hip = 7.0 + 5.0 * torch.rand(envs, dtype=torch.float64, generator=g)
+        q, qd, cmd, h = _side_states(names, m, envs, dt, 1.0, qd_hip, g)
+        cmd[:, h] = q[:, h] + (0.5 + kd[h] * qd[:, h] / kp[h])
+        sim.q, sim.qd = q, qd
+        held = []
+        for _ in range(4):
+            held.append(_implicit(m, sim, cmd)["cap"][:, h].clone())
+            sim.q = sim.q + sim.qd / 240.0
+        sides[dt] = torch.stack(held)
+    assert bool((sides[torch.float32] == 0).all()) and bool((sides[torch.float64] == 0).all())
+
+
+@pytest.mark.parametrize("vic", [False, True])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_lag_off_is_v52_byte_identical_zero_cap_region(dtype, vic):
+    """K7 (and K9) off: byte-identical to v5.2 in the zero-cap region too (R_Hip_y concentric above ~6.5 rad/s, saturating
+    command), eager and graph-body implicit path, with and without the VIC feed-forward branch."""
+    envs = 32
+    gen = torch.Generator().manual_seed(3)
+    m52, names = _model(M52, envs=envs, dtype=dtype)
+    m53, _ = _model(M53, lag=None, envs=envs, k9=False, dtype=dtype)
+    g52, _ = _model(M52, envs=envs, dtype=dtype)
+    g53, _ = _model(M53, lag=None, envs=envs, k9=False, dtype=dtype)
+    kp, kd = _gains(names, dtype)
+    sims = [FakeSim(names, kp, kd, envs=envs, dtype=dtype) for _ in range(4)]
+    if vic:
+        for s in sims:
+            _set_vic(s, envs, len(names), dtype)
+    for step in range(10):
+        qd_hip = (7.0 + 5.0 * torch.rand(envs, dtype=torch.float64, generator=gen)) * (1 if step % 2 else -1)
+        q, qd, cmd, h = _side_states(names, m52, envs, dtype, 1.0, qd_hip, gen)
+        cmd[:, h] = q[:, h] + (0.5 + kd[h] * qd[:, h] / kp[h])
+        for s in sims:
+            s.q, s.qd = q.clone(), qd.clone()
+        a, b = _implicit(m52, sims[0], cmd), _implicit(m53, sims[1], cmd)
+        for k in a:
+            assert torch.equal(a[k], b[k]), (step, k)
+        ga, gb = _graph_vic(g52, sims[2], cmd, vic), _graph_vic(g53, sims[3], cmd, vic)
+        for k in ga:
+            assert torch.equal(ga[k], gb[k]), (step, "graph", k)
+
+
 # ---------------------------------------------------------------- interface, assets
 def test_interface_and_registry():
     r2, r3 = M52.robot_config(), M53.robot_config()

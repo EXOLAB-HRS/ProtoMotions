@@ -773,13 +773,16 @@ class HumanJointModel:
         state = simulator._get_simulator_dof_state().convert_to_common(simulator.data_conversion)
         q, qd = state.dof_pos, state.dof_vel
         requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
+        # Drive-limit side = sign of the unclipped demand on the unfiltered command (v5.2 rule). The K7 pre-clip pins the
+        # filtered request at the cap, so where that cap is 0 its sign is rounding and picked the opposite cap (2026-12-17).
+        side = requested
         negative, positive, outside = self._caps_at_ce(q, qd)
         if self.command_lag_s is not None:     # v5.3 K7: drive target (and SEE / VIC target) = filtered referent command
             command = self.filter_command(command, self.pd_reference(q, command), self.pd_reference_velocity(qd), simulator._common_p_gains,
                                           simulator._common_d_gains, negative, positive, 1.0 / simulator.config.sim.fps)
             requested = simulator._common_p_gains * (command - q) - simulator._common_d_gains * qd
             simulator.human_lag_command = command
-        cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
+        cap = torch.where(side >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)  # estimate, for logging
@@ -790,7 +793,7 @@ class HumanJointModel:
             ff, cap, active = _vic_feedforward(prior, simulator.vic_ff_res_target,
                                                simulator.vic_ff_res, simulator.vic_ff_coeff,
                                                requested, negative, positive,
-                                               getattr(simulator, "vic_ff_reflex", None))
+                                               getattr(simulator, "vic_ff_reflex", None), side=side)
             passive = passive + ff
         if self.see is not None:
             cap, active, passive = self._see_substep(
@@ -943,13 +946,14 @@ class HumanJointModel:
         q = g["q_sim"][:, g["to_common"]]
         qd = g["qd_sim"][:, g["to_common"]]
         requested = g["p_gains"] * (g["command"] - q) - g["d_gains"] * qd
+        side = requested                       # drive-limit side: unclipped demand, unfiltered command (as _apply_implicit)
         negative, positive, outside = self._caps_at_ce(q, qd)
         command = g["command"]
         if self.command_lag_s is not None:     # v5.3 K7 (same code path as _apply_implicit)
             command = self.filter_command(command, self.pd_reference(q, command), self.pd_reference_velocity(qd), g["p_gains"], g["d_gains"],
                                           negative, positive, g["dt"])
             requested = g["p_gains"] * (command - q) - g["d_gains"] * qd
-        cap = torch.where(requested >= 0, positive, negative).clamp_min(0)
+        cap = torch.where(side >= 0, positive, negative).clamp_min(0)
         elastic, damping = self.elastic_torque(q), self.damping_torque(qd, q)
         passive = elastic + damping
         active = torch.maximum(torch.minimum(requested, positive), -negative)
@@ -957,7 +961,7 @@ class HumanJointModel:
         if g.get("ff_prior") is not None:
             prior = _vic_prior_substep(g["ff_prior"], g.get("prior_kgap"), g.get("prior_bgap"), command, q, qd)
             ff, cap, active = _vic_feedforward(prior, g["ff_res_t"], g["ff_res"], g["ff_c"],
-                                               requested, negative, positive, g.get("ff_reflex"))
+                                               requested, negative, positive, g.get("ff_reflex"), side=side)
             passive = passive + ff
         if self.see is not None:
             cap, active, passive = self._see_substep(
@@ -1129,19 +1133,22 @@ def _vic_prior_substep(ff_prior, kgap, bgap, command, q, qd):
     return ff_prior + kgap * (command - q) - bgap * qd
 
 
-def _vic_feedforward(ff_prior, ff_res_target, ff_res, coeff, requested, negative, positive, reflex=None):
+def _vic_feedforward(ff_prior, ff_res_target, ff_res, coeff, requested, negative, positive, reflex=None, side=None):
     """vic_tc_v1 feed-forward torque for one physics substep (candidate, 2026-10-22).
 
     ff_res follows its control-step target through a first-order lowpass (in place, so it also
     runs inside the captured CUDA graph). The feed-forward torque is clipped to the strength caps
     and the PD drive keeps only the remaining headroom in the direction of its request, so
     feed-forward + PD stays within the active caps. Returns (ff, drive cap, active estimate).
+    side: torque whose sign picks the headroom direction (default requested; the implicit paths pass the unclipped
+    demand on the unfiltered command, which differs from requested only with the v5.3 K7 lag).
     """
+    side = requested if side is None else side
     ff_res.add_(coeff * (ff_res_target - ff_res))
     total = ff_prior + ff_res
     if reflex is not None:                 # joint stretch reflex torque of this substep (joint_reflex.py)
         total = total + reflex
     ff = torch.maximum(torch.minimum(total, positive), -negative)
-    cap = torch.where(requested >= 0, positive - ff, negative + ff).clamp_min(0)
+    cap = torch.where(side >= 0, positive - ff, negative + ff).clamp_min(0)
     active = torch.maximum(torch.minimum(requested + ff, positive), -negative)
     return ff, cap, active
