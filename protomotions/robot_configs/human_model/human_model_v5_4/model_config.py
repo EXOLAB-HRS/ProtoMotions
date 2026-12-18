@@ -20,6 +20,7 @@ K10_KNEE_SHORT_RANGE_DAMPER = False (and build_assets rerun) gives the v5.3 plan
 Record: human-plant-v2 output/261217/e02_hm54_knee_short_range (data/v54_decisions.json).
 """
 import json
+import os
 from pathlib import Path
 
 from ..human_model_v5_3 import model_config as _v53
@@ -47,9 +48,22 @@ def short_range_damper():
     return json.loads((HERE / MODEL["profile"]).read_text())["short_range_damper"]
 
 
+COMMAND_LAG_ENV = "HC_HUMAN_COMMAND_LAG"   # "0" / "false" / "off": teacher setting, the K7 command lag is not applied
+
+
+def command_lag_enabled():
+    """True (default): the validated plant, K7 command lag on. False with HC_HUMAN_COMMAND_LAG=0: the TEACHER setting (user decision
+    2026-12-18: the teacher is trained without sensory or command delay; delays enter in the next controller stage). With the lag off
+    the plant is not the one joint_val_v3 passed: its torque-rise rows (D1) fail, every other row is unchanged."""
+    return os.environ.get(COMMAND_LAG_ENV, "1").strip().lower() not in ("0", "false", "off")
+
+
 def human_model_parameters():
-    """v5.3 parameters unchanged (K10 lives in the profile joint rows, read by HumanJointModel)."""
-    return _v53.human_model_parameters()
+    """v5.3 parameters (K10 lives in the profile joint rows, read by HumanJointModel); without command_lag_s in the teacher setting."""
+    out = _v53.human_model_parameters()
+    if not command_lag_enabled():
+        out.pop("command_lag_s", None)
+    return out
 
 
 def runtime_checks():

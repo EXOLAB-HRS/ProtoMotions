@@ -497,3 +497,30 @@ def test_explicit_stability_number_recorded():
     st = dec["stability"]
     assert st["dt_s"] == DT and st["b_short_dt_over_I_eff"] < 0.5 and st["total_damping_dt_over_I_eff"] < 0.5
     assert st["b_short_dt_over_I_eff"] == pytest.approx(B_SHORT * DT / st["I_eff_kgm2"], rel=1e-12)
+
+
+# ---------------------------------------------------------------------------------------------- teacher setting: command lag off (2026-12-18)
+def test_teacher_setting_switches_the_command_lag_off_and_nothing_else(monkeypatch):
+    """HC_HUMAN_COMMAND_LAG=0 (teacher training; user decision 2026-12-18: the teacher is trained without sensory or command delay):
+    the K7 time constant is not passed to the plant, every other parameter (K9 ankle cap, passive terms, ankle tendon) is unchanged,
+    and the default (variable unset) is the validated plant with the lag on."""
+    monkeypatch.delenv(M54.COMMAND_LAG_ENV, raising=False)
+    on = M54.human_model_parameters()
+    assert M54.command_lag_enabled() is True and on["command_lag_s"] == pytest.approx(M53.command_lag()["time_constant_s"])
+    for v in ("0", "false", "off"):
+        monkeypatch.setenv(M54.COMMAND_LAG_ENV, v)
+        off = M54.human_model_parameters()
+        assert M54.command_lag_enabled() is False and "command_lag_s" not in off
+        assert {k: v2 for k, v2 in on.items() if k != "command_lag_s"} == off
+    monkeypatch.setenv(M54.COMMAND_LAG_ENV, "1")
+    assert M54.human_model_parameters() == on
+
+
+def test_teacher_setting_gives_a_plant_without_lag_but_with_the_knee_damper(monkeypatch):
+    monkeypatch.setenv(M54.COMMAND_LAG_ENV, "0")
+    par = M54.human_model_parameters(); par.pop("series_elastic", None)
+    prof = load_profile(M54.PROFILE_ID); names = list(prof["joints"])
+    hm = HumanJointModel(prof, names, "cpu", torch.float64, **par)
+    assert hm.command_lag_s is None
+    k = names.index("R_Knee_y")
+    assert float(hm.short_range_b[k]) == pytest.approx(1.45) and float(hm.short_range_zmax[k]) == pytest.approx(math.radians(2.25))
