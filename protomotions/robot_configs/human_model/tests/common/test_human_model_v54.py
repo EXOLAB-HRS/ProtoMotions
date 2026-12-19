@@ -524,3 +524,23 @@ def test_teacher_setting_gives_a_plant_without_lag_but_with_the_knee_damper(monk
     assert hm.command_lag_s is None
     k = names.index("R_Knee_y")
     assert float(hm.short_range_b[k]) == pytest.approx(1.45) and float(hm.short_range_zmax[k]) == pytest.approx(math.radians(2.25))
+
+
+# ---------------------------------------------------------------------------------------------- diagnostic switches (2026-12-19)
+def test_diagnostic_switches_default_off_and_each_changes_one_thing(monkeypatch):
+    """HC_HUMAN_DIAG_K8=0: the action table (PD target offset / scale) is the v5.2 table; HC_HUMAN_DIAG_K9=0: the ankle SEE cap is the
+    v5.2 one (no cap_semi_implicit). Diagnostics for the walking-training failure of 2026-12-18; defaults leave v5.4 unchanged."""
+    from protomotions.robot_configs.human_model.human_model_v5_2 import model_config as M52
+    for k in (M54.COMMAND_LAG_ENV, M54.DIAG_K8_ENV, M54.DIAG_K9_ENV):
+        monkeypatch.delenv(k, raising=False)
+    base = M54.human_model_parameters()
+    assert M54.pd_table() == M53.pd_table() and base["series_elastic"].get("cap_semi_implicit") is True and M54.diagnostic_note() == ""
+    monkeypatch.setenv(M54.DIAG_K8_ENV, "0")
+    assert M54.pd_table() == M52.pd_table() and M54.pd_table() != M53.pd_table() and M54.human_model_parameters() == base
+    assert M54.pd_table()["R_Ankle_y"]["scale_deg"] == 74.4 and M53.pd_table()["R_Ankle_y"]["scale_deg"] == 139.0
+    assert all(M54.pd_table()[n][g] == M53.pd_table()[n][g] for n in M53.pd_table() for g in ("kp", "kd", "offset_deg"))      # only the command range differs
+    monkeypatch.delenv(M54.DIAG_K8_ENV); monkeypatch.setenv(M54.DIAG_K9_ENV, "0")
+    off = M54.human_model_parameters()
+    assert "cap_semi_implicit" not in off["series_elastic"] and M54.pd_table() == M53.pd_table()
+    assert {k: v for k, v in off.items() if k != "series_elastic"} == {k: v for k, v in base.items() if k != "series_elastic"}
+    assert "K9" in M54.diagnostic_note()

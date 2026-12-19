@@ -39,7 +39,30 @@ MODEL = {
 K10_KNEE_SHORT_RANGE_DAMPER = True     # False (then rerun build_assets): no short-range damper = the v5.3 plant
 
 stand_keyframe = _v53.stand_keyframe    # same MJCF file
-pd_table = _v53.pd_table                # same PD table (pd_v5_3.json)
+# Diagnostic switches (2026-12-19, walking-training failure of 2026-12-18): each "0" undoes ONE v5.3 change at run time. They are for
+# finding which change stops the walking curriculum; a run with any of them set is not joint_plant_v5.4 and not a validated plant.
+DIAG_K8_ENV = "HC_HUMAN_DIAG_K8"        # "0": PD action table of v5.2 (ankle / subtalar / toe command range 74.4 / 50 / 90 deg instead of 139 / 126 / 129)
+DIAG_K9_ENV = "HC_HUMAN_DIAG_K9"        # "0": ankle SEE strength cap at the previous substep's CE velocity (v5.2)
+
+
+def _off(name):
+    return os.environ.get(name, "1").strip().lower() in ("0", "false", "off")
+
+
+def diagnostic_note():
+    """'' for the plain model; otherwise which diagnostic switches are set (printed by the launchers)."""
+    on = [n for n, k in (("K8 command range = v5.2", DIAG_K8_ENV), ("K9 ankle cap = v5.2", DIAG_K9_ENV)) if _off(k)]
+    return "DIAGNOSTIC (not joint_plant_v5.4): " + "; ".join(on) if on else ""
+
+
+def pd_table():
+    """The v5.3 PD table (pd_v5_3.json); the v5.2 table with HC_HUMAN_DIAG_K8=0 (same gains and offsets, smaller command range)."""
+    if _off(DIAG_K8_ENV):
+        from ..human_model_v5_2.model_config import pd_table as v52_table
+        return v52_table()
+    return _v53.pd_table()
+
+
 configure_gains = _v53.configure_gains
 
 
@@ -63,6 +86,8 @@ def human_model_parameters():
     out = _v53.human_model_parameters()
     if not command_lag_enabled():
         out.pop("command_lag_s", None)
+    if _off(DIAG_K9_ENV):
+        out["series_elastic"].pop("cap_semi_implicit", None)
     return out
 
 
@@ -84,5 +109,9 @@ def robot_config():
     robot = _v53.robot_config()
     robot.human_model_profile = PROFILE_ID
     robot.human_model_parameters = human_model_parameters()
+    if _off(DIAG_K8_ENV):                       # diagnostic: the policy's PD target range of v5.2 (pd_action_table is read by make_pd_action_config)
+        import torch
+        table, names = pd_table(), robot.kinematic_info.dof_names
+        robot.pd_action_table = {k: torch.deg2rad(torch.tensor([table[n][f"{k}_deg"] for n in names], dtype=torch.float32)) for k in ("offset", "scale")}
     apply_metadata(robot)
     return robot
