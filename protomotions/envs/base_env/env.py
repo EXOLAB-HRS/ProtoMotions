@@ -1532,6 +1532,11 @@ class BaseEnv:
         curriculum = getattr(self, "_reward_curriculum", None)
         if curriculum is not None:
             state["reward_curriculum"] = curriculum.state_dict()
+        # 2026-12-20: the VIC alpha / beta schedule (VicSteering.vic_state_dict); no key without a VIC component
+        comps = getattr(getattr(self, "control_manager", None), "components", {})
+        vic = {n: c.vic_state_dict() for n, c in comps.items() if callable(getattr(c, "vic_state_dict", None))}
+        if vic:
+            state["vic_schedule"] = vic
         return state
 
     def load_state_dict(self, state_dict):
@@ -1546,6 +1551,10 @@ class BaseEnv:
         if curriculum is not None and "reward_curriculum" in state_dict:
             curriculum.load_state_dict(state_dict["reward_curriculum"])
             self._curriculum_log = None
+        for name, st in (state_dict.get("vic_schedule") or {}).items():
+            comp = self.control_manager.components.get(name)              # only present when this env saved one
+            if comp is not None and callable(getattr(comp, "load_vic_state_dict", None)):
+                comp.load_vic_state_dict(st)
 
     def get_task_id(self):
         """Get task identifier for logging and checkpointing.

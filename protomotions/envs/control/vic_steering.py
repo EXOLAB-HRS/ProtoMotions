@@ -210,13 +210,23 @@ def vic4_blend(w: Tensor, table: Tensor) -> Tensor:
     return (w * table).sum(-1)
 
 
+def _exp_ceiling(model, z: Tensor) -> Tensor:
+    """Exponent ceiling of the plant's exponential passive terms, as HumanJointModel.elastic_torque applies it: the per-component
+    z_max when the model has one (human_model_v5.1 J3 exp_argument_max; past it the energy continues along its tangent, constant
+    torque, zero stiffness), else the global log(exp_cap). 2026-12-20: earlier the VIC used log(exp_cap) only, so on v5.1+ plants
+    k_pass / tau_pass were wrong wherever a component sat above its own ceiling (v5.4: up to 500 N m/rad at |q| <= 0.6 rad)."""
+    if getattr(model, "has_component_ceiling", False):
+        return model.z_max.to(dtype=z.dtype, device=z.device).expand_as(z)
+    return torch.full_like(z, math.log(model.exp_cap))
+
+
 def vic4_passive_diag(model, q_all: Tensor, idx: Tensor):
     """Diagonal passive tissue stiffness and damping of the plant (HumanJointModel.passive_impedance, diagonal only,
     without building the full matrix) at the VIC joints: ([N, J], [J]), or ([N, J], [N, J]) when the plant has the v4.2
     one-sided limit damping (knee hyperextension; gate * B added to the constant damping, see dynamics.py)."""
     z = q_all @ model.a.T + model.offset
-    thr = math.log(model.exp_cap)
-    wgt = model.energy_scale * torch.exp(z.clamp(max=thr)) * (z < thr)
+    thr = _exp_ceiling(model, z)
+    wgt = model.energy_scale * torch.exp(torch.minimum(z, thr)) * (z < thr)
     k = wgt @ (model.a[:, idx] ** 2)
     disp = q_all[:, idx] - model.rest[idx]
     kl = torch.where(disp < 0, model.k_negative[idx], model.k_positive[idx])
@@ -232,8 +242,7 @@ def vic4_passive_torque(model, q_all: Tensor, idx: Tensor) -> Tensor:
     springs, capped), the same forces the plant applies; damping omitted (constant leg damping is 0; the v4.2 knee
     limit damping, up to damping_cap 30 N m past the straight knee, is velocity-dependent and also not included)."""
     z = q_all @ model.a.T + model.offset
-    thr = math.log(model.exp_cap)
-    wgt = model.energy_scale * torch.exp(z.clamp(max=thr))
+    wgt = model.energy_scale * torch.exp(torch.minimum(z, _exp_ceiling(model, z)))
     tau = -(wgt @ model.a[:, idx])
     disp = q_all[:, idx] - model.rest[idx]
     kl = torch.where(disp < 0, model.k_negative[idx], model.k_positive[idx])
@@ -512,6 +521,21 @@ def vic_gain(value: Tensor) -> Tensor:
 def vic_cost(value: Tensor) -> Tensor:
     """Penalty reward: -value (value >= 0)."""
     return -value
+
+
+def vic_fixed_from_env():
+    """HC_VIC_FIXED="alpha,beta" (evaluation of a trained checkpoint, smoke tests): (alpha, beta) held for the whole run, or None
+    when unset. Both values must lie in [0, 1] (2026-12-20: a typo such as "1" or "1;0" used to fail later or silently)."""
+    fixed = os.environ.get("HC_VIC_FIXED")
+    if not fixed:
+        return None
+    parts = fixed.split(",")
+    if len(parts) != 2:
+        raise ValueError(f"HC_VIC_FIXED must be 'alpha,beta', got {fixed!r}")
+    alpha, beta = (float(x) for x in parts)
+    if not (0.0 <= alpha <= 1.0 and 0.0 <= beta <= 1.0):
+        raise ValueError(f"HC_VIC_FIXED values must be in [0, 1], got {fixed!r}")
+    return alpha, beta
 
 
 def compute_vic_efference_obs(vic_efference: Tensor) -> Tensor:
@@ -838,10 +862,10 @@ class VicSteering(CadenceGaitPercentSteering):
         self._mean_k = torch.zeros(3, J, device=dev)
         self._state_file = os.environ.get("HC_VIC_STATE_FILE")
         # HC_VIC_FIXED="alpha,beta" holds both values (evaluation of a trained checkpoint, smoke tests).
-        fixed = os.environ.get("HC_VIC_FIXED")
-        self._fixed = bool(fixed)
-        if fixed:
-            self.alpha, self.beta = (float(x) for x in fixed.split(","))
+        fixed = vic_fixed_from_env()
+        self._fixed = fixed is not None
+        if fixed is not None:
+            self.alpha, self.beta = fixed
         # HC_VIC_FRESH_STANCE=1 (evaluation, 2026-10-23): on the first control step after a reset the cadence
         # contact flags are still False (both legs "swing", knee k ~ 2 N m/rad); take them from foot heights instead.
         self._fresh_stance = c.fresh_stance or os.environ.get("HC_VIC_FRESH_STANCE", "0") == "1"
@@ -1038,6 +1062,42 @@ class VicSteering(CadenceGaitPercentSteering):
             self.alpha = min(1.0, self.alpha + 1.0 / c.alpha_steps)
         elif c.beta_decay and self.beta > 0.0:
             self.beta = max(0.0, self.beta - 1.0 / c.beta_steps)
+
+    def vic_state_dict(self):
+        """Schedule state for the env checkpoint (2026-12-20; BaseEnv.get_state_dict): without it a resumed run restarts at
+        alpha_init / beta_init."""
+        return dict(alpha=self.alpha, beta=self.beta, steps=self._steps, fall_base=self._fall_base, fall_ema=self._fall_ema,
+                    fall_sum=self._fall_sum, held=self._held)
+
+    def load_vic_state_dict(self, state):
+        """Restore vic_state_dict; HC_VIC_FIXED (evaluation) keeps its own alpha / beta."""
+        if not state:
+            return
+        if not self._fixed:
+            self.alpha, self.beta = float(state["alpha"]), float(state["beta"])
+        self._steps, self._fall_base, self._fall_ema = int(state["steps"]), state["fall_base"], state["fall_ema"]
+        self._fall_sum, self._held = float(state["fall_sum"]), int(state["held"])
+
+    def vic_gain_summary(self):
+        """One log line (2026-12-20, logging only): alpha, beta, held steps, per VIC joint the PD stiffness k_p written this step
+        (mean and spread over envs, N m/rad) and the PhysX drive stiffness read back (largest |PhysX - k_p| over envs and VIC
+        joints, and its spread over envs). '' before the simulator is ready."""
+        sim = getattr(self.env, "simulator", None)
+        kp = getattr(sim, "_common_p_gains", None)
+        if not self._sim_ready or kp is None or kp.dim() != 2:
+            return ""
+        k = kp[:, self._idx].float()
+        f = lambda t: "[" + " ".join(f"{x:.1f}" for x in t.tolist()) + "]"
+        out = (f"alpha {self.alpha:.4f} beta {self.beta:.4f} held {self._held} joints {list(self.config.vic_joints)} "
+               f"kp_mean {f(k.mean(0))} kp_env_std {f(k.std(0) if len(k) > 1 else torch.zeros_like(k[0]))}")
+        try:
+            phys = sim._robot.root_physx_view.get_dof_stiffnesses().to(k.device).float()
+            phys = phys[:, sim.data_conversion.dof_convert_to_common][:, self._idx]
+            out += (f" physx_max_abs_diff {float((phys - k).abs().max()):.3g} "
+                    f"physx_env_std {f(phys.std(0) if len(phys) > 1 else torch.zeros_like(phys[0]))}")
+        except Exception as ex:                      # logging only
+            out += f" physx_readback_unavailable ({type(ex).__name__})"
+        return out
 
     def _log(self):
         c = self.config
@@ -1525,7 +1585,10 @@ class VicSteering(CadenceGaitPercentSteering):
         a = self.alpha
         lk = (1 - a) * torch.log(self._k_old) + a * torch.log(k_act)
         lb = (1 - a) * torch.log(self._b_old) + a * torch.log(b_act)
-        kp, kd = torch.exp(lk), torch.exp(lb)
+        if a == 0.0:     # 2026-12-20: exactly the PD table (exp(log(k)) differs from k in the last bit), so alpha 0 = fixed PD
+            kp, kd = self._k_old.expand_as(k_act).clone(), self._b_old.expand_as(b_act).clone()
+        else:
+            kp, kd = torch.exp(lk), torch.exp(lb)
         self._lk, self._lb = lk, lb
         sim._common_p_gains[:, self._idx] = kp
         sim._common_d_gains[:, self._idx] = kd
