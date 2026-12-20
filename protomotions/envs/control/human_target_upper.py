@@ -124,7 +124,8 @@ class HumanTargetUpperSteering(HumanTargetSymSteering):
         n, dev = len(self._tar_speed), self._tar_speed.device
         T = lambda k: torch.tensor(np.asarray(d[k], dtype=np.float32), device=dev)
         self._U = {k: T(k) for k in ("speed", "feat_mean", "feat_sd", "sh_shape", "sh_shape_sd")}
-        self._u_log = torch.tensor([str(k) == "log" for k in d["feat_kind"]], device=dev)
+        # named _u_is_log because VicSteering keeps its co-activation gain log as _u_log (review 12-20, VU smoke job 10360)
+        self._u_is_log = torch.tensor([str(k) == "log" for k in d["feat_kind"]], device=dev)
         self._u_sources = json.loads(str(d["sources_json"]))
         bodies = list(env.robot_config.kinematic_info.body_names)
         names = list(env.robot_config.kinematic_info.dof_names)
@@ -250,7 +251,7 @@ class HumanTargetUpperSteering(HumanTargetSymSteering):
         for j, k in enumerate(FEATS):
             for side, off in (("L", 1), ("R", 1 + F)):
                 v = a[off + j] / n
-                out[f"upper_{k}_{side}"] = math.exp(v) if bool(self._u_log[j]) else v
+                out[f"upper_{k}_{side}"] = math.exp(v) if bool(self._u_is_log[j]) else v
         dev = self._tar_speed.device
         for k, v in out.items():
             if math.isfinite(v):
