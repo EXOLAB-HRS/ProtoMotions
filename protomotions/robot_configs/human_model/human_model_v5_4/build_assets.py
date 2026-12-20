@@ -180,15 +180,26 @@ def verify_manifest() -> dict:
 
 
 def main():
+    """With HC_HUMAN_UPPER_CAND=1 (upper_cand_261220.py) the upper-body CANDIDATE set under candidates/upper_261220/ is built /
+    checked too (needs mujoco and pxr: smpl2hm_venv); the joint_plant_v5.4 outputs are built / checked the same way either way."""
+    from . import upper_cand_261220 as UC
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="rebuild in a temp dir and compare with the committed files")
+    cand = UC.enabled()
     if not ap.parse_args().check:
         print(json.dumps(build(HERE)["outputs"], indent=1))
+        if cand:
+            print(json.dumps(UC.build(HERE, HERE)["outputs"], indent=1))
         return
     with tempfile.TemporaryDirectory() as td:
         build(Path(td))
         bad = [v for v in NAMES.values() if (Path(td) / v).read_bytes() != (HERE / v).read_bytes()]
-    print("MISMATCH " + str(bad) if bad else f"check ok: {len(NAMES)} outputs byte-identical")
+        n = len(NAMES)
+        if cand:
+            UC.build(HERE, Path(td))
+            bad += [v for v in UC.NAMES.values() if (Path(td) / v).read_bytes() != (HERE / v).read_bytes()]
+            n += len(UC.NAMES)
+    print("MISMATCH " + str(bad) if bad else f"check ok: {n} outputs byte-identical" + (" (upper candidate included)" if cand else ""))
     sys.exit(bool(bad))
 
 

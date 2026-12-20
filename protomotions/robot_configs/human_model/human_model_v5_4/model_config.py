@@ -36,6 +36,15 @@ MODEL = {
     "profile": "profiles/healthy_adult_v5_4.json",
     "kinematic_model_id": PROFILE_ID,
 }
+# Upper-body CANDIDATE (2026-12-20, upper_cand_261220.py): HC_HUMAN_UPPER_CAND=1 selects the candidate profile and body files
+# (candidates/upper_261220/, built by build_assets.py with the switch on) and the U1 / U2 trunk and shoulder passive terms. Read
+# ONCE here, at import, because MODEL selects files (the registry reads MODEL at import); default off = joint_plant_v5.4 byte for
+# byte. A run with it on is a CANDIDATE plant, not joint_plant_v5.4 (a version number needs the user's approval).
+from . import upper_cand_261220 as _UC
+UPPER_CAND = _UC.enabled()
+if UPPER_CAND:
+    MODEL = dict(MODEL, profile=_UC.NAMES["profile"],
+                 assets=dict(MODEL["assets"], usd=_UC.NAMES["usd"], mjcf=_UC.NAMES["mjcf"]))
 K10_KNEE_SHORT_RANGE_DAMPER = True     # False (then rerun build_assets): no short-range damper = the v5.3 plant
 
 stand_keyframe = _v53.stand_keyframe    # same MJCF file
@@ -52,7 +61,10 @@ def _off(name):
 def diagnostic_note():
     """'' for the plain model; otherwise which diagnostic switches are set (printed by the launchers)."""
     on = [n for n, k in (("K8 command range = v5.2", DIAG_K8_ENV), ("K9 ankle cap = v5.2", DIAG_K9_ENV)) if _off(k)]
-    return "DIAGNOSTIC (not joint_plant_v5.4): " + "; ".join(on) if on else ""
+    out = "DIAGNOSTIC (not joint_plant_v5.4): " + "; ".join(on) if on else ""
+    if UPPER_CAND:
+        out = (out + "; " if out else "") + "CANDIDATE (not joint_plant_v5.4): upper body U1-U3 (HC_HUMAN_UPPER_CAND)"
+    return out
 
 
 def pd_table():
@@ -88,6 +100,8 @@ def human_model_parameters():
         out.pop("command_lag_s", None)
     if _off(DIAG_K9_ENV):
         out["series_elastic"].pop("cap_semi_implicit", None)
+    if UPPER_CAND:                              # U1 trunk x / z McGill terms, U2 Shoulder_x end stops at the widened limit
+        out["passive_exponentials"] = _UC.passive_exponentials(out["passive_exponentials"])
     return out
 
 
@@ -96,6 +110,10 @@ def runtime_checks():
     from .build_assets import verify_manifest, K10_DOFS
     verify_manifest()
     _v53.runtime_checks()                       # v5.3 files (manifest) and the old-body environment switches
+    if UPPER_CAND:
+        _UC.verify_manifest()
+        if "upper_candidate_261220" not in json.loads((HERE / MODEL["profile"]).read_text()):
+            raise ValueError("HC_HUMAN_UPPER_CAND=1 but the selected profile is not the upper candidate one")
     rows = json.loads((HERE / MODEL["profile"]).read_text())["joints"]
     present = any("short_range_damping_nms_per_rad" in rows[n] for n in K10_DOFS)
     if present != bool(K10_KNEE_SHORT_RANGE_DAMPER):
@@ -109,6 +127,10 @@ def robot_config():
     robot = _v53.robot_config()
     robot.human_model_profile = PROFILE_ID
     robot.human_model_parameters = human_model_parameters()
+    if UPPER_CAND:                              # candidate body files (Shoulder_x limits); same bodies, DOFs, keyframe
+        robot.asset.asset_root = str((HERE / MODEL["assets"]["mjcf"]).parent)
+        robot.asset.asset_file_name = Path(MODEL["assets"]["mjcf"]).name
+        robot.asset.usd_asset_file_name = Path(MODEL["assets"]["usd"]).name
     if _off(DIAG_K8_ENV):                       # diagnostic: the policy's PD target range of v5.2 (pd_action_table is read by make_pd_action_config)
         import torch
         table, names = pd_table(), robot.kinematic_info.dof_names

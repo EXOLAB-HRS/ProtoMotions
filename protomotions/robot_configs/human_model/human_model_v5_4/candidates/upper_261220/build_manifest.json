@@ -1,0 +1,68 @@
+{
+ "model_id": "human_model_v5.4 + upper candidate 2026-12-20",
+ "status": "candidate 2026-12-20 (HC_HUMAN_UPPER_CAND=1), not joint_plant_v5.4",
+ "record": "human-plant-v2 output/261220/e08_upper_plant_candidate (data/upper_decisions.json)",
+ "total_mass_kg": 63.313948614130794,
+ "changes": {
+  "U1_trunk_terms": [
+   "Chest_x_lower_end",
+   "Chest_x_upper_end",
+   "Chest_z_lower_end",
+   "Chest_z_upper_end",
+   "Spine_x_lower_end",
+   "Spine_x_upper_end",
+   "Spine_z_lower_end",
+   "Spine_z_upper_end",
+   "Torso_x_lower_end",
+   "Torso_x_upper_end",
+   "Torso_z_lower_end",
+   "Torso_z_upper_end"
+  ],
+  "U2_R_Shoulder_x_rom_deg": [
+   [
+    -120.0,
+    45.0
+   ],
+   [
+    -132.0,
+    45.0
+   ]
+  ],
+  "U3_abduction_cap_nm": [
+   71.2457938718663,
+   50.59325
+  ]
+ },
+ "inputs": {
+  "mjcf_v53": {
+   "path": "../human_model_v5_3/assets/human_model_v5_3.xml",
+   "sha256": "2f2afe04619d7d0afcd8687595bd9b2c88862161556904c679c2bddb84af34ab"
+  },
+  "usd_v53": {
+   "path": "../human_model_v5_3/assets/human_model_v5_3.usda",
+   "sha256": "358075bfaa2dd63e9dc97b539fc90383436c7104677329b4e52cdcf441e86228"
+  },
+  "joint_map_v53": {
+   "path": "../human_model_v5_3/joint_map.json",
+   "sha256": "2ee0a6f0bc3ab2b5cf9d6b4e94e81a7dc11241af8b1f5a441744b4d6dfe6387d"
+  },
+  "profile_v54": {
+   "path": "profiles/healthy_adult_v5_4.json",
+   "sha256": "8ccd78249deb5729707b70f71a085d44ffc1c22248b8b657a9041ff157f77bf6"
+  }
+ },
+ "outputs": {
+  "mjcf": {
+   "path": "candidates/upper_261220/human_model_v5_4_uppercand.xml",
+   "sha256": "4c0de853037e46b234fcae7cc2e79a1615baebbf3cb2af19981f79880e67a84a"
+  },
+  "usd": {
+   "path": "candidates/upper_261220/human_model_v5_4_uppercand.usda",
+   "sha256": "bf0b468a73291f19ad569ad92ab0d1dca7ec44a0f5b63ad8ee47535ba5cc12eb"
+  },
+  "profile": {
+   "path": "candidates/upper_261220/healthy_adult_v5_4_uppercand.json",
+   "sha256": "f5a1b79d07b35e043c8907c69319e2d0aee7ccd59396e385e80e0900ca9666f0"
+  }
+ }
+}
