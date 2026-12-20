@@ -870,6 +870,8 @@ class HumanJointModel:
                 getattr(simulator, "vic_prior_kgap", None), getattr(simulator, "vic_prior_bgap", None),
                 negative, positive, cap, active, passive, elastic + damping, 1.0 / simulator.config.sim.fps)
             simulator.human_see_ce_power, simulator.human_see_mask = self.see.ce_power_full, self.see.mask
+            if getattr(self.see, "srs", None) is not None:   # candidate 2026-12-20: active short-range stiffness, its own record
+                simulator.human_see_srs_torques = self.see.srs_torque_full   # (also inside active / passive of the SEE columns)
         simulator.human_requested_torques = requested
         simulator.human_active_torques = active
         simulator.human_passive_torques = passive
@@ -1129,6 +1131,8 @@ class HumanJointModel:
         simulator.human_strength_outside_domain = out["outside"]
         if self.see is not None:
             simulator.human_see_ce_power, simulator.human_see_mask = self.see.ce_power_full, self.see.mask
+            if getattr(self.see, "srs", None) is not None:   # candidate 2026-12-20 (static buffer, as ce_power_full)
+                simulator.human_see_srs_torques = self.see.srs_torque_full
         if self.command_lag_s is not None:
             simulator.human_lag_command = self._lag_command
         if implicit:

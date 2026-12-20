@@ -174,6 +174,23 @@ class SeriesElasticAnkle:
         # Full-width diagnostics for rewards / recorders (zeros outside the SEE joints).
         self.ce_power_full = torch.zeros((n, len(dof_names)), device=device, dtype=dtype)
         self.tendon_energy = z()
+        # Candidate 2026-12-20 (joint_val_v3 D7; absent = off, every path and buffer as before): active short-range stiffness,
+        # a joint-level elastic bristle whose stiffness is proportional to the tonic channel forces (_short_range_stiffness).
+        self.srs = config.get("active_short_range_stiffness")
+        self.srs_kmax = None          # numerical guard set by check_explicit_stability (None: no guard)
+        if self.srs is not None:
+            slopes = self.srs["slope_per_rad"]
+            if set(slopes) != set(self.channels) or not all(math.isfinite(float(v)) and float(v) >= 0 for v in slopes.values()):
+                raise ValueError("active_short_range_stiffness needs a finite slope >= 0 for each channel")
+            w = float(self.srs["window_rad"])
+            if not (math.isfinite(w) and w > 0):
+                raise ValueError("active_short_range_stiffness window_rad must be positive")
+            self.srs_slope = {c: float(slopes[c]) for c in self.channels}
+            self.srs_window = w
+            self.srs_z = z()                                   # bristle displacement (rad)
+            self.srs_stiffness = z()                           # K_a of the last substep (N m/rad)
+            self.srs_torque = z()                              # tau_a of the last substep (N m, plant sign)
+            self.srs_torque_full = torch.zeros((n, len(dof_names)), device=device, dtype=dtype)
 
     # ---- state ----
     def reset(self, env_ids=None):
@@ -183,15 +200,56 @@ class SeriesElasticAnkle:
             self.fresh[env_ids] = True
 
     def state_dict(self):
-        return {f"{k}_{c}": v[c].clone() for k, v in (("phi", self.phi), ("phid", self.phid), ("D", self.D),
-                                                      ("force", self.force)) for c in self.channels} | {
+        out = {f"{k}_{c}": v[c].clone() for k, v in (("phi", self.phi), ("phid", self.phid), ("D", self.D),
+                                                     ("force", self.force)) for c in self.channels} | {
             "fresh": self.fresh.clone()}
+        if self.srs is not None:
+            out["srs_z"] = self.srs_z.clone()
+        return out
 
     def load_state_dict(self, s):
         for k, v in (("phi", self.phi), ("phid", self.phid), ("D", self.D), ("force", self.force)):
             for c in self.channels:
                 v[c].copy_(s[f"{k}_{c}"])
         self.fresh.copy_(s["fresh"])
+        if self.srs is not None:
+            self.srs_z.copy_(s["srs_z"])
+
+    def tonic_force(self, name: str, q_anchor: Tensor, tgt: Tensor, kp: Tensor, ff: Tensor, cap: Tensor) -> Tensor:
+        """Static force (N m, >= 0) of channel `name` with the joint held at q_anchor under this substep's target, CE gain and
+        feed-forward: the root of clip(s (kp (tgt - phi) + ff), 0, cap) = T(D), phi = q_anchor + s D (no velocity terms, no
+        tendon damping). It is the force the command holds at that posture: the 'mean torque' of a tonic contraction."""
+        ch = self.channels[name]; s = ch.sign
+        c = s * (kp * (tgt - q_anchor) + ff)
+        D = _solve(c, kp, ch.k_nm_per_rad, ch.toe_rad)
+        Dc = _solve(cap, torch.zeros_like(cap), ch.k_nm_per_rad, ch.toe_rad)            # at the cap
+        D = torch.where(c - kp * Dc >= cap, Dc, D)
+        return (c - kp * D).clamp(min=0).minimum(cap.clamp_min(0))
+
+    def _short_range_stiffness(self, qj: Tensor, qdj: Tensor, tgt: Tensor, kp: Tensor, ff: Tensor, caps, dt: float) -> Tensor:
+        """Candidate 2026-12-20: active short-range stiffness, one substep (after the channel state is committed).
+            z_new = clip(z + qd dt, -w, +w)            bristle displacement (z = 0 on a fresh step: start / reset)
+            F_c   = tonic_force(c, q - z_new, ...)      static force of channel c at the bristle anchor q - z_new
+            K_a   = sum_c alpha_c F_c ;  tau_a = -K_a z_new
+        A spring in parallel with the joint whose stiffness rises with the tonic active force (Hunter & Kearney 1982: ankle K
+        rises linearly with MEAN torque) and that yields (slides) beyond +-w, so a large excursion does not load it like a
+        postural spring: |tau_a| <= K_a w. The stiffness follows the force the command holds at the anchor, not the force the
+        drive produces in answer to the displacement itself: with the command at the anchor (relaxed, or zero mean torque) F_c
+        = 0 and the term is absent, so the zero-torque stiffness is unchanged. It does not act on the CE / tendon state.
+        Muscle effort: the caller adds it to the active joint torque; srs_torque keeps it apart."""
+        z_prev = torch.where(self.fresh, torch.zeros_like(self.srs_z), self.srs_z)
+        z_new = torch.maximum(torch.minimum(z_prev + qdj * dt, torch.full_like(z_prev, self.srs_window)),
+                              torch.full_like(z_prev, -self.srs_window))
+        anchor = qj - z_new
+        K = sum(self.srs_slope[c] * self.tonic_force(c, anchor, tgt, kp, ff, caps[c]) for c in self.channels)
+        if self.srs_kmax is not None:                          # numerical guard (explicit coupling), not anatomical
+            K = K.clamp(max=self.srs_kmax)
+        tau = -K * z_new
+        self.srs_z.copy_(z_new)
+        self.srs_stiffness.copy_(K)
+        self.srs_torque.copy_(tau)
+        self.srs_torque_full[:, self.idx] = tau
+        return tau
 
     def cap_velocity(self, qd: Tensor, trial: bool = False) -> Tensor:
         """Joint velocities with SEE columns replaced by the engaged channel's CE velocity (for strength caps).
@@ -267,6 +325,8 @@ class SeriesElasticAnkle:
             self.D[name].copy_(new["D"][name])
             self.force[name].copy_(new["force"][name])
         self.cap_used = new["cap"]                                 # K9: caps in force at this substep's CE velocity
+        if self.srs is not None:                                   # candidate 2026-12-20 (Python bool: off = no extra op)
+            tau = tau + self._short_range_stiffness(qj, qdj, tgt, kpj, ffj, caps, dt)
         self.fresh.fill_(False)
         # CE (muscle) mechanical power and tendon energy, for metabolic proxies and recorders.
         ce_power = sum(ch.sign * self.force[n] * self.phid[n] for n, ch in self.channels.items())
@@ -380,3 +440,11 @@ def check_explicit_stability(see: SeriesElasticAnkle, control_info, fps: float, 
             if ch.k_nm_per_rad > k_max or ch.damping_nms_per_rad / (arm * fps) > 0.5:
                 raise ValueError(f"series_elastic {name} on {j}: k {ch.k_nm_per_rad:.0f} N m/rad (limit {k_max:.0f}) / "
                                  f"c_T {ch.damping_nms_per_rad:.2f} too stiff for {fps:.0f} Hz explicit coupling")
+    if getattr(see, "srs", None) is not None:
+        # candidate 2026-12-20: the active short-range stiffness is a second explicit spring on the joint; keep the sum with
+        # the stiffest tendon inside the same bound (smallest armature of the group). Numerical guard, reported as such.
+        arm = min(float(control_info[j].armature) for j in see.joints)
+        k_left = safety * arm * (2.0 * fps) ** 2 - max(ch.k_nm_per_rad for ch in see.channels.values())
+        if not k_left > 0:
+            raise ValueError("series_elastic: no stability margin left for active_short_range_stiffness")
+        see.srs_kmax = k_left
