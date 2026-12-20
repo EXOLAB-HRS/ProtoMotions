@@ -20,6 +20,7 @@ K10_KNEE_SHORT_RANGE_DAMPER = False (and build_assets rerun) gives the v5.3 plan
 Record: human-plant-v2 output/261217/e02_hm54_knee_short_range (data/v54_decisions.json).
 """
 import json
+import math
 import os
 from pathlib import Path
 
@@ -51,8 +52,9 @@ def _off(name):
 
 # Candidate switch (2026-12-20, joint_val_v3 rule D7 / row I3s failure of v5.4: ankle stiffness FALLS with dorsiflexor torque).
 # "1": the ankle SEE gets an active short-range stiffness (common/series_elastic.SeriesElasticAnkle._short_range_stiffness),
-# K_a = alpha_PF a_PF + alpha_DF a_DF on a bristle that yields beyond +-window. Default off: joint_plant_v5.4 byte for byte. A run
-# with it set is a CANDIDATE plant, not joint_plant_v5.4 (a version number needs the user's approval).
+# K = alpha_PF F_PF + alpha_DF F_DF (tonic channel forces) on an element that slides beyond +-window and relaxes with tau_r (revision
+# 2, after the 2026-12-20 cross-review). Default off: joint_plant_v5.4 byte for byte. A run with it set is a CANDIDATE plant, not
+# joint_plant_v5.4 (a version number needs the user's approval).
 ANKLE_ACTIVE_STIFFNESS_ENV = "HC_HUMAN_ANKLE_ACTIVE_STIFFNESS"
 ANKLE_ACTIVE_STIFFNESS_SOURCE = {
     "citation": "Hunter IW, Kearney RE. Dynamics of human ankle stiffness: variation with mean ankle torque. J Biomech 1982;15(10):747-752",
@@ -64,6 +66,9 @@ ANKLE_ACTIVE_STIFFNESS_SOURCE = {
     "text_mean": {"TA": 9.1, "GS": 12.4},
     # p 748 'Stimulus': 'All experiments were carried out with a peak-to-peak displacement amplitude of 0.09 rad'
     "perturbation_peak_to_peak_rad": 0.09,
+    # p 748 'Stimulus': 'a 510 point pseudo-random binary sequence (PRBS) at a rate of 200 Hz' (period 2.55 s: the lowest frequency
+    # in the stimulus, 0.392 Hz; 'Data acquisition': stationarity tested on successive 2.55 s segments)
+    "prbs_points": 510, "prbs_rate_hz": 200.0,
     "conditions": "5 subjects (3 M, 2 F, 21-34 y), supine, knee extended, ankle about a constant angle; tonic contractions up to "
                   "20 % of estimated MVC (p 748); K is the overall dynamic stiffness (intrinsic + reflex, not separated)",
     "linear_range_support": "Weiss PL, Hunter IW, Kearney RE. Human ankle joint stiffness over the full range of muscle activation "
@@ -77,15 +82,40 @@ def ankle_active_stiffness_enabled():
     return os.environ.get(ANKLE_ACTIVE_STIFFNESS_ENV, "0").strip().lower() in ("1", "true", "on")
 
 
+# alpha_c: calibrated so that the plant's TOTAL K-vs-torque slope (existing SEE / drive part + this term) equals Hunter's mean on
+# Hunter's own bench (joint_val_v3 row I7 bench: ankle 0, hip 0, knee 0, held torques 0-14.5 N m in six steps = Hunter's range, at
+# most 20 % MVC; random rotation 0.09 rad p-p low-passed at 50 Hz; K on the total torque; least-squares line). The fit is done
+# by human-plant-v2 output/261220/e02_ankle_d7_candidate/configs/calibrate_alpha_i7.py (secant on each direction separately: the
+# other channel holds no tonic force on that bench). I7 itself (Hunter 1982, a report row) is therefore calibration-exposed; I3 /
+# I3s (Weiss 1986 II, 0-50 % MVC) stay the check.
+ANKLE_ACTIVE_STIFFNESS_CALIBRATION = {
+    "bench": "joint_val_v3 I7 (additions_v3.trial_i7), ankle_angle_r, human_model_v5_4 with this switch on",
+    "target_total_slope_per_rad": {"PF": 12.4, "DF": 9.112},
+    "alpha_per_rad": {"PF": 6.491552985564451, "DF": 10.236425952772375},
+    "achieved_total_slope_per_rad": {"PF": 12.394503119534656, "DF": 9.104086888270517},
+    "switch_off_slope_per_rad": {"PF": 6.022097923323155, "DF": -1.0596952426074684},
+    "solver_tolerance_per_rad": 0.01,
+    "record": "human-plant-v2 output/261220/e02_ankle_d7_candidate/evaluation/screening/calibration_alpha_i7.json",
+}
+
+
 def ankle_active_stiffness():
-    """The SEE config block of the candidate: slopes = per-subject means of Hunter & Kearney 1982 Table 1; window = half the
-    peak-to-peak perturbation the slopes were measured with (the stiffness is not extrapolated to larger excursions: it falls
-    with displacement amplitude, Kearney & Hunter 1982 as cited there, p 751)."""
-    s = ANKLE_ACTIVE_STIFFNESS_SOURCE
-    mean = lambda v: sum(v) / len(v)                        # noqa: E731
-    return {"slope_per_rad": {"PF": mean(s["per_subject"]["GS"]), "DF": mean(s["per_subject"]["TA"])},
-            "window_rad": s["perturbation_peak_to_peak_rad"] / 2, "source": s["citation"] + " [" + s["location"] + "]",
-            "status": "candidate 2026-12-20 (HC_HUMAN_ANKLE_ACTIVE_STIFFNESS=1), not joint_plant_v5.4"}
+    """The SEE config block of the candidate (revision 2).
+    slope_per_rad: alpha_c calibrated on the I7 bench (ANKLE_ACTIVE_STIFFNESS_CALIBRATION) so the TOTAL slope is Hunter's mean.
+    window_rad: half the peak-to-peak perturbation the slopes were measured with (not extrapolated to larger excursions: ankle
+      stiffness falls with displacement amplitude, Kearney & Hunter 1982 as cited by Hunter & Kearney 1982 p 751).
+    relax_time_constant_s: the anchor follows the joint with the time constant of the lowest frequency of Hunter's stimulus,
+      T / (2 pi), T = 510 / 200 Hz = 2.55 s (0.406 s, corner 0.392 Hz): the term is not extrapolated to slower motion than the
+      source measured. Not a measured muscle time course: reported short-range-stiffness recovery times range from ~30-40 ms
+      to ~10 s with the preparation (Campbell & Moss 2002; Horslen et al. 2023), so none is taken from there; the band edge is
+      the most conservative choice that keeps the source's measured band (a faster relaxation would cut into it, a slower one
+      would hold a displaced anchor longer)."""
+    s, cal = ANKLE_ACTIVE_STIFFNESS_SOURCE, ANKLE_ACTIVE_STIFFNESS_CALIBRATION
+    return {"slope_per_rad": dict(cal["alpha_per_rad"]),
+            "window_rad": s["perturbation_peak_to_peak_rad"] / 2,
+            "relax_time_constant_s": s["prbs_points"] / s["prbs_rate_hz"] / (2 * math.pi),
+            "source": s["citation"] + " [" + s["location"] + "]; alpha calibrated on the joint_val_v3 I7 bench to the total slope",
+            "status": "candidate 2026-12-20 rev 2 (HC_HUMAN_ANKLE_ACTIVE_STIFFNESS=1), not joint_plant_v5.4"}
 
 
 def diagnostic_note():
