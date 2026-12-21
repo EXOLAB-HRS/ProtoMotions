@@ -1,0 +1,321 @@
+"""2026-12-21 portable launcher of the gv2t follow-up fine-tunes (ProtoMotions examples/experiments/steering/gv2t_launch; copy of
+human-plant-v2 output/261221/e02_teacher_v54_gv2_targets/scripts/teacher_v54p_gv2t.py). Changes only:
+- no host path: every input comes from the environment (gv2t_launch/data.env on top of the site env): the v4.2 command reference
+  check json is HC_V42_CHECK_JSON (SHA-pinned like every other input);
+- --parent-ckpt: the parent model dir is the checkpoint's own directory (its name must equal the parent manifest's model dir name,
+  so a run copied to another server with an absolute "model" path in its manifest still matches);
+- recipes accepted: gv2t_focus_r1, gv2t_focus_noshift_r1 (+ _amass), gv2t_all_r1, gv2t_allnoamp_r1 only; checks F1 focus terms,
+  F2 arm-shift schedule (15M env steps: noshift / all / allnoamp), F5 linear slopes (all / allnoamp: split_score_linear_mix 0.5,
+  span 8; head_angular_stability linear_mix 0.5, span 8; others none), F3 ampfix (gv2t_all_r1: grad penalty 20, discriminator lr
+  2.5e-5, logit weight decay 0.05; others 5 / 1e-4 / 0.01);
+- discriminator FRESH when the AMP pack differs from the parent's OR the recipe sets FRESH_DISCRIMINATOR (all / allnoamp); the
+  forked checkpoint's discriminator optimizer lr is set to the recipe's (saved param_groups would keep the parent's 1e-4).
+Text of the e02 launcher follows.
+2026-12-21 e02_teacher_v54_gv2_targets (output/261221) copy of e01 scripts/teacher_v54p_ws344.py for the GV2T fine-tunes of
+the ws344 run (ft-ws344armsym1-to-v54-r1-s3202) from its epoch_1071.ckpt. Changes only:
+- recipes mlp_human_model_v5_tc_walk33_v54_ft_gv2t_r1 (AMP = workshop pack) and ..._gv2t_amass_r1 (AMP = AMASS pack); steering
+  HumanTargetWsGroupUpperFrontalSagittalVicSteering (protomotions/envs/control/human_target_sagittal.py); checks: ws_arms / ws_trunk
+  / ws_hipfoot weight 0 (still configured), upper_targets 2.6 / frontal_targets 1.2 / sagittal_targets 2.2 (form, SHA, protected),
+  their sum >= the ws weight they replace (6.0); V50_MOTION must contain the recipe's MOTION_TAG.
+- parent = --parent-run (the finished ws344 run) + --parent-ckpt (its epoch_NNN.ckpt; env state = the env_*.ckpt of that run):
+  forked like e13 (epoch / transitions 0, optimizer moments cleared, learning rates as saved, adaptive lr state dropped);
+  discriminator KEPT when the AMP pack is the parent's (gv2t_r1), started FRESH (seeded torch default init, obs normaliser
+  reset; input 777 unchanged) when the pack differs (gv2t_amass_r1). No --init / zero-shot / warm-up.
+- --ckpt-every N epochs (default 50).
+- 2026-12-21 focus follow-ups (same file, old recipes unchanged): recipes ..._gv2t_focus_r1 / ..._gv2t_focus_noshift_r1 (+ _amass
+  variants); steering HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering (protomotions/envs/control/human_target_focus.py);
+  checks: focus terms knee_landing_focus 1.0 / head_focus 1.0 / thorax_focus 0.6 protected, focus span 8 / mix 0.5; adapter option
+  ws_arm_shift_scale_schedule = 15M (noshift) or absent; the gv2t recipes must have neither. The parent may be a gv2t run
+  (--parent-run + --parent-ckpt epoch_NNN.ckpt of that run, chosen after evaluation).
+Text of the e01 ws344 launcher follows.
+2026-12-21 e01_workshop_policy_v54_ft (output/261221) copy of e13 scripts/teacher_v54p_wsref_r2.py for the WS344 continuation
+(workshop policy armsym1 weights on human_model_v5.4). Changes only:
+- recipes mlp_human_model_v5_tc_walk33_v54_ft_ws344_r1 (adapter) and ..._ws344_noadapt_r1 (zero-shot control), same steering class
+  and every recipe check of r2; extra checks: actor 2048-1024, adapter action fn / obs funcs (or the native ones for noadapt).
+- no parent fork: --init FILE = the prepared initial checkpoint (scripts/build_ws344_init.py; SHA printed and recorded), env state
+  from --parent-run (the finished A+B run: curriculum stage 2, VIC alpha 1 / beta 0, motion weights emptied as in e13).
+- --zero-shot: policy frozen (actor lr 0 in the init checkpoint optimizer AND the config, adaptive lr off) = the initial policy rolled
+  out in the training env (mapping check / critic + discriminator warm-up); warm_to_init.py checks that the actor did not change.
+Text of the e13 r2 launcher follows.
+2026-12-21 e13 r2 copy of scripts/teacher_v54p_wsref.py (r1 launcher, not edited; jobs 10376 / 10377 use it). Changes only:
+- recipe mlp_human_model_v5_tc_walk33_v54_ft_vicab_wsref_r2 only; steering HumanTargetWsPoseGroupSymVicSteering
+  (protomotions/envs/control/human_target_wsref_r2.py); checks: no ws_pose_track; ws_arms / ws_trunk / ws_hipfoot weights 3 / 2 / 1,
+  c 45 / 10 / 17, groups partition the recipe's 39 WS_DOFS, protected, pose share >= 40 %; human_moments 0.5, ground_force 0.4.
+- --parent-ckpt FILE (option): start from a checkpoint of a RUNNING whole-body ws run (e.g. r1's epoch_NNN.ckpt), env state =
+  the env_*.ckpt next to it; the parent run's manifest need not be completed; its discriminator (input 777) is KEPT, not reset.
+  Without --parent-ckpt the parent is a finished A + B run exactly as in r1 (fresh discriminator).
+Text of the r1 launcher follows.
+2026-12-21 e13 copy (output/261220/e13_workshop_motion_reference) of e10 scripts/teacher_v54p_vicab.py for the workshop-reference
+continuations of run A+B: recipes mlp_human_model_v5_tc_walk33_v54_ft_vicab_wsref_r1 (WS) and ..._wsref_upfr_r1 (WSUF) only; steering
+classes of protomotions/envs/control/human_target_wsref.py; pins: motion / labels / AMP cells = the e13 workshop pack files (env), +
+HC_WS_TABLE (phase table); ws_pose_track checked (weight 4.0, protected, floor / mix / span, DOF list = recipe, no human_angles DOF);
+discriminator = all 26 bodies; fork: actor, critic, disc critic and normalisers from the parent, the DISCRIMINATOR starts fresh
+(input 537 -> 777: torch default init of every _discriminator.* parameter, seeded, obs normaliser mean 0 / var 1 / count 1; its
+optimizer state is cleared like the others). Text of the e10 copy follows.
+2026-12-20 e10 copy (output/261220/e10_teacher_v54_gap_runs) of e01 scripts/vic/teacher_v54p_vic.py for the continuations of run A+B.
+Changes: only the recipes mlp_human_model_v5_tc_walk33_v54_ft_vicab_{upper,frontal,upperfrontal}_r1 (VU / VF / VUF); steering classes
+of protomotions/envs/control/human_target_vicgap.py; the recipe's VIC dict = A+B's with the schedule ended (alpha_init 1, beta_init 0,
+schedule False: already in VIC_EXPECTED_DIFF); pins HC_UPPER_TARGETS (VU, VUF) and HC_FRONTAL_TARGETS (VF, VUF); upper_targets 1.6 and
+frontal_targets 1.6 checked (form, SHA, protected); parent = a finished VIC run with 79 actor outputs and an env state whose
+vic_schedule is alpha 1, beta 0: the parent checkpoint is forked WITHOUT the 59 -> 79 extension (forward check: same outputs).
+Text of the e01 VIC copy follows.
+2026-12-20 VIC copy (runs B and A+B) of scripts/teacher_v54p.py (run A launcher, not edited). Changes, VIC recipes only:
+- recipes mlp_human_model_v5_tc_walk33_v54_ft_vic_r1 (B) and mlp_human_model_v5_tc_walk33_v54_ft_posesym_vic_r1 (A+B) accepted;
+  the posture / symmetry weights of A+B are A's (1.6 / 0.3), of B the teacher's (0.8 / none).
+- check: the steering is HumanTargetVicSteering(Config) (B) or HumanTargetSymVicSteering(Config) (A+B) with the recipe's VIC dict;
+  every VIC field the recipe takes from the v4.2 VIC teacher equals that run's value; the remaining VIC fields that differ from
+  the v4.2 run are listed (VIC_EXPECTED_DIFF) and nothing else may differ; VIC rewards and weights; actor outputs 79 with the s log
+  std slice; the v4.2 command comparison runs over the teacher (non-VIC) fields only, as before.
+- fork (59 -> 79 actor outputs): extend_actor_outputs of human-controller teacher_followup.py (20 rows with zero weights and
+  biases, log std of the new rows = parent mean, then outputs 59-68 = -1.2 as U_LOGSTD); verified by a forward pass: the first
+  59 means equal the parent's, the 20 new ones are 0. Critic, discriminator and their normalisers are the parent's.
+Text of the run A copy follows.
+2026-12-20 copy for output/261220/e01_teacher_v54_posture_vic (run A, recipe v54_ft_posesym_r1): posture_means weight 1.6 and
+gait_symmetry 0.3 accepted for that recipe only; everything else unchanged.
+v5.4 body copy (2026-12-17, human-plant-v2 output/261217/e02_hm54_knee_short_range) of e01 scripts/teacher_v53p.py: robot
+human_model_v5_4, recipe names v54_scratch_r2 / r3, USD pin = the v5.3 USD file (v5.4 uses it unchanged), K10 short-range damper
+printed and required on both knees (and K7 still required); flow unchanged. Text of the v5.3 copy follows.
+v5.3 body copy (2026-12-16, human-plant-v2 e06_val_strengthen_hm53) of human-controller 261216 e06_teacher_v52_consistency
+scripts/teacher_v52p.py: robot human_model_v5_3, USD path v5.3, recipe names v53_scratch_r2 / r3, K7 command_lag_s printed and
+required; flow unchanged. Text of the v5.2 copy follows.
+v5.2 body copy (2026-12-16, e06) of e05 teacher_v51p.py: robot, USD pin and the two recipe names (v52_scratch_r2 / r3) changed only.
+v5.1 posture runs (2026-12-16): copy of e03 teacher_v51.py with --recipe, --experiment and an optional --parent-run (continuation:
+the parent's last.ckpt is forked as in e01_teacher_v50_elbow teacher_v50ft.py: epoch / transitions 0, optimizer moments reset, env state
+with the curriculum at stage 2). Both recipes add the posture term (posture_means 0.8); the check refuses anything else.
+Check / train entry of the v5.0 teacher (the v5.0 body has no a7-based frozen robot to compare with, so teacher_followup.py is
+not used). check: verify input SHAs, build the config on CPU, compare the commands with the v4.2 run, print every term and weight.
+train: same check, then protomotions/train_agent.py with the same command form as teacher_followup.py; manifest.json = status."""
+import argparse, copy, dataclasses, hashlib, json, os, pathlib, subprocess, sys, time
+p = argparse.ArgumentParser(); p.add_argument("mode", choices=["check", "train"]); p.add_argument("--envs", type=int, default=2048); p.add_argument("--batch", type=int, default=8192)
+p.add_argument("--steps", type=int, default=300_000_000); p.add_argument("--seed", type=int, required=True); p.add_argument("--output", type=pathlib.Path); p.add_argument("--json", type=pathlib.Path); p.add_argument("--ckpt-frac", type=float, default=0.1)
+p.add_argument("--recipe", required=True); p.add_argument("--experiment", required=True); p.add_argument("--parent-run", type=pathlib.Path); p.add_argument("--parent-ckpt", type=pathlib.Path); p.add_argument("--ckpt-every", type=int, default=50)
+a = p.parse_args(); E = os.environ; PM = pathlib.Path(E["V50_PM"]); NAME = a.recipe; EXP = a.experiment
+sys.path.insert(0, str(PM)); sha = lambda f: hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()
+A = PM / "protomotions/robot_configs/human_model/human_model_v5_3/assets"
+pins = {"motion": (E["V50_MOTION"], E["V50_MOTION_SHA"]), "labels": (E["HC_V50_LABELS"], E["V50_LABELS_SHA"]), "targets": (E["HC_V50_TARGETS"], E["HC_V50_TARGETS_SHA"]), "amp_cells": (E["HC_V50_AMP_CELLS"], E["V50_AMP_CELLS_SHA"]), "usd": (A / "human_model_v5_3.usda", E["V50_USD_SHA"])}   # v5.4 MODEL assets = this file
+UP = FR = SA = True                                                                    # e02: upper + frontal + sagittal
+pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
+if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
+if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
+if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
+pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
+for k, (f, want) in pins.items():
+    if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
+pman, pck, penv = {}, None, []
+if a.parent_run:                                                        # parent: a finished v5.1 scratch run
+    pmf = a.parent_run / "manifest.json"; pman = json.loads(pmf.read_text()) if pmf.is_file() else {"status": "not started"}
+    pmodel = pathlib.Path(pman.get("model", a.parent_run / "none")); pck = pmodel / "last.ckpt"; penv = sorted(pmodel.glob("env_*.ckpt"))
+    parent_done = pman.get("status") == "completed" and pck.is_file() and pman.get("checkpoint_sha256") == sha(pck)
+    if a.parent_ckpt:                                                   # r2 option: a checkpoint of a running ws run (immutable epoch_*.ckpt preferred)
+        pck = a.parent_ckpt.resolve(); penv = sorted(pck.parent.glob("env_*.ckpt"))
+        if pmodel.name != pck.parent.name: raise SystemExit(f"REFUSED: --parent-ckpt {pck} is not in the parent run's model dir {pmodel}")
+        pman = dict(pman, checkpoint_sha256=sha(pck), parent_checkpoint=str(pck), parent_status_at_fork=pman.get("status")); parent_done = pck.is_file()
+    print(f"parent {a.parent_run.name}: status {pman.get('status')}, checkpoint {pck.name}, ok {parent_done}, env state {[x.name for x in penv]}")
+    if not (parent_done and len(penv) == 1): raise SystemExit("REFUSED: parent run not completed (manifest status / checkpoint SHA / one env_*.ckpt)")
+    import torch as _t                                                     # e10: parent = finished VIC run (79 outputs, schedule ended), also in check mode
+    _pm = _t.load(pck, map_location="cpu", weights_only=False)["model"]; _ev = _t.load(penv[0], map_location="cpu", weights_only=False)
+    _vs = (_ev.get("vic_schedule") or {}).get("steering") or {}
+    print(f"parent actor outputs {_pm['_actor.mu.mlp.4.weight'].shape[0]}, env vic_schedule {_vs}, curriculum {_ev.get('reward_curriculum', {}).get('stage')}")
+    if _pm["_actor.mu.mlp.4.weight"].shape[0] != 79 or (_vs.get("alpha"), _vs.get("beta")) != (1.0, 0.0): raise SystemExit("REFUSED: parent is not a finished VIC run (79 outputs, alpha 1, beta 0)")
+    del _pm, _ev
+import importlib, torch
+from protomotions.utils.config_builder import build_standard_configs
+m = importlib.import_module("examples.experiments.steering." + NAME)
+ca = argparse.Namespace(robot_name="human_model_v5_4", simulator="isaaclab", headless=True, num_envs=a.envs, batch_size=a.batch, training_max_steps=a.steps, experiment_name=str(a.output or EXP), motion_file=E["V50_MOTION"])
+cfg = build_standard_configs(ca, m.terrain_config, m.scene_lib_config, m.motion_lib_config, m.env_config, m.configure_robot_and_simulator, m.agent_config)
+env, ag, rob = cfg["env"], cfg["agent"], cfg["robot"]; s = dataclasses.asdict(env.control_components["steering"]); w = {k: v.static_params["weight"] for k, v in env.reward_components.items()}; cur = dataclasses.asdict(env.reward_curriculum)
+v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # portable: SHA-pinned in pins (v42_check)
+norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
+diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
+VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp")}   # portable launcher: follow-ups only
+ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1")); AMPFIX_RECIPE = NAME.endswith("_gv2t_all_r1")
+FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
+STEER_MOD = "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
+if NAME not in VIC_NAMES: raise SystemExit(f"REFUSED: this VIC launcher runs {sorted(VIC_NAMES)} only")
+from protomotions.envs.control.vic_steering import VicSteeringConfig as _VC
+from protomotions.envs.control.human_target_steering import HumanTargetSteeringConfig as _HC
+VIC_FIELDS = {f.name for f in dataclasses.fields(_VC)} - {f.name for f in dataclasses.fields(_HC)}
+vdiff = {k: diff.pop(k) for k in list(diff) if k in VIC_FIELDS}      # VIC fields: checked below against the recipe and the v4.2 run
+if NAME in VIC_NAMES:      # 2026-12-20 run A (+B) and its e10 continuations: v5 elbow Elbow_y replaces v4.2 Elbow_z (= v5.0 sym03)
+    for k in ("sym_joints", "sym_tol_deg"):
+        if k == "sym_joints": ok = k in diff and diff[k][1] == diff[k][0][:8] + [["Elbow_y", 1.0, 6.0]] and diff[k][0][8][0] == "Elbow_z"   # review 12-20: full list
+        else: ok = k in diff and diff[k][1] == {**diff[k][0], "Elbow_y": 9.8}                       # 9.8 = SYM_TOL_DEG["Elbow_z"] (human_target_sym.V50_SYM_TOL)
+        if ok: diff.pop(k)
+diff.pop("tar_speed_min", None)                                        # review r1: 0.3 here, 0.2 in v4.2 (checked below)
+want = {"cadence_f0_slope": 0.824, "cadence_f0_intercept": 0.894, "cadence_ratio_fixed": 1.0}       # cadence stage A (decision 12-11)
+for k, x in want.items():
+    if norm(s[k]) != x: raise SystemExit(f"REFUSED: {k} {s[k]}, expected {x}")
+    diff.pop(k, None)
+if (s["cadence_linear_mix"], w["cadence_tracking"]) != (0.5, 0.8): raise SystemExit("REFUSED: cadence reward form")
+if (list(s["elbow_free"]), s["elbow_sd"], s["elbow_linear_mix"], s["elbow_span"], w.get("elbow_flexion")) != ([22.0, 41.0], 6.0, 0.5, 22.0, 0.3): raise SystemExit("REFUSED: elbow term")
+PW = (1.6, 0.3) if NAME in VIC_NAMES else (0.8, None)       # (posture_means, gait_symmetry)
+if (s["posture_linear_mix"], s["posture_span"], w.get("posture_means"), w.get("gait_symmetry")) != (0.5, 4.0, *PW): raise SystemExit("REFUSED: posture / symmetry term")
+TW = {"mlp_human_model_v5_tc_walk33_v54_scratch_r2": (0.5, 0.5, 0.4), "mlp_human_model_v5_tc_walk33_v54_scratch_r3": (1.5, 1.0, 0.8),
+      "mlp_human_model_v5_tc_walk33_v54_ft_r1": (1.5, 1.0, 0.8), "mlp_human_model_v5_tc_walk33_v54_ft_posesym_r1": (1.5, 1.0, 0.8), "mlp_human_model_v5_tc_walk33_v54_ft_vic_r1": (1.5, 1.0, 0.8), "mlp_human_model_v5_tc_walk33_v54_ft_posesym_vic_r1": (1.5, 1.0, 0.8), **{k: (1.5, 0.5, 0.4) for k in VIC_NAMES}}      # 2026-12-19 continuation from a finished walking run   # 2026-12-16 consistency pair
+if (w["human_angles"], w["human_moments"], w["ground_force"]) != TW.get(NAME): raise SystemExit(f"REFUSED: target term weights {w} for {NAME}")
+if UP:                                                                    # e09 upper-body human targets, unchanged
+    if (w.get("upper_targets"), s["upper_span"], s["upper_linear_mix"], s["upper_shape"], s["upper_targets_sha256"]) != (2.6, 16.0, 0.5, True, E["HC_UPPER_TARGETS_SHA"]): raise SystemExit("REFUSED: upper_targets term")
+    if "upper_targets" not in cur["protected_terms"]: raise SystemExit("REFUSED: upper_targets must be protected (on in every stage)")
+elif "upper_targets" in w: raise SystemExit("REFUSED: upper_targets outside VU / VUF")
+if FR:                                                                    # e10 frontal / transverse + GRF first peak
+    if (w.get("frontal_targets"), s["frontal_span"], s["frontal_linear_mix"], s["frontal_lowpass_hz"], s["frontal_targets_sha256"]) != (1.2, 16.0, 0.5, 10.0, E["HC_FRONTAL_TARGETS_SHA"]): raise SystemExit("REFUSED: frontal_targets term")
+    if "frontal_targets" not in cur["protected_terms"]: raise SystemExit("REFUSED: frontal_targets must be protected (on in every stage)")
+elif "frontal_targets" in w: raise SystemExit("REFUSED: frontal_targets outside VF / VUF")
+if SA:                                                                    # e02 sagittal / kinetic per-stride targets
+    if (w.get("sagittal_targets"), s["sagittal_span"], s["sagittal_linear_mix"], s["sagittal_lowpass_hz"], s["sagittal_targets_sha256"]) != (2.2, 16.0, 0.5, 10.0, E["HC_SAGITTAL_TARGETS_SHA"]): raise SystemExit("REFUSED: sagittal_targets term")
+    if "sagittal_targets" not in cur["protected_terms"]: raise SystemExit("REFUSED: sagittal_targets must be protected (on in every stage)")
+if (s["alpha_init"], s["beta_init"], s["schedule"]) != (1.0, 0.0, False): raise SystemExit("REFUSED: VIC schedule must be ended (alpha 1, beta 0, off) in a continuation")
+PACK = {"ws_pack_v54": ("ws_v54", "ws_amp_weight_cells"), "amass_pack_v50_r3_nosoft": ("amass_v50_r3_nosoft", "amp_weight_cells_v50")}   # e02: pack -> labels, cells
+if m.MOTION_TAG not in PACK or m.MOTION_TAG not in E["V50_MOTION"] or PACK[m.MOTION_TAG][0] not in E["HC_V50_LABELS"] or PACK[m.MOTION_TAG][1] not in E["HC_V50_AMP_CELLS"]: raise SystemExit(f"REFUSED: recipe motion {m.MOTION_TAG} vs env pack / labels / cells {E['V50_MOTION']} {E['HC_V50_LABELS']} {E['HC_V50_AMP_CELLS']}")
+if "v51fit" not in E["HC_V50_TARGETS"]: raise SystemExit("REFUSED: this launcher runs on the v51fit table")
+# ---- e13 ws_pose_track
+HA_DOFS = {f"{x}_{j}" for x in "LR" for j in ("Hip_y", "Knee_y", "Ankle_y", "Hip_x")}
+GW = {"ws_arms": 0.0, "ws_trunk": 0.0, "ws_hipfoot": 0.0}; GC = {"arms": 45.0, "trunk": 10.0, "hipfoot": 17.0}   # e02: weight 0 (kept, logged)
+HW = {"upper_targets": 2.6, "frontal_targets": 1.2, "sagittal_targets": 2.2}
+if "ws_pose_track" in w or {k: w.get(k) for k in GW} != GW: raise SystemExit(f"REFUSED: r2 pose terms {w}")
+if (s["ws_tol_floor_deg"], s["ws_out_of_range_tol"], s["ws_table_sha256"], s["ws_z_cap"]) != (3.0, 1.5, E["HC_WS_TABLE_SHA"], 30.0): raise SystemExit("REFUSED: ws table / tolerance")
+if tuple(s["ws_dofs"]) != tuple(m.WS_DOFS) or set(s["ws_dofs"]) & HA_DOFS or len(s["ws_dofs"]) != 39: raise SystemExit(f"REFUSED: ws_dofs {s['ws_dofs']}")
+_g = [(str(g[0]), tuple(g[1]), float(g[2])) for g in s["ws_groups"]]
+if {g[0]: g[2] for g in _g} != GC or sorted(x for g in _g for x in g[1]) != sorted(m.WS_DOFS) or sum(len(g[1]) for g in _g) != 39: raise SystemExit(f"REFUSED: ws_groups {_g}")
+if set(GW) & set(cur["protected_terms"]): raise SystemExit("REFUSED: weight-0 ws group terms cannot be protected (RewardCurriculum refuses)")   # e02
+_bad_prot = [t for t in cur["protected_terms"] if t in w and not w[t] > 0]
+if _bad_prot: raise SystemExit(f"REFUSED: protected terms with weight <= 0: {_bad_prot}")   # e02: same rule as RewardCurriculum.__init__ (smoke 10430)
+from protomotions.envs.reward_curriculum import RewardCurriculum as _RC        # e02: build the curriculum on CPU (its own checks)
+_RC(env.reward_curriculum, env.reward_components); print("reward curriculum builds on CPU: protected", list(cur["protected_terms"]))
+_ws_share = sum(GW.values()) / sum(w.values()); _h_share = sum(HW.values()) / sum(w.values())
+print(f"ws pose groups {GW} (c {GC}, DOFs {[len(g[1]) for g in _g]}) = {100 * _ws_share:.1f} %; human per-stride targets {HW} = {100 * _h_share:.1f} % of the task weight sum {sum(w.values()):.2f}")
+if {k: w.get(k) for k in HW} != HW or sum(HW.values()) < 6.0 - 1e-9 or not set(HW) <= set(cur["protected_terms"]): raise SystemExit(f"REFUSED: human target weights {w}")
+if rob.human_model_profile != "human_model_v5_4": raise SystemExit("REFUSED: body")
+from protomotions.robot_configs.human_model.common.profile import load_profile
+from protomotions.robot_configs.human_model.registry import get_model
+_p = load_profile("human_model_v5_4"); k10 = {n: (_p["joints"][n].get("short_range_damping_nms_per_rad", 0.0), _p["joints"][n].get("short_range_window_deg", 0.0)) for n in _p["joints"] if _p["joints"][n].get("short_range_damping_nms_per_rad", 0.0)}
+print("K10 short-range damper (b N m s/rad, window deg):", k10)
+if k10 != {"L_Knee_y": (1.45, 2.25), "R_Knee_y": (1.45, 2.25)}: raise SystemExit(f"REFUSED: v5.4 K10 values {k10}")
+if get_model("human_model_v5_4").asset_path("usd").resolve() != (A / "human_model_v5_3.usda").resolve(): raise SystemExit("REFUSED: v5.4 USD path")
+from protomotions.robot_configs.human_model.human_model_v5_4 import model_config as _m54
+if _m54.diagnostic_note(): print(_m54.diagnostic_note())
+lag = (rob.human_model_parameters or {}).get("command_lag_s"); print("K7 command_lag_s", lag)
+if os.environ.get("HC_HUMAN_COMMAND_LAG", "1").strip().lower() in ("0", "false", "off"):      # teacher setting (2026-12-18): command lag off
+    if lag is not None: raise SystemExit("REFUSED: HC_HUMAN_COMMAND_LAG=0 but command_lag_s is set")
+    print("TEACHER SETTING: K7 command lag OFF (HC_HUMAN_COMMAND_LAG=0); this is not the plant joint_val_v3 passed (D1 rows)")
+elif not (isinstance(lag, float) and 0 < lag < 1): raise SystemExit("REFUSED: v5.3 K7 command_lag_s missing")
+if diff: raise SystemExit(f"REFUSED: commands differ from the v4.2 run: {diff}")
+if (v42["tar_speed_min"], s["tar_speed_min"]) != (0.2, 0.3): raise SystemExit(f"REFUSED: tar_speed_min {s['tar_speed_min']}, expected 0.3")
+for k in ("vic_upper_prior", "head_roll_stability", "head_angular_stability"): assert w[k] > 0, f"arm / head rule: {k}"
+assert not set(cur["stage2_terms"]) & set(cur["protected_terms"])
+if a.parent_run: assert (cur["mode"], cur["switch_epoch"], cur["ramp_epochs"], cur["fail_at_max_epoch"]) == ("epoch", 0, 0, False), cur
+else: assert cur["mode"] == "criterion" and cur["fail_at_max_epoch"] and (cur["max_epoch"], cur["ramp_epochs"]) == (3000, 300), cur
+# ---- VIC (2026-12-20)
+st_cfg = env.control_components["steering"]
+if type(st_cfg).__name__ != VIC_NAMES[NAME] + "Config" or not st_cfg._target_.endswith(STEER_MOD + VIC_NAMES[NAME]): raise SystemExit(f"REFUSED: steering {type(st_cfg).__name__} / {st_cfg._target_}")
+for k, x in m.VIC.items():
+    if norm(s[k]) != norm(x): raise SystemExit(f"REFUSED: VIC field {k} = {s[k]}, recipe {x}")
+FROM_V42 = ("vic_law", "vic_joints", "v4_band_margin", "v4_load_lo", "v4_load_hi", "v4_load_tau_s", "v4_late_anchor", "v4_late_p", "v4_stance_T0_s", "v4_k_floor_frac", "v4_imp_scale", "v4_passive",
+            "v4_imp_see_series", "v4_metab_ce", "v4_imp_skip_swing_knee", "delta_tau_up_s", "delta_tau_down_s", "frontal_human_ref", "fresh_stance", "delta_band", "delta_band_margin", "coact_unit_cost", "damp_delta_gain", "tau_ff_lowpass_s")
+for k in FROM_V42:
+    if norm(s[k]) != v42[k]: raise SystemExit(f"REFUSED: VIC field {k} = {s[k]} is said to be the v4.2 run's, which has {v42[k]}")
+# Differences from the v4.2 VIC run that this recipe makes on purpose (anything else refuses): contract tau_res_scale, warm-start schedule
+# from fixed PD (walka1 A2 + substep prior), no v4.2 reward tables / arm terms / v3.5 torque norms (the v5 teacher has its own targets).
+VIC_EXPECTED_DIFF = {"tau_res_scale", "alpha_init", "beta_init", "schedule", "v4_prior_substep", "v4_moment_table", "v4_kinetic_table", "v4_kinetic_friction",
+                     "v4_strategy", "v4_strategy_band_k", "v4_strategy_scale", "v4_strategy_cap", "v4_tau_norm", "v4_upper_table", "v4_arm_abd", "gait_r_table"}   # gait_r_table: logging only (Fukuchi r), v4.2 layout file
+extra_vd = {k: vdiff[k] for k in vdiff if k not in VIC_EXPECTED_DIFF}
+if extra_vd: raise SystemExit(f"REFUSED: unexpected VIC differences from the v4.2 run: {extra_vd}")
+print("VIC differences from the v4.2 VIC run (expected):", {k: vdiff[k] for k in sorted(vdiff)})
+VW = {k: w for k, (_, _, w) in m.VIC_REWARDS.items()}
+if {k: w.get(k) for k in VW} != VW: raise SystemExit(f"REFUSED: VIC rewards {w}")
+if set(VW) & set(cur["stage2_terms"]): raise SystemExit("REFUSED: VIC rewards are not staged")
+NOUT = rob.number_of_actions + 2 * len(s["vic_joints"])
+FW = {"knee_landing_focus": 1.0, "head_focus": 1.0, "thorax_focus": 0.6}                 # e02 focus follow-ups
+if FOCUS_RECIPE:
+    if {k: w.get(k) for k in FW} != FW or not set(FW) <= set(cur["protected_terms"]) or set(FW) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: focus terms {w}")
+    if (s["focus_span"], s["focus_linear_mix"]) != (8.0, 0.5): raise SystemExit("REFUSED: focus span / mix")
+    for k in FW:
+        if env.reward_components[k].dynamic_vars["value"].name != "ht_" + k: raise SystemExit(f"REFUSED: focus term {k} reads {env.reward_components[k].dynamic_vars['value'].name}")
+elif set(FW) & set(w) or "focus_span" in s: raise SystemExit("REFUSED: focus terms outside the focus recipes")
+if env.action_config.get("ws_arm_shift_scale_schedule") != SHIFT_SCHED: raise SystemExit(f"REFUSED: ws_arm_shift_scale_schedule {env.action_config.get('ws_arm_shift_scale_schedule')}, expected {SHIFT_SCHED}")
+print("focus terms", {k: w.get(k) for k in FW} if FOCUS_RECIPE else None, "| arm-shift schedule (env steps)", SHIFT_SCHED)
+_ha = {k: env.reward_components["head_angular_stability"].static_params.get(k) for k in ("linear_mix", "span")}       # F5
+F5 = dict(split=(s["split_score_linear_mix"], s["split_score_span"]), head_angular=(_ha["linear_mix"], _ha["span"]))
+if F5 != (dict(split=(0.5, 8.0), head_angular=(0.5, 8.0)) if ALL_RECIPE else dict(split=(0.0, 8.0), head_angular=(None, None))): raise SystemExit(f"REFUSED: F5 linear slopes {F5}")
+F3 = dict(discriminator_grad_penalty=ag.amp_parameters.discriminator_grad_penalty, discriminator_lr=ag.model.discriminator_optimizer.lr, discriminator_logit_weight_decay=ag.amp_parameters.discriminator_logit_weight_decay)
+if F3 != (dict(discriminator_grad_penalty=20.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if AMPFIX_RECIPE else dict(discriminator_grad_penalty=5.0, discriminator_lr=1e-4, discriminator_logit_weight_decay=0.01)): raise SystemExit(f"REFUSED: F3 discriminator settings {F3}")
+if ALL_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or not getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: all / allnoamp must use AMASS with a fresh discriminator")
+print("F5 linear slopes", F5, "| F3 discriminator", F3, "| fresh discriminator by recipe", getattr(m, "FRESH_DISCRIMINATOR", False))
+if (rob.number_of_actions, ag.model.actor.num_out, ag.model.actor.mu_model.num_out) != (59, 79, 79) or NOUT != 79: raise SystemExit(f"REFUSED: actor outputs {ag.model.actor.num_out}")
+if [list(x) for x in (ag.model.actor.logstd_slices or [])] != [[59, 69, m.S_LOGSTD]] or ag.model.actor.actor_logstd != -2.9 or ag.model.actor.learnable_std: raise SystemExit(f"REFUSED: log std {ag.model.actor.logstd_slices} / {ag.model.actor.actor_logstd}")
+print("VIC:", {k: s[k] for k in ("vic_law", "v4_band_margin", "tau_res_scale", "tau_ff_lowpass_s", "alpha_init", "beta_init", "alpha_steps", "beta_steps", "v4_prior_substep")}, "| rewards", VW, "| actor outputs", ag.model.actor.num_out, "s log std", m.S_LOGSTD, "| actor lr", ag.model.actor_optimizer.lr)
+# ---- e01 ws344 checks
+from protomotions.envs import ws344_adapter as _wa
+_lay = [l.units for l in ag.model.actor.mu_model.layers]
+if _lay != [2048, 1024]: raise SystemExit(f"REFUSED: actor layers {_lay}")
+_adapt = True                                                            # e02: both recipes use the adapter
+_fn = env.action_config["fn"]; _obsf = {k: env.observation_components[k].compute_func for k in _wa.OBS_FUNCS}
+if _adapt and (_fn is not _wa.v36_workshop_pd_action or any(_obsf[k] is not f for k, f in _wa.OBS_FUNCS.items())): raise SystemExit("REFUSED: adapter not installed")
+if not _adapt and (_fn is _wa.v36_workshop_pd_action or any(_obsf[k] is f for k, f in _wa.OBS_FUNCS.items())): raise SystemExit("REFUSED: noadapt recipe has the adapter")
+_map = m.MAP_FILE; print("ws344 adapter", _adapt, "| map", _map, sha(_map)[:16], "| actor layers", _lay, "| disc_coords_obs func", env.observation_components["disc_coords_obs"].compute_func.__name__)
+if list(rob.kinematic_info.dof_names) != _wa.load_map(_map)["new_dof_names"]: raise SystemExit("REFUSED: v5.4 DOF order differs from the map")
+print("parent checkpoint", pck, (pman.get("checkpoint_sha256") or "")[:16])
+ci = rob.control.control_info; bodies = list(rob.kinematic_info.body_names); disc = env.observation_components["disc_coords_obs"].static_params["body_ids"]
+assert list(disc) == list(range(26)) and len(bodies) == 26 and disc == ag.reference_obs_components["disc_coords_obs"].static_params["body_ids"]      # e13: whole body
+DISC_IN_PARENT, DISC_IN = (15 * 26 - 2) * 2 + 1, (15 * len(disc) - 2) * 2 + 1     # e02: parent ws344 = whole body (777) too
+FRESH_DISC = pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name or bool(getattr(m, "FRESH_DISCRIMINATOR", False))   # pack differs or recipe asks
+print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
+out = dict(experiment=EXP, recipe=NAME, parent_run=str(a.parent_run) if a.parent_run else None, parent_ckpt=str(pck) if a.parent_ckpt else None, parent_checkpoint_sha256=pman.get("checkpoint_sha256"), pm_commit=subprocess.check_output(["git", "-C", str(PM), "rev-parse", "HEAD"], text=True).strip(), k10=k10, weights=w, stage2=cur["stage2_terms"], curriculum=cur, steering=s, task_reward_w=ag.task_reward_w, amp=dataclasses.asdict(ag.amp_parameters), desync=ag.desync_initial_timeouts,
+           discriminator_bodies=[bodies[i] for i in disc], discriminator_input=DISC_IN, ws_weight_share=_ws_share, actor_outputs=ag.model.actor.num_out, actor_logstd=ag.model.actor.actor_logstd, actor_logstd_slices=ag.model.actor.logstd_slices, vic_rewards=VW, vic_diff_from_v42=vdiff, steering_class=type(st_cfg).__name__, pins={k: [str(f), h] for k, (f, h) in pins.items()}, ws344=dict(adapter=_adapt, map=str(_map), map_sha256=sha(_map)), human_weight_share=_h_share, motion_tag=m.MOTION_TAG, focus_weights={k: w.get(k) for k in FW} if FOCUS_RECIPE else None, arm_shift_schedule=SHIFT_SCHED, f5=F5, f3=F3, fresh_discriminator=None, thorax_x=[ci["L_Thorax_x"].stiffness, ci["L_Thorax_x"].damping], envs=a.envs, batch=a.batch, steps=a.steps, seed=a.seed, physics_hz=240, solver_iterations=4)
+out["fresh_discriminator"] = FRESH_DISC
+if a.json: a.json.write_text(json.dumps(out, indent=1, default=str) + "\n")
+print("terms (weight, stage):", ", ".join(f"{k} {v:g} s{2 if k in cur['stage2_terms'] else 1}" for k, v in w.items())); print("arm / head ON in both stages:", {k: w[k] for k in cur["protected_terms"]})
+print("curriculum", {k: cur[k] for k in ("mode", "min_epoch", "max_epoch", "fail_at_max_epoch", "speed_ratio_min", "stepping_min", "patience", "ramp_epochs")}); print("amp", {k: out["amp"][k] for k in ("discriminator_reward_w", "region_weight_key", "discriminator_replay_fix", "discriminator_reward_threshold")}, "task", ag.task_reward_w, "desync", ag.desync_initial_timeouts, "| disc bodies", len(disc), "| actor outputs", out["actor_outputs"], "| moment source", s["v4_moment_source"], "| commands = v4.2 run except tar_speed_min 0.3, cadence law", (s["cadence_f0_slope"], s["cadence_f0_intercept"]), "ratio fixed", s["cadence_ratio_fixed"], "| body", rob.human_model_profile)
+if a.mode == "check": raise SystemExit(0)
+run = a.output.resolve(); model = run / "models" / f"{EXP}_{'from-parent' if a.parent_run else 'fresh'}_seed{a.seed}"; (run / "configs").mkdir(parents=True, exist_ok=True); (run / "configs/check.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
+extra, pinfo = [], {}
+if a.parent_run:                                                        # teacher_followup.fork_checkpoint, learning rates as saved
+    init = run / "configs/parent_initialization.ckpt"                     # e02: fork of the parent epoch checkpoint (e13 form)
+    if not init.exists():
+        st = copy.deepcopy(torch.load(pck, map_location="cpu", weights_only=False))
+        st.update(epoch=0, step_count=0, run_start_time=time.time(), best_evaluated_score=None)
+        for k in ("actor_optimizer", "critic_optimizer", "discriminator_optimizer", "disc_critic_optimizer"): st[k]["state"] = {}
+        for k in ("adaptive_lr", "adv_mean_ema", "adv_std_ema"): st.pop(k, None)
+        md = st["model"]
+        if md["_discriminator.models.0.mlp.0.weight"].shape[1] != DISC_IN_PARENT or DISC_IN != DISC_IN_PARENT: raise SystemExit(f"REFUSED: discriminator input parent {md['_discriminator.models.0.mlp.0.weight'].shape[1]} / recipe {DISC_IN}, expected {DISC_IN_PARENT}")
+        if FRESH_DISC:                                                        # e02 gv2t_amass: same input, other real data -> fresh discriminator
+            g = torch.Generator().manual_seed(a.seed)
+            for k in [k for k in md if k.startswith("_discriminator.")]:
+                t = md[k]
+                if k.endswith("running_obs_norm.mean"): md[k] = torch.zeros(DISC_IN, dtype=t.dtype)
+                elif k.endswith("running_obs_norm.var"): md[k] = torch.ones(DISC_IN, dtype=t.dtype)
+                elif k.endswith("running_obs_norm.count"): md[k] = torch.ones((), dtype=t.dtype)
+                elif k.endswith(".weight") or k.endswith(".bias"):
+                    lay = k.rsplit(".", 1)[0]; wk = md[lay + ".weight"] if not k.endswith(".weight") else t
+                    fan_in = DISC_IN if lay.endswith("mlp.0") else wk.shape[1]
+                    shape = (t.shape[0], fan_in) if k.endswith(".weight") else t.shape
+                    bound = 1.0 / fan_in ** 0.5                                     # nn.Linear default (kaiming_uniform a = sqrt 5; bias U(+-1/sqrt fan_in))
+                    md[k] = (torch.rand(shape, generator=g, dtype=t.dtype) * 2 - 1) * bound
+                else: raise SystemExit(f"REFUSED: unknown discriminator key {k}")
+            print("discriminator fresh:", {k: tuple(v.shape) for k, v in md.items() if k.startswith("_discriminator.")})
+        else: print("discriminator kept from the parent (same AMP pack)")
+        _dlr = ag.model.discriminator_optimizer.lr; _old = [g["lr"] for g in st["discriminator_optimizer"]["param_groups"]]
+        for g_ in st["discriminator_optimizer"]["param_groups"]: g_["lr"] = _dlr
+        print(f"discriminator optimizer lr: saved {_old} -> recipe {_dlr}")
+        no = md["_actor.mu.mlp.4.weight"].shape[0]
+        if no != 79 or md["_actor.logstd"].shape[0] != 79 or md["_actor.mu.mlp.0.weight"].shape[0] != 2048: raise SystemExit(f"REFUSED: parent actor {no} outputs / first layer {md['_actor.mu.mlp.0.weight'].shape}")
+        st["gv2t_fork"] = dict(parent_checkpoint=str(pck), parent_checkpoint_sha256=pman.get("checkpoint_sha256"), fresh_discriminator=FRESH_DISC)
+        torch.save(st, init)
+    model.mkdir(parents=True, exist_ok=True); ev = torch.load(penv[0], map_location="cpu", weights_only=False); rc0 = ev.get("reward_curriculum") or {}
+    if rc0.get("stage") != 2: raise SystemExit(f"REFUSED: parent curriculum not at stage 2: {rc0}")
+    vs = (ev.get("vic_schedule") or {}).get("steering") or {}
+    if (vs.get("alpha"), vs.get("beta")) != (1.0, 0.0): raise SystemExit(f"REFUSED: parent VIC schedule not ended: {vs}")
+    ev["reward_curriculum"] = dict(rc0, stage=2, switch_epoch=-1, streak=0, last_epoch=0)    # scale 1 from epoch 0 (ramp 0)
+    env_name = f"env_{pathlib.Path(E['V50_MOTION']).name}.ckpt"            # e13: env state file name = env_<motion file name>.ckpt (base_env.get_task_id); the parent's is the AMASS pack's
+    ev["motion_manager"] = {}                                                # e13: the parent's motion weights belong to the 175-clip AMASS pack (MotionManager.load_state_dict loads nothing from an empty dict)
+    if not (model / env_name).exists(): torch.save(ev, model / env_name)
+    extra = ["--checkpoint", str(init)]; pinfo = dict(parent_run=str(a.parent_run), parent_checkpoint=str(pck), parent_checkpoint_sha256=pman.get("checkpoint_sha256"), initialization=str(init), initialization_sha256=sha(init), fresh_discriminator=FRESH_DISC)
+cmd = [sys.executable, "-u", str(PM / "protomotions/train_agent.py"), "--robot-name", "human_model_v5_4", "--simulator", "isaaclab", "--experiment-path", str(PM / f"examples/experiments/steering/{NAME}.py"), "--experiment-name", str(model), "--motion-file", E["V50_MOTION"], "--num-envs", str(a.envs), "--batch-size", str(a.batch), "--seed", str(a.seed), "--training-max-steps", str(a.steps), *extra,
+       "--overrides", "simulator.sim.fps=240", "simulator.sim.decimation=8", "simulator.sim.physx.num_position_iterations=4", "simulator.sim.physx.num_velocity_iterations=4", f"agent.save_epoch_checkpoint_every={a.ckpt_every}"]
+man = lambda **k: (run / "manifest.json").write_text(json.dumps(dict(experiment=EXP, seed=a.seed, steps=a.steps, model=str(model), pm_commit=out["pm_commit"], pins=out["pins"], command=cmd, **pinfo, **k), indent=1) + "\n"); man(status="running"); (run / "configs/launch.json").write_text(json.dumps(dict(command=cmd), indent=1) + "\n")
+env2 = dict(os.environ, HC_HUMAN_IMPLICIT_PD="1", HC_HUMAN_IMPLICIT_CAP_EVERY="control", OMNI_KIT_ACCEPT_EULA="YES", OMP_NUM_THREADS="4", MKL_NUM_THREADS="4", PYTHONPATH=str(PM) + os.pathsep + E.get("PYTHONPATH", ""))
+rc = subprocess.run(cmd, cwd=PM, env=env2).returncode; ck = model / "last.ckpt"
+if not ck.is_file(): man(status="failed", reason=f"exit {rc}, no checkpoint"); raise SystemExit(1)
+st = torch.load(ck, map_location="cpu", weights_only=False); bad = [k for k, v in st["model"].items() if torch.is_tensor(v) and v.is_floating_point() and not torch.isfinite(v).all()]; full = a.steps // (a.envs * 32) * a.envs * 32
+ok = rc == 0 and not bad and st["step_count"] >= full
+man(status="completed" if ok else "failed", epoch=st["epoch"], transitions=st["step_count"], nonfinite=bad, checkpoint_sha256=sha(ck), reason=None if ok else f"exit {rc}; {st['step_count']} of {full} transitions (time limit or failure)"); print("RUN", "completed" if ok else "failed", "epoch", st["epoch"], "transitions", st["step_count"], "nonfinite", bad); raise SystemExit(0 if ok else 1)

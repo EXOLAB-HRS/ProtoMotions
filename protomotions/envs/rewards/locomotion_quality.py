@@ -13,9 +13,14 @@ def head_upright(body_rot: Tensor, body_index: int, tilt_scale: float = 0.174533
 
 
 def head_angular_stability(body_ang_vel: Tensor, body_index: int,
-                           speed_scale: float = 0.8) -> Tensor:
-    """Suppress world pitch/roll angular velocity; leave yaw free for steering."""
-    return torch.exp(-body_ang_vel[:, body_index, :2].square().sum(-1) / speed_scale**2)
+                           speed_scale: float = 0.8, linear_mix: float = 0.0, span: float = 8.0) -> Tensor:
+    """Suppress world pitch/roll angular velocity; leave yaw free for steering.
+    linear_mix > 0 (2026-12-21 e02 F5; 0 = the original expression): (1 - m) exp(-z^2) + m clamp(1 - z / span, 0, 1),
+    z = |omega_xy| / speed_scale, so the reward keeps a slope where exp(-z^2) is flat."""
+    if linear_mix <= 0:
+        return torch.exp(-body_ang_vel[:, body_index, :2].square().sum(-1) / speed_scale**2)
+    z2 = body_ang_vel[:, body_index, :2].square().sum(-1) / speed_scale**2
+    return (1 - linear_mix) * torch.exp(-z2) + linear_mix * (1 - z2.sqrt() / span).clamp(0, 1)
 
 
 def reference_bounded_head_motion(

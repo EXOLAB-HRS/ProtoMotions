@@ -236,3 +236,29 @@ def test_shift_schedule_ramps_to_zero(capsys):
     assert "[ws344_shift] calls 1 env-steps 0 arm-shift multiplier 1.0000" in capsys.readouterr().out
     with pytest.raises(ValueError):
         ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=None, ws_arm_shift_scale_schedule=N)
+
+
+# ---------------------------------------------------------------------------------------------------- 3. F5 linear slopes (gv2t_all)
+def test_split_score_default_identical_and_linear_part():
+    from protomotions.envs.control.human_target_steering import HumanTargetSteeringConfig, split_score
+    g = torch.Generator().manual_seed(4)
+    zs, zo = torch.randn(32, 2, 7, generator=g) * 3, torch.randn(32, 2, 4, generator=g) * 3
+    k = lambda z: 1.0 / (1.0 + 0.5 * (z ** 2).mean(-1))
+    orig = (2 * k(zs) + k(zo)) / 3                                          # the expression before the option
+    assert torch.equal(split_score(zs, zo), orig) and torch.equal(split_score(zs, zo, 0.0, 8.0), orig)
+    kl = lambda z: 0.5 * k(z) + 0.5 * (1 - (z ** 2).mean(-1).sqrt() / 8).clamp(0, 1)
+    assert torch.allclose(split_score(zs, zo, 0.5, 8.0), (2 * kl(zs) + kl(zo)) / 3, atol=1e-7)
+    far = torch.full((1, 1, 7), 6.0)
+    assert float(split_score(far * 0.9, far[..., :4] * 0.9, 0.5) - split_score(far, far[..., :4], 0.5)) > 0.02   # slope left at 6 SD
+    c = HumanTargetSteeringConfig.__dataclass_fields__
+    assert c["split_score_linear_mix"].default == 0.0 and c["split_score_span"].default == 8.0
+
+
+def test_head_angular_default_identical_and_linear_part():
+    from protomotions.envs.rewards.locomotion_quality import head_angular_stability
+    g = torch.Generator().manual_seed(5)
+    w = torch.randn(64, 26, 3, generator=g) * 2
+    orig = torch.exp(-w[:, 25, :2].square().sum(-1) / 0.5 ** 2)
+    assert torch.equal(head_angular_stability(w, 25, 0.5), orig) and torch.equal(head_angular_stability(w, 25, 0.5, 0.0, 8.0), orig)
+    z = w[:, 25, :2].norm(dim=-1) / 0.5
+    assert torch.allclose(head_angular_stability(w, 25, 0.5, 0.5, 8.0), 0.5 * orig + 0.5 * (1 - z / 8).clamp(0, 1), atol=1e-6)

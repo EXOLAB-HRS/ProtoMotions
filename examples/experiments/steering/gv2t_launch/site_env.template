@@ -1,0 +1,18 @@
+# Site settings of the gv2t follow-up runs (ProtoMotions examples/experiments/steering/gv2t_launch). Copy to a file OUTSIDE the
+# repo (e.g. ~/gv2t_site.env), fill in, and pass it as SITE_ENV=<file> to submit_gv2t.sh. Nothing else holds a host path.
+export PM_ROOT=/path/to/ProtoMotions               # this repo checkout (branch with the gv2t follow-up commits), clean worktree
+export HPV2_ROOT=/path/to/human-plant-v2           # human-plant-v2 checkout (not read by the run; kept for the site record)
+export DATA_ROOT=/path/to/data_root                # holds the files of data_files.tsv (root "DATA") under their relative paths
+export CKPT_ROOT=/path/to/ckpt_root                # holds the start checkpoints (root "CKPT"): <run>/manifest.json, <run>/models/<model>/{epoch_N.ckpt, env_*.ckpt}
+export OUT_ROOT=/path/to/output_root               # new run folders and logs/ are created here
+export PY=/path/to/venv/bin/python                 # Python with IsaacLab + ProtoMotions
+export SLURM_PARTITION=train
+export SLURM_GRES=gpu:1                            # e.g. gpu:24g:1 on the HRIS server
+export SLURM_CPUS=12
+export SLURM_MEM=24G
+export SLURM_TIME_MAIN=06:15:00
+export SLURM_TIME_SMOKE=02:00:00
+export SLURM_EXTRA=""                              # any other sbatch options (account, qos, ...)
+export EXTRA_LD_LIBRARY_PATH=""                    # optional, e.g. a mesa lib dir for headless rendering
+export EXTRA_PATH=""                               # optional, e.g. a git-lfs bin dir (git status in the worktree needs git-lfs)
+export PM_COMMIT=""                                # optional: refuse to run unless PM_ROOT HEAD is this commit

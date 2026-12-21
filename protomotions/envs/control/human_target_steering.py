@@ -52,10 +52,15 @@ def kernel(z: Tensor) -> Tensor:
     return 1.0 / (1.0 + 0.5 * z ** 2)
 
 
-def split_score(z_shape: Tensor, z_offset: Tensor) -> Tensor:
-    """2/3 shape + 1/3 offset; z^2 averaged over the last dimension before the kernel."""
+def split_score(z_shape: Tensor, z_offset: Tensor, mix: float = 0.0, span: float = 8.0) -> Tensor:
+    """2/3 shape + 1/3 offset; z^2 averaged over the last dimension before the kernel.
+    mix > 0 (2026-12-21 e02 F5, option split_score_linear_mix; 0 = the original expression): each part becomes
+    (1 - mix) K + mix clamp(1 - r / span, 0, 1) with r = sqrt(mean z^2), so the score keeps a slope far from the target."""
     k = lambda z: 1.0 / (1.0 + 0.5 * (z ** 2).mean(-1))
-    return (2 * k(z_shape) + k(z_offset)) / 3
+    if mix <= 0:
+        return (2 * k(z_shape) + k(z_offset)) / 3
+    kl = lambda z: (1 - mix) * k(z) + mix * (1 - (z ** 2).mean(-1).sqrt() / span).clamp(0, 1)
+    return (2 * kl(z_shape) + kl(z_offset)) / 3
 
 
 def elbow_score(mean_deg: Tensor, free, sd: float, mix: float = 0.0, span: float = 22.0) -> Tensor:
@@ -159,6 +164,10 @@ class HumanTargetSteeringConfig(CadenceGaitPercentSteeringConfig):
     # (target 8.8), v5.1 s3202 with the thorax 9.3 deg forward (target 3.4, SD 3.9). Each signal is scored on its own here.
     posture_linear_mix: float = 0.5
     posture_span: float = 4.0
+    # F5 (2026-12-21 e02 gv2t_all): linear part for the kernel-only split scores human_angles / human_moments / trunk_posture
+    # (split_score mix / span). 0 = unchanged. Why: in the gv2t runs human_angles sits flat at ~0.41 (kernel saturated, no slope).
+    split_score_linear_mix: float = 0.0
+    split_score_span: float = 8.0
 
 
 class HumanTargetSteering(CadenceGaitPercentSteering):
@@ -409,10 +418,11 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         off = list(ANGLE_OFFSETS)
         za_off = (ma - at(T["angle_offset"])[:, None]) / (T["angle_tol_offset"] * ka)
         zt_off = (mt - T["trunk_offset"]) / T["trunk_tol_offset"]
-        angles = split_score((ang - ma - at(T["angle_shape"], pk)) / (T["angle_tol_shape"][pk] * ka), za_off[..., off])
+        smix, sspan = c.split_score_linear_mix, c.split_score_span
+        angles = split_score((ang - ma - at(T["angle_shape"], pk)) / (T["angle_tol_shape"][pk] * ka), za_off[..., off], smix, sspan)
         angles = torch.where(on_a, angles, 1.0)
         moments = split_score((mom - mm - at(T["moment_shape"], pf)) / (T["moment_tol_shape"][pf] * kk),
-                              (mm - at(T["moment_offset"])[:, None]) / (T["moment_tol_offset"] * kk))
+                              (mm - at(T["moment_offset"])[:, None]) / (T["moment_tol_offset"] * kk), smix, sspan)
         moments = torch.where(on_k, moments, 1.0)
         w = torch.cat([T["grf_weight"][pf][..., None].expand(-1, -1, 3), T["cop_weight"][pf][..., None].expand(-1, -1, 2)], -1)
         tgt = torch.cat([at(T["grf_mean"], pf), at(T["cop_mean"], pf)], -1)
@@ -428,7 +438,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         arm = 0.5 * kernel((torch.relu(lo - self._arm_amp) + torch.relu(self._arm_amp - hi)) / T["arm_amplitude"][1]) \
             + 0.5 * kernel((self._arm_lag - T["arm_lag"][0]) / T["arm_lag"][1])
         elbow = elbow_score(self._elbow_mean, c.elbow_free, c.elbow_sd, c.elbow_linear_mix, c.elbow_span)
-        trunk = split_score((trk - mt - T["trunk_shape"][pk]) / (T["trunk_tol_shape"][pk] * wide[:, None, None]), zt_off)
+        trunk = split_score((trk - mt - T["trunk_shape"][pk]) / (T["trunk_tol_shape"][pk] * wide[:, None, None]), zt_off, smix, sspan)
         pa = posture_score(za_off[..., list(POSTURE_ANGLES)], c.posture_linear_mix, c.posture_span)
         pt = posture_score(zt_off[..., list(POSTURE_TRUNK)], c.posture_linear_mix, c.posture_span)
         posture = torch.cat([torch.where(on_a[..., None], pa, 1.0), pt], -1).mean(-1)                         # [N, 2]

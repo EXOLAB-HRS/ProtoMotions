@@ -1,0 +1,73 @@
+# 2026-12-21 copy in ProtoMotions gv2t_launch (portable kit) of human-plant-v2 e02 scripts/smoke_check_gv2t.py; RECIPE *_gv2t_all* counts as focus + noshift.
+# 2026-12-21 e02 focus follow-ups: RECIPE *focus* -> [v50_focus] line + knee_landing_focus / head_focus / thorax_focus terms; *noshift* ->
+# [ws344_shift] lines whose arm-shift multiplier decreases (other recipes: no [ws344_shift] line allowed).
+# 2026-12-21 e02_teacher_v54_gv2_targets copy of e01 scripts/smoke_check_ws344.py: RECIPE *gv2t* counts as upper + frontal + ws groups (weight 0, still
+# logged) + NEW sagittal ([v50_sagittal] line, sagittal_targets term); v50/sagittal_* scalars printed.
+# 2026-12-21 e01_workshop_policy_v54_ft copy of e13 scripts/smoke_check_r2.py: RECIPE *ws344* counts as the wsref r2 recipe (same terms / lines).
+# 2026-12-21 e13 r2 copy of scripts/smoke_check.py: RECIPE *wsref_r2* -> [v50_wsgroup] line + ws_arms / ws_trunk / ws_hipfoot terms instead of ws_pose_track.
+# 2026-12-21 e13 copy of e10 scripts/smoke_check.py: RECIPE *wsref* -> [v50_wspose] line + ws_pose_track term, *upfr* counts as upper +
+# frontal; the smoke checkpoint discriminator input must be 777 (26 bodies) and finite.
+# 2026-12-20 e10 copy of e01 scripts/vic/smoke_check.py: + gait_symmetry term; RECIPE (env, exported by teacher_ft_vicab.sh) *upper* -> [v50_upper]
+# line + upper_targets term, *frontal* -> [v50_frontal] line + frontal_targets term; the VIC schedule must stay at alpha 1, beta 0 (continuation).
+# 2026-12-20 VIC copy (output/261220/e01 scripts/vic): + VIC checks (argv[3] = gain log npz): [vic_gain] / [vic] lines, PhysX stiffness
+# read back = written gains, k_p spread over envs > 0 on the sagittal leg joints at the end, VIC rewards logged, actor 79 outputs in the
+# smoke checkpoint, episode length / speed printed for comparison with the teacher smoke. Eval-hook block removed.
+# 2026-12-17 human-plant-v2 e02 copy of e01 scripts/smoke_check.py (+ K10 capture-line check). Earlier header:
+# 2026-12-16 human-plant-v2 e06 copy of human-controller 261216 e06_teacher_v52_consistency/scripts/smoke_check.py (eval hook path disabled).
+"""Smoke result: finite losses, every new log line present, both stages' terms logged, fps, torque at the strength cap."""
+import glob, math, re, sys, numpy as np
+from tensorboard.backend.event_processing import event_accumulator as ea
+S, L = sys.argv[1:3]; G = sys.argv[3] if len(sys.argv) > 3 else None; log = open(L, errors="replace").read(); bad = []
+a = ea.EventAccumulator(sorted(glob.glob(S + "/**/events.out.tfevents*", recursive=True))[-1], size_guidance={ea.SCALARS: 0}); a.Reload(); T = a.Tags()["scalars"]; v = {t: np.array([x.value for x in a.Scalars(t)]) for t in T}
+nan = [t for t in T if not np.isfinite(v[t]).all()]
+if nan: bad.append(f"non-finite scalars {nan[:8]}")
+import os; RC = os.environ.get("RECIPE", ""); UPL, FRL, WSL = "upper" in RC or "upfr" in RC or "gv2t" in RC, "frontal" in RC or "upfr" in RC or "gv2t" in RC, "wsref" in RC or "ws344" in RC or "gv2t" in RC   # e01: ws344 = wsref r2 terms
+SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
+for line in ("[v50_speed] epoch", "[v50_gait] epoch", "[v50_posture] epoch", "[v50_sphere] epoch", "[reward_curriculum] epoch") + (("[v50_upper] epoch",) if UPL else ()) + (("[v50_frontal] epoch",) if FRL else ()) + (("[v50_wspose] epoch", "[v50_wsgroup] epoch", "[v50_wsdof] epoch") if WSL else ()) + (("[v50_sagittal] epoch",) if SAL else ()) + (("[v50_focus] epoch",) if FOC else ()):
+    n = log.count(line); print(f"{line!r}: {n} lines; last: " + (re.findall(re.escape(line) + r".*", log) or ["-"])[-1][:420]); bad += [] if n else [f"missing {line}"]
+if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
+if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
+need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else [])
+for n in need:
+    k = f"env/raw_r/{n}_mean"
+    if k in v: print(f"  raw {n:24s} first {v[k][0]:.3f} last {v[k][-1]:.3f}")
+    else: bad.append(f"missing {k}")
+for k in sorted(T):
+    if re.search(r"fps|amp_region|v50/|reward_curriculum/|unnormalized_amp|episode_length|fallen|discriminator_termination|agent_acc|pos_acc", k): print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+sh = [float(x) for x in re.findall(r"\[ws344_shift\] calls \d+ env-steps \d+ arm-shift multiplier ([\d.]+)", log)]   # e02 focus follow-ups
+print(f"'[ws344_shift]': {len(sh)} lines, multipliers {sh}")
+if NOS and not (len(sh) >= 2 and sh[0] == 1.0 and all(b < a for a, b in zip(sh, sh[1:]))): bad.append(f"arm-shift multiplier not decreasing from 1: {sh}")
+if not NOS and sh: bad.append("[ws344_shift] lines in a recipe without the schedule")
+# ---- VIC (2026-12-20)
+import json, torch
+vg = re.findall(r"\[vic_gain\] epoch (\d+) (.*)", log)
+print(f"'[vic_gain] epoch': {len(vg)} lines")
+if not vg: bad.append("missing [vic_gain] lines")
+else:
+    for ep, rest in (vg[0], vg[len(vg) // 2], vg[-1]): print(f"  vic_gain epoch {ep}: {rest[:600]}")
+    dk = [float(x) for x in re.findall(r"physx_max_abs_diff ([-\d.eE+]+)", vg[-1][1])]
+    if not dk: bad.append("PhysX stiffness read back missing")
+    elif dk[0] > 1e-3 * 150: bad.append(f"PhysX stiffness differs from the written gains by {dk[0]}")
+vj = [json.loads(x) for x in re.findall(r"\[vic\] (\{.*\})", log)]
+if vj and any((x["alpha"], x["beta"]) != (1.0, 0.0) for x in vj): bad.append("VIC schedule left alpha 1 / beta 0 in a continuation")
+if vj: print("  [vic] first", {k: vj[0][k] for k in ("step", "alpha", "beta", "fall_rate", "fall_base", "held_steps")}, "last", {k: vj[-1][k] for k in ("step", "alpha", "beta", "fall_rate", "fall_base", "held_steps")})
+else: bad.append("missing [vic] lines")
+if G:
+    z = np.load(G); kp = z["k_act"].astype(np.float64)                       # [T, N, J] PD stiffness written (k_act log column = k_p)
+    joints = list(z["joints"]); T = len(kp); last = kp[int(0.8 * T):]
+    sd = last.std(1).mean(0); print(f"  gain log: {T} control steps, {kp.shape[1]} envs; k_p spread over envs (mean over the last 20 %):", dict(zip(joints, np.round(sd, 3))))
+    print("  k_p mean first step", dict(zip(joints, np.round(kp[0].mean(0), 2))), "last", dict(zip(joints, np.round(kp[-1].mean(0), 2))))
+    sag = [i for i, j in enumerate(joints) if j[2:] in ("Hip_y", "Knee_y", "Ankle_y")]
+    if not (sd[sag] > 1e-3).all(): bad.append("k_p does not vary over envs at the end of the smoke")
+ck = sorted(glob.glob(S + "/models/*/last.ckpt"))
+if ck:
+    st = torch.load(ck[-1], map_location="cpu", weights_only=False)["model"]
+    no = st["_actor.mu.mlp.4.weight"].shape[0]; ls = st["_actor.logstd"]
+    print(f"  checkpoint actor outputs {no}, log std 59-68 {sorted(set(ls[59:69].tolist()))} 69-78 {sorted(set(ls[69:79].tolist()))}, |w| rows 59-78 {float(st['_actor.mu.mlp.4.weight'][59:].abs().max()):.3g}")
+    if no != 79: bad.append(f"actor outputs {no}")
+    if WSL:
+        di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
+        if di != 777: bad.append(f"discriminator input {di}, expected 777 (26 bodies)")
+else: bad.append("no smoke checkpoint")
+print("SMOKE", "FAILED " + "; ".join(bad) if bad else "PASSED"); sys.stdout.flush()
+sys.exit(bool(bad))
