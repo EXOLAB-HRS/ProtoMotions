@@ -1,4 +1,7 @@
-"""2026-12-21 LSGAN follow-ups (same file): recipes gv2t_all_lsgan_r1 (KIND lsgan) and gv2t_all_lsganlocal_r1 (KIND lsganlocal) count as
+"""2026-12-21 review follow-up (same file): KIND lsganlocalnv (gv2t_all_lsganlocalnv_r1, disc_local_obs without joint velocities,
+input 2 x 87 + 1 = 175); lsgan recipes' grad penalty 5 (was 10); every recipe: discriminator_reward_threshold < 0 and
+discriminator_max_cumulative_bad_transitions >= 2**20 (style-reward termination off), printed.
+2026-12-21 LSGAN follow-ups (same file): recipes gv2t_all_lsgan_r1 (KIND lsgan) and gv2t_all_lsganlocal_r1 (KIND lsganlocal) count as
 "all" (F1 / F2 / F5 checks, AMASS, fresh discriminator); checks: amp_parameters.discriminator_loss lsgan (others bce), F3 = grad penalty
 10 / lr 2.5e-5 / logit wd 0.05, task 0.6 / AMP 0.4 (every recipe), discriminator input = 777 (lsgan) or the compact local observation
 disc_local_obs 2 x 146 + cadence 1 = 293 (lsganlocal: same function / key bodies / frames for the env and the expert reference).
@@ -132,8 +135,9 @@ env, ag, rob = cfg["env"], cfg["agent"], cfg["robot"]; s = dataclasses.asdict(en
 v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # portable: SHA-pinned in pins (v42_check)
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
-VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal")}   # portable launcher: follow-ups only
-LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1")); LOCAL_RECIPE = NAME.endswith("_gv2t_all_lsganlocal_r1")   # 12-21 LSGAN
+VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv")}   # portable launcher: follow-ups only
+LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")); LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1"))   # 12-21 LSGAN
+LOCAL_DOF_VEL = not NAME.endswith("_gv2t_all_lsganlocalnv_r1")                          # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or LSGAN_RECIPE; AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
 STEER_MOD = "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
@@ -244,12 +248,14 @@ _ha = {k: env.reward_components["head_angular_stability"].static_params.get(k) f
 F5 = dict(split=(s["split_score_linear_mix"], s["split_score_span"]), head_angular=(_ha["linear_mix"], _ha["span"]))
 if F5 != (dict(split=(0.5, 8.0), head_angular=(0.5, 8.0)) if ALL_RECIPE else dict(split=(0.0, 8.0), head_angular=(None, None))): raise SystemExit(f"REFUSED: F5 linear slopes {F5}")
 F3 = dict(discriminator_grad_penalty=ag.amp_parameters.discriminator_grad_penalty, discriminator_lr=ag.model.discriminator_optimizer.lr, discriminator_logit_weight_decay=ag.amp_parameters.discriminator_logit_weight_decay)
-F3_WANT = (dict(discriminator_grad_penalty=10.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if LSGAN_RECIPE else dict(discriminator_grad_penalty=20.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if AMPFIX_RECIPE else dict(discriminator_grad_penalty=5.0, discriminator_lr=1e-4, discriminator_logit_weight_decay=0.01))
+F3_WANT = (dict(discriminator_grad_penalty=5.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if LSGAN_RECIPE else dict(discriminator_grad_penalty=20.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if AMPFIX_RECIPE else dict(discriminator_grad_penalty=5.0, discriminator_lr=1e-4, discriminator_logit_weight_decay=0.01))
 if F3 != F3_WANT: raise SystemExit(f"REFUSED: F3 discriminator settings {F3}, expected {F3_WANT}")
 DLOSS = getattr(ag.amp_parameters, "discriminator_loss", "bce")                         # 12-21 LSGAN
 if DLOSS != ("lsgan" if LSGAN_RECIPE else "bce"): raise SystemExit(f"REFUSED: discriminator_loss {DLOSS} for {NAME}")
 if (ag.task_reward_w, ag.amp_parameters.discriminator_reward_w) != (0.6, 0.4): raise SystemExit(f"REFUSED: task / AMP weights {ag.task_reward_w} / {ag.amp_parameters.discriminator_reward_w}, expected 0.6 / 0.4")
-print("discriminator loss", DLOSS, "| task / AMP", ag.task_reward_w, ag.amp_parameters.discriminator_reward_w)
+_thr, _mcb = ag.amp_parameters.discriminator_reward_threshold, ag.amp_parameters.discriminator_max_cumulative_bad_transitions   # review 12-21
+if not (_thr < 0 and _mcb >= 2 ** 20): raise SystemExit(f"REFUSED: style-reward termination must be off (threshold {_thr} < 0, max bad transitions {_mcb} >= 2**20)")
+print("discriminator loss", DLOSS, "| task / AMP", ag.task_reward_w, ag.amp_parameters.discriminator_reward_w, "| style-reward termination off: threshold", _thr, "max bad transitions", _mcb)
 if ALL_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or not getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: all / allnoamp must use AMASS with a fresh discriminator")
 print("F5 linear slopes", F5, "| F3 discriminator", F3, "| fresh discriminator by recipe", getattr(m, "FRESH_DISCRIMINATOR", False))
 if (rob.number_of_actions, ag.model.actor.num_out, ag.model.actor.mu_model.num_out) != (59, 79, 79) or NOUT != 79: raise SystemExit(f"REFUSED: actor outputs {ag.model.actor.num_out}")
@@ -276,10 +282,11 @@ if LOCAL_RECIPE:                                                                
     if _eo.compute_func is not _al.compute_amp_local_obs_from_state or _ro.compute_func is not _al.compute_amp_local_obs_from_motion_lib: raise SystemExit("REFUSED: disc_local_obs functions")
     _kb = [bodies[i] for i in _eo.static_params["key_body_ids"]]
     if _kb != list(_al.HUMAN_MODEL_V5_KEY_BODIES) or _eo.static_params["key_body_ids"] != _ro.static_params["key_body_ids"] or _eo.static_params["num_frames"] != 2 or _ro.static_params["num_frames"] != 2: raise SystemExit(f"REFUSED: disc_local_obs key bodies {_kb} / frames")
+    if _eo.static_params.get("include_dof_vel") is not LOCAL_DOF_VEL or _ro.static_params.get("include_dof_vel") is not LOCAL_DOF_VEL: raise SystemExit(f"REFUSED: disc_local_obs include_dof_vel env {_eo.static_params.get('include_dof_vel')} / expert {_ro.static_params.get('include_dof_vel')}, expected {LOCAL_DOF_VEL}")
     if list(ag.model.discriminator.in_keys) != ["disc_local_obs", "cadence_cond"] or any(list(x.in_keys) != ["disc_local_obs", "cadence_cond"] for x in ag.model.discriminator.models): raise SystemExit(f"REFUSED: discriminator in_keys {ag.model.discriminator.in_keys}")
-    disc = list(_eo.static_params["key_body_ids"]); DISC_IN = 2 * _al.amp_local_frame_dim(len(rob.kinematic_info.dof_names), len(_kb)) + 1
-    if DISC_IN != 293: raise SystemExit(f"REFUSED: local discriminator input {DISC_IN}, expected 293")
-    print("disc_local_obs: key bodies", _kb, "| frames 2 | input", DISC_IN)
+    disc = list(_eo.static_params["key_body_ids"]); DISC_IN = 2 * _al.amp_local_frame_dim(len(rob.kinematic_info.dof_names), len(_kb), LOCAL_DOF_VEL) + 1
+    if DISC_IN != (293 if LOCAL_DOF_VEL else 175): raise SystemExit(f"REFUSED: local discriminator input {DISC_IN}, expected {293 if LOCAL_DOF_VEL else 175}")
+    print("disc_local_obs: key bodies", _kb, "| frames 2 | joint velocities", LOCAL_DOF_VEL, "| input", DISC_IN)
 else:
     disc = env.observation_components["disc_coords_obs"].static_params["body_ids"]
     DISC_WANT = [i for i, b in enumerate(bodies) if b not in ("Torso", "Spine", "Chest", "Neck", "L_Thorax", "R_Thorax", "L_Shoulder", "R_Shoulder")] if NOTWIST else list(range(26))
@@ -288,7 +295,7 @@ else:
 FRESH_DISC = pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name or bool(getattr(m, "FRESH_DISCRIMINATOR", False))   # pack differs or recipe asks
 print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
 out = dict(experiment=EXP, recipe=NAME, parent_run=str(a.parent_run) if a.parent_run else None, parent_ckpt=str(pck) if a.parent_ckpt else None, parent_checkpoint_sha256=pman.get("checkpoint_sha256"), pm_commit=subprocess.check_output(["git", "-C", str(PM), "rev-parse", "HEAD"], text=True).strip(), k10=k10, weights=w, stage2=cur["stage2_terms"], curriculum=cur, steering=s, task_reward_w=ag.task_reward_w, amp=dataclasses.asdict(ag.amp_parameters), desync=ag.desync_initial_timeouts,
-           discriminator_bodies=[bodies[i] for i in disc], discriminator_input=DISC_IN, discriminator_loss=DLOSS, discriminator_obs="disc_local_obs" if LOCAL_RECIPE else "disc_coords_obs", ws_weight_share=_ws_share, actor_outputs=ag.model.actor.num_out, actor_logstd=ag.model.actor.actor_logstd, actor_logstd_slices=ag.model.actor.logstd_slices, vic_rewards=VW, vic_diff_from_v42=vdiff, steering_class=type(st_cfg).__name__, pins={k: [str(f), h] for k, (f, h) in pins.items()}, ws344=dict(adapter=_adapt, map=str(_map), map_sha256=sha(_map)), human_weight_share=_h_share, motion_tag=m.MOTION_TAG, focus_weights={k: w.get(k) for k in FW} if FOCUS_RECIPE else None, arm_shift_schedule=SHIFT_SCHED, f5=F5, f3=F3, fresh_discriminator=None, thorax_x=[ci["L_Thorax_x"].stiffness, ci["L_Thorax_x"].damping], envs=a.envs, batch=a.batch, steps=a.steps, seed=a.seed, physics_hz=240, solver_iterations=4)
+           discriminator_bodies=[bodies[i] for i in disc], discriminator_input=DISC_IN, discriminator_loss=DLOSS, discriminator_obs="disc_local_obs" if LOCAL_RECIPE else "disc_coords_obs", disc_local_include_dof_vel=LOCAL_DOF_VEL if LOCAL_RECIPE else None, ws_weight_share=_ws_share, actor_outputs=ag.model.actor.num_out, actor_logstd=ag.model.actor.actor_logstd, actor_logstd_slices=ag.model.actor.logstd_slices, vic_rewards=VW, vic_diff_from_v42=vdiff, steering_class=type(st_cfg).__name__, pins={k: [str(f), h] for k, (f, h) in pins.items()}, ws344=dict(adapter=_adapt, map=str(_map), map_sha256=sha(_map)), human_weight_share=_h_share, motion_tag=m.MOTION_TAG, focus_weights={k: w.get(k) for k in FW} if FOCUS_RECIPE else None, arm_shift_schedule=SHIFT_SCHED, f5=F5, f3=F3, fresh_discriminator=None, thorax_x=[ci["L_Thorax_x"].stiffness, ci["L_Thorax_x"].damping], envs=a.envs, batch=a.batch, steps=a.steps, seed=a.seed, physics_hz=240, solver_iterations=4)
 out["fresh_discriminator"] = FRESH_DISC
 if a.json: a.json.write_text(json.dumps(out, indent=1, default=str) + "\n")
 print("terms (weight, stage):", ", ".join(f"{k} {v:g} s{2 if k in cur['stage2_terms'] else 1}" for k, v in w.items())); print("arm / head ON in both stages:", {k: w[k] for k in cur["protected_terms"]})

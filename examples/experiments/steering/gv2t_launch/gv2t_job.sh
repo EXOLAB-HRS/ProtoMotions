@@ -3,7 +3,7 @@
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
 # site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
 # KIND: all (A, gv2t_all_r1) | allnoamp (B) | focus (C, + VARIANT ws|amass) | focusns (+ VARIANT) | allnotwist (D). E = all + SEED 3203.
-#       lsgan (gv2t_all_lsgan_r1: A + LSGAN discriminator) | lsganlocal (gv2t_all_lsganlocal_r1: + compact 2-frame local disc obs); AMASS.
+#       lsgan (gv2t_all_lsgan_r1: A + LSGAN discriminator) | lsganlocal (gv2t_all_lsganlocal_r1: + compact 2-frame local disc obs) | lsganlocalnv (same without joint velocities); AMASS.
 # MODE=check   CPU launcher check of every recipe / pack combo.
 # MODE=smoke   check + smokes (256 env, 0.5M) of SMOKE_KINDS in sequence (default "all allnoamp focus allnotwist"; focus = ws pack),
 #              then (FOOTPRINT=1, default) the main-size footprint: one gv2t_all_r1 process (2048 env, batch 8192, FP_EPOCHS1 = 20
@@ -40,10 +40,10 @@ PORT0=$(( 20000 + (J % 500) * 64 + RANDOM % 32 ))                          # fal
 free_port() {   # $1 index: a port the OS reports free now (node-independent), else the fallback PORT0 + index
   local p; p=$($PY -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])" 2>/dev/null); echo ${p:-$(( PORT0 + $1 ))}; }
 res() { free -h | head -3; swapon --show --noheadings; [[ -n ${SLURM_JOB_ID:-} ]] && nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader; true; }
-recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;; lsgan|lsganlocal) echo ${r}_all_$1_r1;;
+recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;; lsgan|lsganlocal|lsganlocalnv) echo ${r}_all_$1_r1;;
   focus|focusns) r=${r}_focus; [[ $1 == focusns ]] && r=${r}_noshift; [[ $2 == amass ]] && r=${r}_amass; echo ${r}_r1;; *) echo "BAD_KIND_$1";; esac; }
-pack_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal) echo amass;; *) echo $2;; esac; }
-tag_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
+pack_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv) echo amass;; *) echo $2;; esac; }
+tag_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
 
 isolate() {   # $1 = run dir, $2 = process index: private caches and port so concurrent processes do not collide
   local RT=$1/runtime; mkdir -p $RT/xdg_cache $RT/inductor $RT/triton $RT/cuda_cache $RT/tmp $1/logs
@@ -107,7 +107,7 @@ multi() {   # $1 out root, $2 steps, $3 envs, $4 batch, $5 tsv (sampler) or "", 
 
 echo "resources before"; res
 PT=${PTAG:-ws344e1071}
-COMBOS=("all amass" "allnoamp amass" "allnotwist amass" "lsgan amass" "lsganlocal amass" "focus ws" "focus amass" "focusns ws" "focusns amass")
+COMBOS=("all amass" "allnoamp amass" "allnotwist amass" "lsgan amass" "lsganlocal amass" "lsganlocalnv amass" "focus ws" "focus amass" "focusns ws" "focusns amass")
 if [[ $MODE == check || $MODE == smoke ]]; then
   for kv in "${COMBOS[@]}"; do set -- $kv; check_one $1 $2 ft-$PT-to-$(tag_of $1 $2)-r1-s$SEED $V || exit 3; done
   if [[ $MODE == smoke ]]; then
@@ -131,7 +131,7 @@ if [[ $MODE == check || $MODE == smoke ]]; then
   fi
 elif [[ $MODE == main ]]; then
   [[ $INIT_GIVEN == 11 ]] || die "MODE=main needs INIT_CKPT and INIT_SHA (the chosen checkpoint)"
-  KD=${KIND:?KIND all | allnoamp | allnotwist | lsgan | lsganlocal | focus | focusns}; VA=${VARIANT:-ws}
+  KD=${KIND:?KIND all | allnoamp | allnotwist | lsgan | lsganlocal | lsganlocalnv | focus | focusns}; VA=${VARIANT:-ws}
   multi $OUT_ROOT $STEPS 2048 8192 "" "$KD:$VA:$SEED" || exit 3
 elif [[ $MODE == multi ]]; then
   [[ $INIT_GIVEN == 11 ]] || die "MODE=multi needs INIT_CKPT and INIT_SHA (the chosen checkpoint)"

@@ -68,7 +68,7 @@ if ck:
     if no != 79: bad.append(f"actor outputs {no}")
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
-        want_di = 537 if "notwist" in RC else 293 if "lsganlocal" in RC else 777                     # kit: D drops 8 trunk / girdle bodies; lsganlocal = 2 x 146 + 1
+        want_di = 537 if "notwist" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1
         if di != want_di: bad.append(f"discriminator input {di}, expected {want_di}")
 else: bad.append("no smoke checkpoint")
 print("SMOKE", "FAILED " + "; ".join(bad) if bad else "PASSED"); sys.stdout.flush()

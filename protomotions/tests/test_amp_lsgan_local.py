@@ -298,3 +298,31 @@ def test_key_bodies_of_human_model_v5():
     assert amp_local.key_body_ids_from_names(names) == KEYS
     with pytest.raises(ValueError):
         amp_local.key_body_ids_from_names(names[:10])
+
+
+# ------------------------------------------------------------------- 4. review follow-up: option without joint velocities
+def test_local_obs_without_dof_vel():
+    cur, hist = _rand_state()
+    full = amp_local.compute_amp_local_obs_from_state(**cur, **hist, key_body_ids=KEYS, num_frames=2)
+    nv = amp_local.compute_amp_local_obs_from_state(**cur, **hist, key_body_ids=KEYS, num_frames=2, include_dof_vel=False)
+    assert amp_local.amp_local_frame_dim(59, 5, include_dof_vel=False) == 87 and nv.shape == (6, 174)
+    drop = lambda f: torch.cat([f[:, :72], f[:, 131:]], -1)                  # full frame minus its 59 dof_vel columns
+    assert torch.equal(nv, torch.cat([drop(full[:, :146]), drop(full[:, 146:])], -1))
+
+
+def test_agent_expert_parity_without_dof_vel(motion_lib):
+    dt, n = 1.0 / 30.0, 8
+    g = torch.Generator().manual_seed(9)
+    ids = torch.randint(0, motion_lib.num_motions(), (n,), generator=g)
+    times = motion_lib.motion_lengths[ids] * (0.1 + 0.8 * torch.rand(n, generator=g))
+    e = amp_local.compute_amp_local_obs_from_motion_lib(motion_lib, ids, times, dt=dt, key_body_ids=KEYS, include_dof_vel=False)
+    s0, s1 = motion_lib.get_motion_state(ids, times), motion_lib.get_motion_state(ids, (times - dt).clamp(min=0.0))
+    h = lambda f: getattr(s1, f).unsqueeze(1)
+    a = amp_local.compute_amp_local_obs_from_state(
+        rigid_body_pos=s0.rigid_body_pos, rigid_body_rot=s0.rigid_body_rot, rigid_body_vel=s0.rigid_body_vel,
+        rigid_body_ang_vel=s0.rigid_body_ang_vel, dof_pos=s0.dof_pos, dof_vel=s0.dof_vel, ground_heights=torch.zeros(n),
+        historical_rigid_body_pos=h("rigid_body_pos"), historical_rigid_body_rot=h("rigid_body_rot"),
+        historical_rigid_body_vel=h("rigid_body_vel"), historical_rigid_body_ang_vel=h("rigid_body_ang_vel"),
+        historical_dof_pos=h("dof_pos"), historical_dof_vel=h("dof_vel"), historical_ground_heights=torch.zeros(n, 1),
+        key_body_ids=KEYS, include_dof_vel=False)
+    assert e.shape == (n, 174) and torch.equal(a, e)
