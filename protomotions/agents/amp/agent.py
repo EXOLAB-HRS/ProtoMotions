@@ -101,6 +101,9 @@ class AMP(PPO):
         )
         self._region_key = getattr(self.config.amp_parameters, "region_weight_key", None)
         self._region_mean = None                                   # running style reward of well-covered commands
+        self._disc_loss = getattr(self.config.amp_parameters, "discriminator_loss", "bce")   # 2026-12-21: "bce" | "lsgan"
+        if self._disc_loss not in ("bce", "lsgan"):
+            raise ValueError(f"amp_parameters.discriminator_loss {self._disc_loss!r}: expected 'bce' or 'lsgan'")
         if self.config.normalize_rewards:
             self.running_amp_reward_norm = RewardRunningMeanStd(
                 shape=(1,),
@@ -334,7 +337,7 @@ class AMP(PPO):
         disc_logits = self.discriminator(next_obs_td)[
             self.discriminator.config.out_keys[0]
         ]
-        amp_rewards = self.discriminator.compute_disc_reward(disc_logits).flatten()
+        amp_rewards = self.discriminator.compute_disc_reward(disc_logits, loss_type=self._disc_loss).flatten()
         bad_transition = (
             amp_rewards < self.config.amp_parameters.discriminator_reward_threshold
         )
@@ -564,18 +567,28 @@ class AMP(PPO):
                 self.discriminator.config.out_keys[0]
             ]
 
-        expert_loss = -torch.nn.functional.logsigmoid(expert_logits).mean()
+        # Per-sample losses (2026-12-21 option amp_parameters.discriminator_loss):
+        #   bce   (default, unchanged): expert -log sigmoid(d), agent / replay / negative softplus(d) = -log(1 - sigmoid(d))
+        #   lsgan (Peng et al. 2021 AMP): expert (d - 1)^2, agent / replay / negative (d + 1)^2 (least-squares targets +1 / -1)
+        # The region weighting, the 0.5 averaging, the gradient penalty (on expert samples) and both weight decays are the same.
+        if self._disc_loss == "lsgan":
+            pos_fn = lambda d: (d - 1.0).pow(2)
+            neg_fn = lambda d: (d + 1.0).pow(2)
+        else:
+            pos_fn = lambda d: -torch.nn.functional.logsigmoid(d)
+            neg_fn = torch.nn.functional.softplus
+        expert_loss = pos_fn(expert_logits).mean()
         if self._region_key is not None:
             def weighted(logits, w):
                 w = w[: logits.shape[0]]
-                return (w * torch.nn.functional.softplus(logits).flatten()).sum() / w.sum().clamp_min(1e-6)
+                return (w * neg_fn(logits).flatten()).sum() / w.sum().clamp_min(1e-6)
             unlabeled_loss = weighted(agent_logits, batch_dict["region_w_current"])
             replay_loss = weighted(replay_logits, batch_dict["region_w_stored"])
         else:
-            unlabeled_loss = torch.nn.functional.softplus(agent_logits).mean()
-            replay_loss = torch.nn.functional.softplus(replay_logits).mean()
+            unlabeled_loss = neg_fn(agent_logits).mean()
+            replay_loss = neg_fn(replay_logits).mean()
         if self.config.amp_parameters.conditional_discriminator:
-            neg_loss = torch.nn.functional.softplus(negative_expert_logits).mean()
+            neg_loss = neg_fn(negative_expert_logits).mean()
 
         if self.config.amp_parameters.conditional_discriminator:
             neg_loss = 0.5 * (unlabeled_loss + replay_loss + neg_loss)
@@ -645,6 +658,11 @@ class AMP(PPO):
                 "discriminator/agent_logit_mean": agent_logits.detach().mean(),
                 "discriminator/replay_logit_mean": replay_logits.detach().mean(),
             }
+            if self._disc_loss == "lsgan":                       # reward scale of the samples just judged, r in [0, 1]
+                log_dict["discriminator/agent_reward_mean"] = self.discriminator.compute_disc_reward(
+                    agent_logits.detach(), loss_type="lsgan").mean()
+                log_dict["discriminator/expert_reward_mean"] = self.discriminator.compute_disc_reward(
+                    expert_logits.detach(), loss_type="lsgan").mean()
             if self.config.amp_parameters.conditional_discriminator:
                 log_dict["discriminator/negative_expert_logit_mean"] = (
                     negative_expert_logits.detach().mean()

@@ -81,20 +81,27 @@ class Discriminator(TensorDictModuleBase):
         return tensordict
 
     def compute_disc_reward(
-        self, disc_logits: torch.Tensor, eps: float = 1e-4
+        self, disc_logits: torch.Tensor, eps: float = 1e-4, loss_type: str = "bce"
     ) -> torch.Tensor:
         """Compute style reward from discriminator logits.
 
-        Converts discriminator logits to reward using negative log probability.
+        bce (default): r = -log(max(1 - sigmoid(d), eps)), in [0, -log eps].
+        lsgan (Peng et al. 2021 AMP, 2026-12-21 option): r = max(0, 1 - 0.25 (d - 1)^2), in [0, 1]
+        (d = +1 expert target -> 1, d = -1 agent target -> 0).
         Higher reward means motion is more similar to reference data.
 
         Args:
-            disc_logits: Discriminator logits.
-            eps: Small constant for numerical stability.
+            disc_logits: Discriminator logits (outputs d).
+            eps: Small constant for numerical stability (bce only).
+            loss_type: "bce" or "lsgan" (amp_parameters.discriminator_loss).
 
         Returns:
             Style rewards for each sample (higher = more reference-like).
         """
+        if loss_type == "lsgan":
+            return torch.clamp(1.0 - 0.25 * (disc_logits - 1.0).pow(2), min=0.0)
+        if loss_type != "bce":
+            raise ValueError(f"discriminator loss {loss_type!r}: expected 'bce' or 'lsgan'")
         prob = 1 / (1 + torch.exp(-disc_logits))
         reward = -torch.log(torch.clamp(1 - prob, min=eps))
         return reward

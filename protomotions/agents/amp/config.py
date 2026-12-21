@@ -90,6 +90,17 @@ class AMPParametersConfig:
         metadata={"help": "Maximum size of discriminator replay buffer.", "min": 1}
     )
 
+    # 2026-12-21 (gv2t LSGAN option): "bce" (default, unchanged) = binary cross-entropy, reward -log(1 - sigmoid(d));
+    # "lsgan" = Peng et al. 2021 AMP least squares, loss E_expert[(d - 1)^2] + E_agent/replay[(d + 1)^2] (same 0.5 averaging,
+    # region weighting, grad penalty on expert samples and weight decays as bce), reward max(0, 1 - 0.25 (d - 1)^2) in [0, 1].
+    discriminator_loss: str = field(
+        default="bce",
+        metadata={"help": "Discriminator loss / reward form: 'bce' (default) or 'lsgan' (Peng et al. 2021)."}
+    )
+
+    # Termination: a transition is 'bad' when its UNNORMALISED style reward (before region weighting and reward normalisation)
+    # is below this value, on the scale of discriminator_loss: bce reward in [0, -log 1e-4 = 9.2], lsgan reward in [0, 1].
+    # A value <= 0 never triggers (the reward is >= 0).
     discriminator_reward_threshold: float = field(
         default=0.05,
         metadata={"help": "Threshold for discriminator reward termination.", "min": 0.0, "max": 1.0}

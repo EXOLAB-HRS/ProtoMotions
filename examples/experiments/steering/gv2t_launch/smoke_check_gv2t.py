@@ -1,3 +1,4 @@
+# 2026-12-21 LSGAN follow-ups: RECIPE *lsganlocal* -> discriminator input 293 (compact local obs); *_gv2t_all_lsgan* counts as all.
 # 2026-12-21 copy in ProtoMotions gv2t_launch (portable kit) of human-plant-v2 e02 scripts/smoke_check_gv2t.py; RECIPE *_gv2t_all* counts as focus + noshift.
 # 2026-12-21 e02 focus follow-ups: RECIPE *focus* -> [v50_focus] line + knee_landing_focus / head_focus / thorax_focus terms; *noshift* ->
 # [ws344_shift] lines whose arm-shift multiplier decreases (other recipes: no [ws344_shift] line allowed).
@@ -67,7 +68,7 @@ if ck:
     if no != 79: bad.append(f"actor outputs {no}")
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
-        want_di = 537 if "notwist" in RC else 777                                                    # kit: D drops 8 trunk / girdle bodies
+        want_di = 537 if "notwist" in RC else 293 if "lsganlocal" in RC else 777                     # kit: D drops 8 trunk / girdle bodies; lsganlocal = 2 x 146 + 1
         if di != want_di: bad.append(f"discriminator input {di}, expected {want_di}")
 else: bad.append("no smoke checkpoint")
 print("SMOKE", "FAILED " + "; ".join(bad) if bad else "PASSED"); sys.stdout.flush()

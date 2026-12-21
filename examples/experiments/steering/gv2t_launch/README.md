@@ -33,13 +33,42 @@ Fixes:
 | D | allnotwist | gv2t_allnotwist_r1 | A + discriminator without Torso, Spine, Chest, Neck, L/R Thorax, L/R Shoulder (= v5.0 AMASS DISC_DROP) | AMASS, fresh | 537 (18 bodies) |
 | E | all, SEED=3203 | gv2t_all_r1 | A with another seed | AMASS, fresh | 777 |
 | - | focusns | gv2t_focus_noshift_r1 | F1 + F2 | VARIANT ws / amass | 777 |
+| L1 | lsgan | gv2t_all_lsgan_r1 | A with the LSGAN discriminator (grad penalty 10) | AMASS, fresh | 777 |
+| L2 | lsganlocal | gv2t_all_lsganlocal_r1 | L1 + compact 2-frame local discriminator observation | AMASS, fresh | 293 |
 
 The launcher (`launch_gv2t.py check`) refuses any other weight, F-setting, pack / label / cell combination or input SHA.
+
+## LSGAN follow-ups (L1 lsgan, L2 lsganlocal; 2026-12-21)
+
+Why: in the running gv2t runs the BCE discriminator saturates (agent_acc 0.986-0.994) and the BCE style reward
+-log(1 - sigmoid(d)) = softplus(d) is ~0 for the agent (unnormalised AMP reward 0.03-0.07) even with grad penalty 20, lr 2.5e-5,
+logit weight decay 0.05. Task 0.6 / AMP 0.4 unchanged.
+- `amp_parameters.discriminator_loss` = `"bce"` (default, byte-identical to before) | `"lsgan"` (Peng et al. 2021 AMP). With d the
+  discriminator output and w the region weight of a sample:
+  class loss = 0.5 (E_expert[(d - 1)^2] + 0.5 (E_w,agent[(d + 1)^2] + E_w,replay[(d + 1)^2])) (BCE: -log sigmoid(d) and softplus(d) in
+  the same places), + grad penalty w_gp E_expert[||grad d||^2] on the normalised expert input + weight decays, both as for BCE;
+  style reward r = max(0, 1 - 0.25 (d - 1)^2) in [0, 1] (d = +1 -> 1, d = -1 -> 0). Accuracies still count d > 0 as expert; LSGAN adds
+  `discriminator/agent_reward_mean` and `expert_reward_mean`. `discriminator_reward_threshold` compares the unnormalised reward on the
+  loss's own scale (LSGAN [0, 1]); it is -1 (off) in these recipes. Peng writes the penalty as (w_gp / 2) E||grad||^2 on an un-halved
+  class loss; our 10 therefore weighs the penalty 4 x more against the class loss than Peng's w_gp 10 would.
+- L2 discriminator observation `disc_local_obs` (`protomotions/envs/obs/amp_local.py`), per frame: root height 1, root rotation in the
+  heading frame (tan-norm) 6, root linear velocity 3 and angular velocity 3 in the heading frame, 59 joint positions, 59 joint
+  velocities, Head / L_Hand / R_Hand / L_Ankle / R_Ankle positions relative to the root in the heading frame 15 = 146; frames = current
+  state and the previous control step: 292, + cadence condition 1 = 293 inputs (777 before). Agent side: env state + state history
+  index 0; expert side: motion lib at t and t - dt; both through the same per-frame function (CPU test: torch.equal on 12 AMASS frames).
+  It replaces `disc_coords_obs` in the env, the model inputs and the expert reference; the disc critic is unchanged.
+- Launcher checks: discriminator_loss (lsgan for L1 / L2, bce for every other recipe), F3 = 10 / 2.5e-5 / 0.05, task 0.6 / AMP 0.4
+  (every recipe), F1 / F2 / F5 as all, AMASS + fresh discriminator, input 777 / 293, L2 key bodies and frames identical for env and
+  expert. Tests: `protomotions/tests/test_amp_lsgan_local.py` (CPU).
+```
+SITE_ENV=~/gv2t_site.env MODE=main KIND=lsganlocal PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
+SITE_ENV=~/gv2t_site.env MODE=multi RUNS="lsgan lsganlocal" PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
+```
 
 ## Evaluation of a trained run (no agent)
 
 Tools that rebuild the env from `resolved_configs.pt` without an agent (gait_val rollouts, MC+CB rollouts, videos) have no
-training-step clock. For recipes with the arm-shift schedule (A all, B allnoamp, D allnotwist, E, focusns) they MUST set
+training-step clock. For recipes with the arm-shift schedule (A all, B allnoamp, D allnotwist, E, L1 lsgan, L2 lsganlocal, focusns) they MUST set
 `HC_WS_ARM_SHIFT_MULT` to the multiplier the checkpoint was trained to: `HC_WS_ARM_SHIFT_MULT=0` for any checkpoint past 15M
 transitions (epoch >= 229 at 2048 envs); for an earlier checkpoint `1 - transitions / 15e6`. Without it the adapter raises
 (it never falls back to the full shift). C (focus) and other recipes without the schedule ignore the variable (full shift, as
