@@ -66,7 +66,8 @@ def _dev(path: str, device, dtype=torch.float32) -> dict:
                            lo=t(m["old_target_lo"]), hi=t(m["old_target_hi"]), new_lo=t(m["new_target_lo"]), new_hi=t(m["new_target_hi"]),
                            shifted=t(m["old_target_shift"]) != 0, ramp_s=float(m["arm_ramp_s"]), atanh_limit=float(m["atanh_limit"]),
                            n_new=len(m["new_dof_names"]), calls=0, n=torch.zeros((), device=device), clip=torch.zeros(len(m["new_dof_names"]), device=device),
-                           any_clip=torch.zeros((), device=device), names=m["new_dof_names"])
+                           any_clip=torch.zeros((), device=device), names=m["new_dof_names"],
+                           moving=~torch.tensor(m.get("new_locked", [False] * len(m["new_dof_names"])), device=device))
     return _CACHE[key]
 
 
@@ -148,11 +149,13 @@ def clip_new(q: Tensor, map_file: str) -> Tensor:
     d = _dev(map_file, q.device, q.dtype)
     out = torch.minimum(torch.maximum(q, d["new_lo"]), d["new_hi"])
     hit = (out != q)
-    d["n"] += q.shape[0]; d["clip"] += hit.sum(0).to(d["clip"].dtype); d["any_clip"] += hit.any(-1).sum().to(d["clip"].dtype)
+    d["n"] += q.shape[0]; d["clip"] += hit.sum(0).to(d["clip"].dtype)
+    d["any_clip"] += hit[:, d["moving"]].any(-1).sum().to(d["clip"].dtype)       # 12-21: locked v5 DOFs (range +-0.5 deg) left out
     d["calls"] += 1
     if d["calls"] % 480 == 0:
-        n = float(d["n"]); fr = (d["clip"] / n).tolist(); top = sorted(zip(fr, d["names"]), reverse=True)[:6]
-        print(f"[ws344_clip] calls {d['calls']} env-steps {int(n)} any-DOF clipped {float(d['any_clip']) / n:.4f} top " + " ".join(f"{nm} {f:.4f}" for f, nm in top), flush=True)
+        n = float(d["n"]); fr = (d["clip"] / n).tolist(); mv = d["moving"].tolist()
+        top = sorted(((f, nm) for f, nm, k in zip(fr, d["names"], mv) if k), reverse=True)[:6]
+        print(f"[ws344_clip] calls {d['calls']} env-steps {int(n)} any moving DOF clipped {float(d['any_clip']) / n:.4f} top " + " ".join(f"{nm} {f:.4f}" for f, nm in top), flush=True)
     return out
 
 
