@@ -128,8 +128,8 @@ env, ag, rob = cfg["env"], cfg["agent"], cfg["robot"]; s = dataclasses.asdict(en
 v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # portable: SHA-pinned in pins (v42_check)
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
-VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp")}   # portable launcher: follow-ups only
-ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1")); AMPFIX_RECIPE = NAME.endswith("_gv2t_all_r1")
+VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist")}   # portable launcher: follow-ups only
+ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
 STEER_MOD = "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
 if NAME not in VIC_NAMES: raise SystemExit(f"REFUSED: this VIC launcher runs {sorted(VIC_NAMES)} only")
@@ -257,7 +257,9 @@ _map = m.MAP_FILE; print("ws344 adapter", _adapt, "| map", _map, sha(_map)[:16],
 if list(rob.kinematic_info.dof_names) != _wa.load_map(_map)["new_dof_names"]: raise SystemExit("REFUSED: v5.4 DOF order differs from the map")
 print("parent checkpoint", pck, (pman.get("checkpoint_sha256") or "")[:16])
 ci = rob.control.control_info; bodies = list(rob.kinematic_info.body_names); disc = env.observation_components["disc_coords_obs"].static_params["body_ids"]
-assert list(disc) == list(range(26)) and len(bodies) == 26 and disc == ag.reference_obs_components["disc_coords_obs"].static_params["body_ids"]      # e13: whole body
+NOTWIST = NAME.endswith("_gv2t_allnotwist_r1")                                     # D: trunk / girdle bodies out of the discriminator
+DISC_WANT = [i for i, b in enumerate(bodies) if b not in ("Torso", "Spine", "Chest", "Neck", "L_Thorax", "R_Thorax", "L_Shoulder", "R_Shoulder")] if NOTWIST else list(range(26))
+assert list(disc) == DISC_WANT and len(bodies) == 26 and disc == ag.reference_obs_components["disc_coords_obs"].static_params["body_ids"], (disc, DISC_WANT)
 DISC_IN_PARENT, DISC_IN = (15 * 26 - 2) * 2 + 1, (15 * len(disc) - 2) * 2 + 1     # e02: parent ws344 = whole body (777) too
 FRESH_DISC = pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name or bool(getattr(m, "FRESH_DISCRIMINATOR", False))   # pack differs or recipe asks
 print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
@@ -278,7 +280,7 @@ if a.parent_run:                                                        # teache
         for k in ("actor_optimizer", "critic_optimizer", "discriminator_optimizer", "disc_critic_optimizer"): st[k]["state"] = {}
         for k in ("adaptive_lr", "adv_mean_ema", "adv_std_ema"): st.pop(k, None)
         md = st["model"]
-        if md["_discriminator.models.0.mlp.0.weight"].shape[1] != DISC_IN_PARENT or DISC_IN != DISC_IN_PARENT: raise SystemExit(f"REFUSED: discriminator input parent {md['_discriminator.models.0.mlp.0.weight'].shape[1]} / recipe {DISC_IN}, expected {DISC_IN_PARENT}")
+        if md["_discriminator.models.0.mlp.0.weight"].shape[1] != DISC_IN_PARENT or (DISC_IN != DISC_IN_PARENT and not FRESH_DISC): raise SystemExit(f"REFUSED: discriminator input parent {md['_discriminator.models.0.mlp.0.weight'].shape[1]} / recipe {DISC_IN}, expected {DISC_IN_PARENT}")
         if FRESH_DISC:                                                        # e02 gv2t_amass: same input, other real data -> fresh discriminator
             g = torch.Generator().manual_seed(a.seed)
             for k in [k for k in md if k.startswith("_discriminator.")]:

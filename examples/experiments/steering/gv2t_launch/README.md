@@ -1,0 +1,70 @@
+# gv2t follow-up fine-tunes: portable launch kit (2026-12-21)
+
+Candidate runs, no version name. Origin: human-plant-v2 `output/261221/e02_teacher_v54_gv2_targets` (gv2t fine-tunes of the
+workshop-policy continuation on `human_model_v5_4`). Body, commands, critic inputs, ws344 I/O adapter and actor (2048-1024, 79
+outputs, VIC A+B ended) are those of the gv2t runs. Task 0.6 / AMP 0.4 in every recipe.
+
+## Recipes (`examples/experiments/steering/mlp_human_model_v5_tc_walk33_v54_ft_gv2t_*.py`)
+
+Common task terms (weight): heading 0.3, head_roll_stability 0.15, head_angular_stability 0.15, speed_tracking 1.0,
+cadence_tracking 0.8, cadence_phase_contact 0.1, vic_upper_prior 0.3, trunk_posture 0.3, human_angles 1.5, human_moments 0.5,
+ground_force 0.4, knee_landing 0.2, step_width 0.3, elbow_flexion 0.3, posture_means 1.6, gait_symmetry 0.3, vic_imp_prior 0.1,
+vic_cocontraction 0.03, ws_arms / ws_trunk / ws_hipfoot 0 (logged only), upper_targets 2.6, frontal_targets 1.2,
+sagittal_targets 2.2. Sum 14.33.
+
+Fixes:
+- **F1 focus terms** (`protomotions/envs/control/human_target_focus.py`), protected: knee_landing_focus 1.0 (knee_loading_peak,
+  knee_at_landing), head_focus 1.0 (head_pitch_rom, head_roll_rom), thorax_focus 0.6 (thorax_tilt_rom, thorax_lean_mean). Same z
+  as the parent term; per feature 0.5 K(z) + 0.5 clamp(1 - |z| / 8, 0, 1). Task sum 14.33 -> 16.93.
+- **F2 arm shift ramp**: ws344 adapter option `ws_arm_shift_scale_schedule` = 15M: the workshop-kit arm shift (L_Shoulder_x -38 deg,
+  R_Shoulder_x +62 deg) times 1 -> 0 linearly over the first 15M training transitions. Clock = the agent's `step_count` (all
+  ranks and envs; saved in every checkpoint): a resumed run continues the ramp, evaluation rollouts do not advance it, a fork from
+  another run restarts it at 0 (the launcher sets step_count 0).
+- **F5 linear slopes**: `split_score_linear_mix` 0.5 / `split_score_span` 8 (human_angles, human_moments, trunk_posture) and
+  head_angular_stability `linear_mix` 0.5 / `span` 8: (1 - m) K + m clamp(1 - |z| / span, 0, 1). Defaults 0 = unchanged.
+- **F3 ampfix**: AMP pack AMASS (`amass_pack_v50_r3_nosoft`), discriminator always fresh, grad penalty 5 -> 20, discriminator lr
+  1e-4 -> 2.5e-5 (also written into the forked optimizer state), logit weight decay 0.01 -> 0.05.
+
+| id | KIND | recipe | content | AMP pack | disc input |
+|---|---|---|---|---|---|
+| A | all | gv2t_all_r1 | F1 + F2 + F5 + F3 | AMASS, fresh | 777 (26 bodies) |
+| B | allnoamp | gv2t_allnoamp_r1 | F1 + F2 + F5, discriminator defaults (5 / 1e-4 / 0.01) | AMASS, fresh | 777 |
+| C | focus | gv2t_focus_r1 | F1 only (control) | ws pack (VARIANT=ws); kept if the parent used it | 777 |
+| D | allnotwist | gv2t_allnotwist_r1 | A + discriminator without Torso, Spine, Chest, Neck, L/R Thorax, L/R Shoulder (= v5.0 AMASS DISC_DROP) | AMASS, fresh | 537 (18 bodies) |
+| E | all, SEED=3203 | gv2t_all_r1 | A with another seed | AMASS, fresh | 777 |
+| - | focusns | gv2t_focus_noshift_r1 | F1 + F2 | VARIANT ws / amass | 777 |
+
+The launcher (`launch_gv2t.py check`) refuses any other weight, F-setting, pack / label / cell combination or input SHA.
+
+## Site settings (`SITE_ENV`, from `site_env.template`; keep the filled copy outside the repo)
+
+`PM_ROOT` (this checkout, clean), `DATA_ROOT`, `CKPT_ROOT`, `OUT_ROOT`, `PY`, `HPV2_ROOT` (record only), `SLURM_PARTITION`,
+`SLURM_GRES`, `SLURM_EXTRA` (e.g. `'--comment="field=robotics;appl=pytorch"'`), optional `SLURM_CPUS` / `SLURM_MEM` (empty = not
+passed), `SLURM_TIME_SMOKE` / `_MAIN` / `_MULTI`, `EXTRA_LD_LIBRARY_PATH`, `EXTRA_PATH`, `PM_COMMIT`, `MULTI_ISOLATE_DATA`.
+
+## Data layout
+
+- `DATA_ROOT/<relative_path>` for every `DATA` row of `data_files.tsv` (SHA-256 and size listed; the launcher checks the SHAs).
+  The ws pack (1.09 GB) is needed only for VARIANT=ws (C, focusns ws).
+- `CKPT_ROOT/<run>/manifest.json` and `CKPT_ROOT/<run>/models/<model>/{epoch_NNN.ckpt, env_*.ckpt}` for the start checkpoint
+  (exactly one env_*.ckpt; the manifest's `model` dir name must equal `<model>`). Smoke default: the ws344 run's epoch_1071 rows.
+- `PM` rows (adapter map json, v5.3 usda) are in this repo under git LFS: run `git lfs pull` after cloning / pulling.
+
+## Commands
+
+```
+SITE_ENV=~/gv2t_site.env MODE=check bash submit_gv2t.sh          # CPU, every recipe / pack combo
+SITE_ENV=~/gv2t_site.env MODE=smoke bash submit_gv2t.sh          # 1 GPU: smokes all, allnoamp, focus, allnotwist (256 env, 0.5M) + footprint
+SITE_ENV=~/gv2t_site.env MODE=main KIND=all PTAG=<tag> INIT_CKPT=<run>/models/<model>/epoch_NNN.ckpt INIT_SHA=<sha256> bash submit_gv2t.sh
+SITE_ENV=~/gv2t_site.env MODE=multi RUNS="all allnoamp focus:ws allnotwist all:amass:3203" PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
+```
+Run names `ft-<PTAG>-to-gv2t<kind>[amass]-r1-s<seed>` under `OUT_ROOT`; 60M transitions (~915 epochs of 2048 envs x 32), checkpoint
+every 50 epochs. MODE=multi starts each run as its own process on the job's single GPU (staggered by `MULTI_STAGGER_S`, 30 s), each
+with its own seed, OUT dir, `MASTER_PORT` (Lightning DDP binds one even on 1 device; the default is derived from the job id and
+would collide), `XDG_CACHE_HOME`, `TORCHINDUCTOR_CACHE_DIR`, `TRITON_CACHE_DIR`, `CUDA_CACHE_PATH`, `TMPDIR`, VIC state file and
+logs (`OUT_ROOT/<run>/{runtime,logs}`). Inputs are only read; each run writes its forked checkpoint and env state in its own dir.
+A sampler writes VRAM / RSS / epochs per process to `OUT_ROOT/logs/multi_<job>.tsv` (`footprint.py` summarises it).
+
+## Footprint (HRIS server, RTX PRO 6000 Blackwell 96 GB, gv2t_all_r1, 2048 env, batch 8192)
+
+Measured by the smoke job (`OUT_ROOT/footprint_<job>/footprint.json`); see the e02 README for the numbers of each job.

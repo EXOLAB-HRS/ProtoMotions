@@ -1,20 +1,24 @@
 #!/bin/bash
 # gv2t follow-up fine-tunes (2026-12-21; human-plant-v2 output/261221/e02_teacher_v54_gv2_targets): job body, portable. Submit with
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
-# site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs.
-# Recipes (KIND): all = gv2t_all_r1 (F1 focus + F2 arm-shift ramp + F5 linear slopes + F3 ampfix, AMASS) | allnoamp = gv2t_allnoamp_r1
-#   (F1 + F2 + F5, AMASS, default discriminator settings) | focus = gv2t_focus_r1 (F1) | focusns = gv2t_focus_noshift_r1 (F1 + F2);
-#   focus / focusns take VARIANT=ws|amass (AMP pack), all / allnoamp are AMASS only.
-# MODE=check: CPU launcher check of the six recipe / pack combos.  MODE=smoke: check + smokes (256 env, 0.5M) of SMOKE_KINDS in sequence
-#   (default "all focus allnoamp"; focus with the ws pack).  MODE=main: KIND, VARIANT, PTAG, INIT_CKPT, INIT_SHA required; 60M
-#   transitions (~915 epochs of 2048 x 32), checkpoint every 50 epochs.
+# site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
+# KIND: all (A, gv2t_all_r1) | allnoamp (B) | focus (C, + VARIANT ws|amass) | focusns (+ VARIANT) | allnotwist (D). E = all + SEED 3203.
+# MODE=check   CPU launcher check of every recipe / pack combo.
+# MODE=smoke   check + smokes (256 env, 0.5M) of SMOKE_KINDS in sequence (default "all allnoamp focus allnotwist"; focus = ws pack),
+#              then (FOOTPRINT=1, default) the main-size footprint: one gv2t_all_r1 process (2048 env, batch 8192, FP_EPOCHS1 = 20
+#              epochs) alone, then FP_N (2) such processes at once (FP_EPOCHS2 = 15 epochs); peak VRAM / RSS, epochs/h, env-steps/s.
+# MODE=main    ONE run: KIND, VARIANT, PTAG, INIT_CKPT, INIT_SHA, SEED; STEPS 60M (~915 epochs of 2048 x 32), ckpt every 50 epochs.
+# MODE=multi   several runs as separate processes on the ONE GPU of this job: RUNS="kind[:variant[:seed]] ..." (e.g.
+#              RUNS="all allnoamp focus:ws allnotwist all:amass:3203"), same INIT_CKPT / INIT_SHA / PTAG / STEPS; each run has its own
+#              OUT dir, seed, MASTER_PORT, cache dirs and logs (OUT_ROOT/<run>/runtime, OUT_ROOT/<run>/logs); starts are staggered by
+#              MULTI_STAGGER_S (30 s); the job waits for all and fails if any failed.
 # INIT_CKPT = <run>/models/<model>/epoch_NNN.ckpt (absolute or relative to CKPT_ROOT); the parent run dir is derived from it
 #   (needs <run>/manifest.json and exactly one <run>/models/<model>/env_*.ckpt). Smoke default: the ws344 epoch_1071 checkpoint.
 set -uo pipefail
 : "${SITE_ENV:?SITE_ENV=<site env file>}"; source "$SITE_ENV"
 : "${PM_ROOT:?}" "${DATA_ROOT:?}" "${CKPT_ROOT:?}" "${OUT_ROOT:?}" "${PY:?}"
 K=$PM_ROOT/examples/experiments/steering/gv2t_launch; V=$OUT_ROOT/logs; mkdir -p $V
-SEED=${SEED:-3202}; MODE=${MODE:-smoke}; STEPS=${STEPS:-60000000}
+SEED=${SEED:-3202}; MODE=${MODE:-smoke}; STEPS=${STEPS:-60000000}; J=${SLURM_JOB_ID:-0}
 die() { echo "REFUSED / FAILED: $*"; exit 3; }
 INIT_GIVEN=${INIT_CKPT:+1}${INIT_SHA:+1}
 INIT_CKPT=${INIT_CKPT:-e01_workshop_policy_v54_ft/ft-ws344armsym1-to-v54-r1-s3202/models/ft-ws344armsym1-to-v54-r1_from-parent_seed3202/epoch_1071.ckpt}
@@ -31,42 +35,102 @@ export PROTOMOTIONS_HUMAN_MODEL_CUDA_GRAPH=1 PROTOMOTIONS_DISABLE_CUDNN=1
 HEAD=$(git -C $PM_ROOT rev-parse HEAD) || die "PM_ROOT is not a git checkout"
 [[ -z ${PM_COMMIT:-} || $HEAD == $PM_COMMIT ]] || die "PM_ROOT HEAD ${HEAD:0:7} != PM_COMMIT ${PM_COMMIT:0:7}"
 [[ -z $(git -C $PM_ROOT status --porcelain | grep -v '^??') ]] || die "ProtoMotions has uncommitted changes"
+PORT0=$(( 20000 + (J % 1000) * 16 ))                                       # per-job base of the per-process MASTER_PORT
 res() { free -h | head -3; swapon --show --noheadings; [[ -n ${SLURM_JOB_ID:-} ]] && nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader; true; }
-recipe_of() { case $1 in all) echo mlp_human_model_v5_tc_walk33_v54_ft_gv2t_all_r1;; allnoamp) echo mlp_human_model_v5_tc_walk33_v54_ft_gv2t_allnoamp_r1;;
-  focus|focusns) local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t_focus; [[ $1 == focusns ]] && r=${r}_noshift; [[ $2 == amass ]] && r=${r}_amass; echo ${r}_r1;; *) die "KIND $1";; esac; }
-pack_of() { case $1 in all|allnoamp) echo amass;; *) echo $2;; esac; }
-tag_of() { case $1 in all) echo gv2tall;; allnoamp) echo gv2tallnoamp;; focus) echo gv2tfocus$([[ $2 == amass ]] && echo amass);; focusns) echo gv2tfocusns$([[ $2 == amass ]] && echo amass);; esac; }
+recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;;
+  focus|focusns) r=${r}_focus; [[ $1 == focusns ]] && r=${r}_noshift; [[ $2 == amass ]] && r=${r}_amass; echo ${r}_r1;; *) echo "BAD_KIND_$1";; esac; }
+pack_of() { case $1 in all|allnoamp|allnotwist) echo amass;; *) echo $2;; esac; }
+tag_of() { case $1 in all|allnoamp|allnotwist) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
 
-run_one() {   # $1 = kind, $2 = ws | amass, $3 = run name, $4 = check | smoke | main
-  local KIND=$1 PACK RUN=$3 WHAT=$4 RECIPE; PACK=$(pack_of $1 $2); RECIPE=$(recipe_of $KIND $PACK)
-  ( export AMP_PACK=$PACK; source $K/data.env; export RECIPE
-    echo "pm ${HEAD:0:7} $KIND $PACK $WHAT $RECIPE $(date -u +%FT%TZ)"
-    ARGS=(--seed $SEED --experiment ${RUN%-s$SEED} --parent-run $PR --parent-ckpt $INIT_CKPT)
-    CUDA_VISIBLE_DEVICES= $PY $K/launch_gv2t.py check --recipe $RECIPE "${ARGS[@]}" --steps $STEPS --json $V/check_$RUN.json > $V/check_$RUN.log 2>&1 || { tail -5 $V/check_$RUN.log; die "CPU check $KIND $PACK"; }
-    grep -vE "Overriding|GLFW|warnings.warn" $V/check_$RUN.log | grep -E "focus terms|F5 linear|AMP pack|arm / head" | cut -c1-600
-    if [[ $WHAT == smoke ]]; then
-      J=${SLURM_JOB_ID:-0}; S=$V/smoke_${RUN}_$J; SL=$S.log
-      env HC_VIC_GAIN_LOG=$V/smoke_gainlog_${RUN}_$J.npz HC_VIC_STATE_FILE=$V/smoke_vicstate_${RUN}_$J.json timeout -k 30 40m $PY $K/launch_gv2t.py train --recipe $RECIPE "${ARGS[@]}" --envs 256 --batch 2048 --steps ${SMOKE_STEPS:-500000} --ckpt-every 20 --output $S > $SL 2>&1; rc=$?
-      [[ $rc == 0 ]] || { grep -nE "Error|error:|RuntimeError" $SL | grep -v "omni\.\|GLFW" | tail -8 | cut -c1-300; die "smoke $KIND rc $rc"; }
-      $PY $K/smoke_check_gv2t.py $S $SL $V/smoke_gainlog_${RUN}_$J.npz || die "smoke check $KIND"
-      echo "smoke $KIND ok job $J $(date -u +%T)"
-    elif [[ $WHAT == main ]]; then
-      OUT=$OUT_ROOT/$RUN; [[ -e $OUT/manifest.json ]] && die "run exists: $OUT"
-      HC_VIC_STATE_FILE=$V/vicstate_$RUN.json $PY $K/launch_gv2t.py train --recipe $RECIPE "${ARGS[@]}" --steps $STEPS --output $OUT > $V/train_$RUN.log 2>&1; echo "TRAIN_EXIT $? $(date -u +%FT%TZ)"
-      ST=$($PY -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['status'], d.get('reason'))" $OUT/manifest.json); echo "status $ST"
-    fi )
+isolate() {   # $1 = run dir, $2 = process index: private caches and port so concurrent processes do not collide
+  local RT=$1/runtime; mkdir -p $RT/xdg_cache $RT/inductor $RT/triton $RT/cuda_cache $RT/tmp $1/logs
+  export XDG_CACHE_HOME=$RT/xdg_cache TORCHINDUCTOR_CACHE_DIR=$RT/inductor TRITON_CACHE_DIR=$RT/triton CUDA_CACHE_PATH=$RT/cuda_cache TMPDIR=$RT/tmp
+  export MASTER_ADDR=127.0.0.1 MASTER_PORT=$(( PORT0 + $2 ))               # Lightning DDP (1 device) binds MASTER_PORT; default = f(job id)
+  if [[ -n ${MULTI_ISOLATE_DATA:-} ]]; then mkdir -p $RT/xdg_data; export XDG_DATA_HOME=$RT/xdg_data; fi
+  true
+}
+
+check_one() {   # $1 kind, $2 pack, $3 run name, $4 log dir [, $5 seed] -> CPU check json / log
+  local RECIPE; RECIPE=$(recipe_of $1 $2)
+  ( export AMP_PACK=$2; source $K/data.env
+    CUDA_VISIBLE_DEVICES= $PY $K/launch_gv2t.py check --recipe $RECIPE --seed ${5:-$SEED} --experiment ${3%-s*} --parent-run $PR --parent-ckpt $INIT_CKPT --steps $STEPS --json $4/check_$3.json > $4/check_$3.log 2>&1 \
+      || { tail -5 $4/check_$3.log; die "CPU check $1 $2"; }
+    echo "pm ${HEAD:0:7} $1 $2 check $RECIPE $(date -u +%FT%TZ)"
+    grep -vE "Overriding|GLFW|warnings.warn" $4/check_$3.log | grep -E "focus terms|F5 linear|AMP pack|arm / head|disc bodies" | cut -c1-600 )
+}
+
+train_one() {   # $1 kind, $2 pack, $3 run name, $4 out dir, $5 seed, $6 steps, $7 envs, $8 batch, $9 log file, ${10} process index
+  local RECIPE; RECIPE=$(recipe_of $1 $2)                                  # optional: TMO (timeout), GAINLOG, CKPT_EVERY
+  ( export AMP_PACK=$2; source $K/data.env; export RECIPE
+    isolate $4 ${10:-0}
+    HC_VIC_STATE_FILE=$4/logs/vicstate.json HC_VIC_GAIN_LOG=${GAINLOG:-} ${TMO:+timeout -k 30 $TMO} $PY $K/launch_gv2t.py train --recipe $RECIPE \
+      --seed $5 --experiment ${3%-s*} --parent-run $PR --parent-ckpt $INIT_CKPT --steps $6 --envs $7 --batch $8 --ckpt-every ${CKPT_EVERY:-50} --output $4 > $9 2>&1 )
+}
+
+proc_tree() { local p=$1; echo $p; for c in $(pgrep -P $p); do proc_tree $c; done; }
+sampler() {   # $1 tsv, then label=pid=log ...: every 5 s per label: pid-tree RSS (kB), its VRAM (MiB), epochs seen; + whole GPU
+  local out=$1; shift; echo -e "t\tlabel\trss_kb\tvram_mib\tepochs\tgpu_used_mib\tgpu_util" > $out
+  while sleep 5; do
+    local t apps g; t=$(date +%s.%N); apps=$(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits 2>/dev/null)
+    g=$(nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')
+    for spec in "$@"; do
+      IFS='=' read -r lab pid log <<< "$spec"; kill -0 $pid 2>/dev/null || continue
+      local rss=0 vr=0 q r m
+      for q in $(proc_tree $pid); do r=$(ps -o rss= -p $q 2>/dev/null | tr -d ' '); rss=$(( rss + ${r:-0} )); m=$(echo "$apps" | awk -F', *' -v q=$q '$1==q{print $2}'); vr=$(( vr + ${m:-0} )); done
+      echo -e "$t\t$lab\t$rss\t$vr\t$(grep -c '\[reward_curriculum\] epoch' $log 2>/dev/null)\t${g%,*}\t${g#*,}" >> $out
+    done
+  done
+}
+
+multi() {   # $1 out root, $2 steps, $3 envs, $4 batch, $5 tsv (sampler) or "", then specs kind[:variant[:seed]]
+  local root=$1 steps=$2 envs=$3 batch=$4 tsv=$5; shift 5; local n=$# i=0 pids=() specs=() names=() spec kd va sd pk RUN OUT
+  for spec in "$@"; do
+    IFS=':' read -r kd va sd <<< "$spec"; va=${va:-ws}; sd=${sd:-$SEED}; pk=$(pack_of $kd $va)
+    RUN=ft-${PTAG:-ws344e1071}-to-$(tag_of $kd $pk)-r1-s$sd; OUT=$root/$RUN
+    [[ -e $OUT/manifest.json ]] && die "run exists: $OUT"; mkdir -p $OUT/logs
+    check_one $kd $pk $RUN $OUT/logs $sd || return 3
+    echo "start $RUN (process $i, MASTER_PORT $(( PORT0 + i ))) $(date -u +%T)"
+    train_one $kd $pk $RUN $OUT $sd $steps $envs $batch $OUT/logs/train.log $i & pids+=($!); names+=($RUN); specs+=("$RUN=$!=$OUT/logs/train.log")
+    i=$(( i + 1 )); if [[ $i -lt $n ]]; then sleep ${MULTI_STAGGER_S:-30}; fi
+  done
+  local SP=""; if [[ -n $tsv ]]; then sampler $tsv "${specs[@]}" & SP=$!; fi
+  local bad=0 k rc ST
+  for k in "${!pids[@]}"; do wait ${pids[$k]}; rc=$?; echo "end ${names[$k]} rc $rc $(date -u +%T)"; [[ $rc == 0 ]] || bad=1
+    ST=$($PY -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['status'], d.get('epoch'), d.get('reason'))" $root/${names[$k]}/manifest.json 2>/dev/null); echo "  status $ST"; done
+  if [[ -n $SP ]]; then kill $SP 2>/dev/null; fi
+  return $bad
 }
 
 echo "resources before"; res
 PT=${PTAG:-ws344e1071}
+COMBOS=("all amass" "allnoamp amass" "allnotwist amass" "focus ws" "focus amass" "focusns ws" "focusns amass")
 if [[ $MODE == check || $MODE == smoke ]]; then
-  for kv in "all amass" "allnoamp amass" "focus ws" "focus amass" "focusns ws" "focusns amass"; do set -- $kv; run_one $1 $2 ft-$PT-to-$(tag_of $1 $2)-r1-s$SEED check || exit 3; done
+  for kv in "${COMBOS[@]}"; do set -- $kv; check_one $1 $2 ft-$PT-to-$(tag_of $1 $2)-r1-s$SEED $V || exit 3; done
   if [[ $MODE == smoke ]]; then
-    for k in ${SMOKE_KINDS:-all focus allnoamp}; do run_one $k ws ft-$PT-to-$(tag_of $k ws)-r1-s$SEED smoke || exit 3; done
+    for k in ${SMOKE_KINDS:-all allnoamp focus allnotwist}; do
+      pk=$(pack_of $k ws); RUN=ft-$PT-to-$(tag_of $k $pk)-r1-s$SEED; S=$V/smoke_${RUN}_$J; SL=$S.log; mkdir -p $S
+      echo "pm ${HEAD:0:7} $k $pk smoke $(recipe_of $k $pk) $(date -u +%FT%TZ)"
+      TMO=40m GAINLOG=$V/smoke_gainlog_${RUN}_$J.npz CKPT_EVERY=20 train_one $k $pk $RUN $S $SEED ${SMOKE_STEPS:-500000} 256 2048 $SL 0 \
+        || { grep -nE "Error|error:|RuntimeError" $SL | grep -v "omni\.\|GLFW" | tail -8 | cut -c1-300; die "smoke $k"; }
+      ( export RECIPE=$(recipe_of $k $pk); $PY $K/smoke_check_gv2t.py $S $SL $V/smoke_gainlog_${RUN}_$J.npz ) || die "smoke check $k"
+      echo "smoke $k ok job $J $(date -u +%T)"
+    done
+    if [[ ${FOOTPRINT:-1} == 1 ]]; then
+      FR=$OUT_ROOT/footprint_$J; E1=${FP_EPOCHS1:-20}; E2=${FP_EPOCHS2:-15}; N2=${FP_N:-2}
+      echo "footprint 1 x gv2t_all_r1, 2048 env, batch 8192, $E1 epochs $(date -u +%T)"
+      multi $FR/one $(( E1 * 2048 * 32 )) 2048 8192 $FR/one.tsv all || echo "footprint single run failed (see $FR/one)"
+      echo "footprint $N2 x gv2t_all_r1 at once, $E2 epochs $(date -u +%T)"
+      SPECS=(); for x in $(seq 1 $N2); do SPECS+=("all:amass:$(( 3300 + x ))"); done
+      MULTI_STAGGER_S=${FP_STAGGER_S:-5} multi $FR/n$N2 $(( E2 * 2048 * 32 )) 2048 8192 $FR/n$N2.tsv "${SPECS[@]}" || echo "footprint concurrent runs failed (see $FR/n$N2)"
+      $PY $K/footprint.py $FR/one.tsv $FR/n$N2.tsv --envs 2048 --json $FR/footprint.json
+    fi
   fi
 elif [[ $MODE == main ]]; then
   [[ $INIT_GIVEN == 11 ]] || die "MODE=main needs INIT_CKPT and INIT_SHA (the chosen checkpoint)"
-  KD=${KIND:?KIND all | allnoamp | focus | focusns}; VA=${VARIANT:-ws}; PT=${PTAG:?PTAG parent tag for the run name}
-  run_one $KD $VA ${RUN:-ft-$PT-to-$(tag_of $KD $(pack_of $KD $VA))-r1-s$SEED} main || exit 3
+  KD=${KIND:?KIND all | allnoamp | allnotwist | focus | focusns}; VA=${VARIANT:-ws}
+  multi $OUT_ROOT $STEPS 2048 8192 "" "$KD:$VA:$SEED" || exit 3
+elif [[ $MODE == multi ]]; then
+  [[ $INIT_GIVEN == 11 ]] || die "MODE=multi needs INIT_CKPT and INIT_SHA (the chosen checkpoint)"
+  multi $OUT_ROOT $STEPS 2048 8192 $OUT_ROOT/logs/multi_$J.tsv ${RUNS:?RUNS=\"kind[:variant[:seed]] ...\"} || exit 3
 else die "MODE $MODE"; fi
 echo "resources after"; res

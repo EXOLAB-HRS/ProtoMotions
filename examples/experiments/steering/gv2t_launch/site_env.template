@@ -6,13 +6,15 @@ export DATA_ROOT=/path/to/data_root                # holds the files of data_fil
 export CKPT_ROOT=/path/to/ckpt_root                # holds the start checkpoints (root "CKPT"): <run>/manifest.json, <run>/models/<model>/{epoch_N.ckpt, env_*.ckpt}
 export OUT_ROOT=/path/to/output_root               # new run folders and logs/ are created here
 export PY=/path/to/venv/bin/python                 # Python with IsaacLab + ProtoMotions
-export SLURM_PARTITION=train
-export SLURM_GRES=gpu:1                            # e.g. gpu:24g:1 on the HRIS server
-export SLURM_CPUS=12
-export SLURM_MEM=24G
-export SLURM_TIME_MAIN=06:15:00
-export SLURM_TIME_SMOKE=02:00:00
-export SLURM_EXTRA=""                              # any other sbatch options (account, qos, ...)
+export SLURM_PARTITION=                           # required, e.g. train (HRIS) / the GH200 partition (Hangang)
+export SLURM_GRES=gpu:1                            # required, e.g. gpu:24g:1 (HRIS), gpu:1 (Hangang)
+export SLURM_CPUS=                                 # optional: empty = no -c (Hangang refuses -c / --mem)
+export SLURM_MEM=                                  # optional: empty = no --mem; HRIS smoke with footprint: 48G
+export SLURM_TIME_MAIN=06:15:00                    # optional (empty = partition default)
+export SLURM_TIME_MULTI=                           # optional, default SLURM_TIME_MAIN
+export SLURM_TIME_SMOKE=02:30:00                   # optional; smoke + footprint takes ~1 h 40 m on HRIS
+export SLURM_EXTRA=""                              # other sbatch options, shell-quoted, e.g. '--comment="field=robotics;appl=pytorch"'
+export MULTI_ISOLATE_DATA=                         # optional: 1 = private XDG_DATA_HOME per process too (Kit data dir)
 export EXTRA_LD_LIBRARY_PATH=""                    # optional, e.g. a mesa lib dir for headless rendering
 export EXTRA_PATH=""                               # optional, e.g. a git-lfs bin dir (git status in the worktree needs git-lfs)
 export PM_COMMIT=""                                # optional: refuse to run unless PM_ROOT HEAD is this commit
