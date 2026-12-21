@@ -159,12 +159,19 @@ def clip_new(q: Tensor, map_file: str) -> Tensor:
 
 
 def arm_shift_multiplier(env, n: int, schedule_steps: int) -> float:
-    """2026-12-21 (e02 gv2t_focus_noshift): global multiplier of the kit arm shift, 1 -> 0 linearly over schedule_steps env steps
-    (env steps = action calls x envs, counted on the env object from the first call of this process; not saved in the env
-    checkpoint, so a resumed run restarts the ramp). Printed every 480 calls as [ws344_shift]."""
-    done = getattr(env, "_ws_shift_env_steps", 0)
-    m = max(0.0, 1.0 - done / float(schedule_steps))
-    env._ws_shift_env_steps = done + n
+    """2026-12-21 (e02 gv2t_focus_noshift / gv2t_all): global multiplier of the kit arm shift, 1 -> 0 linearly over schedule_steps
+    TRAINING transitions. Clock = env.hc_train_step_count, set by the agent (BaseAgent) before every training rollout step and
+    when a checkpoint is loaded: it is the agent's step_count (all ranks / envs, saved in every checkpoint), so a resumed run
+    continues the ramp, evaluation rollouts and extra action-function calls do not advance it, and a fork (step_count 0) restarts
+    it. Without an agent (no attribute) the clock reads 0 (multiplier 1) and a warning is printed once.
+    Printed every 480 calls as [ws344_shift]."""
+    done = getattr(env, "hc_train_step_count", None)
+    if done is None:
+        if not getattr(env, "_ws_shift_warned", False):
+            print("[ws344_shift] WARNING: no training-step clock on the env (no agent): multiplier 1", flush=True)
+            env._ws_shift_warned = True
+        done = 0
+    m = max(0.0, 1.0 - float(done) / float(schedule_steps))
     calls = getattr(env, "_ws_shift_calls", 0) + 1
     env._ws_shift_calls = calls
     if calls % 480 == 1:

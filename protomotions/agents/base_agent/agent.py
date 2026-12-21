@@ -253,6 +253,8 @@ class BaseAgent:
 
         if "step_count" in state_dict:
             self.step_count = state_dict["step_count"]
+        if getattr(self, "env", None) is not None:      # 2026-12-21 gv2t: training-step clock for env-side schedules (ws344 arm shift)
+            self.env.hc_train_step_count = self.step_count
         if "run_start_time" in state_dict:
             self.fit_start_time = state_dict["run_start_time"]
 
@@ -481,6 +483,7 @@ class BaseAgent:
                     actor_output = self.collect_rollout_step(obs_td, step)
                     self.check_for_nans(obs_td, actor_output)
 
+                    self.env.hc_train_step_count = self.step_count     # 2026-12-21 gv2t: training rollout steps only (not eval)
                     next_obs, rewards, dones, terminated, extras = self.env.step(actor_output["action"])
                     assert torch.all(
                         torch.isfinite(rewards)

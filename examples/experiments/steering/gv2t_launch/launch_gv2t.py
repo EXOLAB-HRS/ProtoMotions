@@ -104,7 +104,8 @@ for k, (f, want) in pins.items():
 pman, pck, penv = {}, None, []
 if a.parent_run:                                                        # parent: a finished v5.1 scratch run
     pmf = a.parent_run / "manifest.json"; pman = json.loads(pmf.read_text()) if pmf.is_file() else {"status": "not started"}
-    pmodel = pathlib.Path(pman.get("model", a.parent_run / "none")); pck = pmodel / "last.ckpt"; penv = sorted(pmodel.glob("env_*.ckpt"))
+    if "model" not in pman: raise SystemExit(f"REFUSED: parent manifest {pmf} has no 'model' entry (status {pman.get('status')}): not a launcher run folder")
+    pmodel = pathlib.Path(pman["model"]); pck = pmodel / "last.ckpt"; penv = sorted(pmodel.glob("env_*.ckpt"))
     parent_done = pman.get("status") == "completed" and pck.is_file() and pman.get("checkpoint_sha256") == sha(pck)
     if a.parent_ckpt:                                                   # r2 option: a checkpoint of a running ws run (immutable epoch_*.ckpt preferred)
         pck = a.parent_ckpt.resolve(); penv = sorted(pck.parent.glob("env_*.ckpt"))

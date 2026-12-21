@@ -220,22 +220,41 @@ def test_shift_schedule_ramps_to_zero(capsys):
     st, dp = torch.ones(59), torch.ones(59)
     env = _env(n, [120] * n)                               # past the 2 s reset ramp: per-env ramp 1
     ramp = ws344_adapter.arm_ramp(env, MAP)
-    for call in range(12):
-        m_want = max(0.0, 1.0 - call * n / N)
-        got = ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=env, ws_arm_shift_scale_schedule=N)["processed_action"]
-        want = ws344_adapter.clip_new(ws344_adapter.map_old_to_new(ws344_adapter.old_targets(a, MAP, ramp * m_want), MAP), MAP)
-        assert torch.allclose(got, want, atol=1e-6), call
-    assert env._ws_shift_env_steps == 12 * n
-    # at multiplier 0 the shifted DOFs carry no shift (only the atanh-limit clamp), multiplier 1 = the full shift
+    for clock in (0, 8, 40, 72, 80, 160):
+        env.hc_train_step_count = clock                    # set by the agent before each training rollout step
+        m_want = max(0.0, 1.0 - clock / N)
+        for _ in range(3):                                 # repeated calls (eval rollout, distill path) do not advance the ramp
+            got = ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=env, ws_arm_shift_scale_schedule=N)["processed_action"]
+            want = ws344_adapter.clip_new(ws344_adapter.map_old_to_new(ws344_adapter.old_targets(a, MAP, ramp * m_want), MAP), MAP)
+            assert torch.allclose(got, want, atol=1e-6), clock
+    # at multiplier 0 the shifted DOFs carry no shift (only the atanh-limit clamp)
     q0 = ws344_adapter.old_targets(a, MAP, torch.zeros(n))
     d = ws344_adapter._dev(MAP, a.device)
     off, sc = d["old_offset"], d["old_scale"]
     t = torch.tanh(a)
     plain = torch.minimum(torch.maximum(off + sc * torch.where(d["shifted"], t.clamp(-0.995, 0.995), t), d["lo"]), d["hi"])
     assert torch.allclose(q0, plain, atol=1e-6)
-    assert "[ws344_shift] calls 1 env-steps 0 arm-shift multiplier 1.0000" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "[ws344_shift] calls 1 env-steps 0 arm-shift multiplier 1.0000" in out
+    noclk = _env(n, [120] * n)                             # no agent clock: multiplier 1, one warning
+    ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=noclk, ws_arm_shift_scale_schedule=N)
+    assert "no training-step clock" in capsys.readouterr().out
     with pytest.raises(ValueError):
         ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=None, ws_arm_shift_scale_schedule=N)
+
+
+def test_agent_clock_restored_from_checkpoint():
+    """Resume: BaseAgent.load_parameters puts the checkpoint's step_count on the env clock, so the ramp continues."""
+    from protomotions.agents.base_agent.agent import BaseAgent
+    env = types.SimpleNamespace()
+    ag = types.SimpleNamespace(env=env, config=types.SimpleNamespace(normalize_rewards=False),
+                               model=types.SimpleNamespace(load_state_dict=lambda sd: None))
+    BaseAgent.load_parameters(ag, dict(epoch=120, step_count=7_864_320, model={}))
+    assert ag.step_count == 7_864_320 and env.hc_train_step_count == 7_864_320
+    assert abs(ws344_adapter.arm_shift_multiplier(env, 4, 15_000_000) - (1 - 7_864_320 / 15e6)) < 1e-12
+    src = inspect.getsource(BaseAgent)
+    i = src.index("self.env.hc_train_step_count = self.step_count     # 2026-12-21")
+    assert "self.env.step(actor_output[\"action\"])" in src[i:i + 300]        # set right before the training rollout step
 
 
 # ---------------------------------------------------------------------------------------------------- 3. F5 linear slopes (gv2t_all)
