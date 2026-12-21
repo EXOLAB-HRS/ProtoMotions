@@ -10,7 +10,7 @@
 # MODE=main    ONE run: KIND, VARIANT, PTAG, INIT_CKPT, INIT_SHA, SEED; STEPS 60M (~915 epochs of 2048 x 32), ckpt every 50 epochs.
 # MODE=multi   several runs as separate processes on the ONE GPU of this job: RUNS="kind[:variant[:seed]] ..." (e.g.
 #              RUNS="all allnoamp focus:ws allnotwist all:amass:3203"), same INIT_CKPT / INIT_SHA / PTAG / STEPS; each run has its own
-#              OUT dir, seed, MASTER_PORT, cache dirs and logs (OUT_ROOT/<run>/runtime, OUT_ROOT/<run>/logs); starts are staggered by
+#              OUT dir, seed, MASTER_PORT (a port the OS reports free), cache dirs incl. XDG_DATA_HOME (MULTI_ISOLATE_DATA, default 1) and logs (OUT_ROOT/<run>/runtime, OUT_ROOT/<run>/logs); starts are staggered by
 #              MULTI_STAGGER_S (30 s); the job waits for all and fails if any failed.
 # INIT_CKPT = <run>/models/<model>/epoch_NNN.ckpt (absolute or relative to CKPT_ROOT); the parent run dir is derived from it
 #   (needs <run>/manifest.json and exactly one <run>/models/<model>/env_*.ckpt). Smoke default: the ws344 epoch_1071 checkpoint.
@@ -35,7 +35,9 @@ export PROTOMOTIONS_HUMAN_MODEL_CUDA_GRAPH=1 PROTOMOTIONS_DISABLE_CUDNN=1
 HEAD=$(git -C $PM_ROOT rev-parse HEAD) || die "PM_ROOT is not a git checkout"
 [[ -z ${PM_COMMIT:-} || $HEAD == $PM_COMMIT ]] || die "PM_ROOT HEAD ${HEAD:0:7} != PM_COMMIT ${PM_COMMIT:0:7}"
 [[ -z $(git -C $PM_ROOT status --porcelain | grep -v '^??') ]] || die "ProtoMotions has uncommitted changes"
-PORT0=$(( 20000 + (J % 1000) * 16 ))                                       # per-job base of the per-process MASTER_PORT
+PORT0=$(( 20000 + (J % 500) * 64 + RANDOM % 32 ))                          # fallback base of the per-process MASTER_PORT (job id + random)
+free_port() {   # $1 index: a port the OS reports free now (node-independent), else the fallback PORT0 + index
+  local p; p=$($PY -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])" 2>/dev/null); echo ${p:-$(( PORT0 + $1 ))}; }
 res() { free -h | head -3; swapon --show --noheadings; [[ -n ${SLURM_JOB_ID:-} ]] && nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader; true; }
 recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;;
   focus|focusns) r=${r}_focus; [[ $1 == focusns ]] && r=${r}_noshift; [[ $2 == amass ]] && r=${r}_amass; echo ${r}_r1;; *) echo "BAD_KIND_$1";; esac; }
@@ -45,8 +47,8 @@ tag_of() { case $1 in all|allnoamp|allnotwist) echo gv2t$1;; focus|focusns) echo
 isolate() {   # $1 = run dir, $2 = process index: private caches and port so concurrent processes do not collide
   local RT=$1/runtime; mkdir -p $RT/xdg_cache $RT/inductor $RT/triton $RT/cuda_cache $RT/tmp $1/logs
   export XDG_CACHE_HOME=$RT/xdg_cache TORCHINDUCTOR_CACHE_DIR=$RT/inductor TRITON_CACHE_DIR=$RT/triton CUDA_CACHE_PATH=$RT/cuda_cache TMPDIR=$RT/tmp
-  export MASTER_ADDR=127.0.0.1 MASTER_PORT=$(( PORT0 + $2 ))               # Lightning DDP (1 device) binds MASTER_PORT; default = f(job id)
-  if [[ -n ${MULTI_ISOLATE_DATA:-} ]]; then mkdir -p $RT/xdg_data; export XDG_DATA_HOME=$RT/xdg_data; fi
+  export MASTER_ADDR=127.0.0.1 MASTER_PORT=${3:-$(( PORT0 + $2 ))}        # Lightning DDP (1 device) binds MASTER_PORT; default = f(job id)
+  if [[ ${MULTI_ISOLATE_DATA:-0} == 1 ]]; then mkdir -p $RT/xdg_data; export XDG_DATA_HOME=$RT/xdg_data; fi
   true
 }
 
@@ -62,7 +64,7 @@ check_one() {   # $1 kind, $2 pack, $3 run name, $4 log dir [, $5 seed] -> CPU c
 train_one() {   # $1 kind, $2 pack, $3 run name, $4 out dir, $5 seed, $6 steps, $7 envs, $8 batch, $9 log file, ${10} process index
   local RECIPE; RECIPE=$(recipe_of $1 $2)                                  # optional: TMO (timeout), GAINLOG, CKPT_EVERY
   ( export AMP_PACK=$2; source $K/data.env; export RECIPE
-    isolate $4 ${10:-0}
+    isolate $4 ${10:-0} ${PORT:-}
     HC_VIC_STATE_FILE=$4/logs/vicstate.json HC_VIC_GAIN_LOG=${GAINLOG:-} ${TMO:+timeout -k 30 $TMO} $PY $K/launch_gv2t.py train --recipe $RECIPE \
       --seed $5 --experiment ${3%-s*} --parent-run $PR --parent-ckpt $INIT_CKPT --steps $6 --envs $7 --batch $8 --ckpt-every ${CKPT_EVERY:-50} --output $4 > $9 2>&1 )
 }
@@ -89,8 +91,9 @@ multi() {   # $1 out root, $2 steps, $3 envs, $4 batch, $5 tsv (sampler) or "", 
     RUN=ft-${PTAG:-ws344e1071}-to-$(tag_of $kd $pk)-r1-s$sd; OUT=$root/$RUN
     [[ -e $OUT/manifest.json ]] && die "run exists: $OUT"; mkdir -p $OUT/logs
     check_one $kd $pk $RUN $OUT/logs $sd || return 3
-    echo "start $RUN (process $i, MASTER_PORT $(( PORT0 + i ))) $(date -u +%T)"
-    train_one $kd $pk $RUN $OUT $sd $steps $envs $batch $OUT/logs/train.log $i & pids+=($!); names+=($RUN); specs+=("$RUN=$!=$OUT/logs/train.log")
+    local port; port=$(free_port $i)
+    echo "start $RUN (process $i, MASTER_PORT $port, private XDG_DATA_HOME ${MULTI_ISOLATE_DATA:-0}) $(date -u +%T)"
+    PORT=$port train_one $kd $pk $RUN $OUT $sd $steps $envs $batch $OUT/logs/train.log $i & pids+=($!); names+=($RUN); specs+=("$RUN=$!=$OUT/logs/train.log")
     i=$(( i + 1 )); if [[ $i -lt $n ]]; then sleep ${MULTI_STAGGER_S:-30}; fi
   done
   local SP=""; if [[ -n $tsv ]]; then sampler $tsv "${specs[@]}" & SP=$!; fi
@@ -121,7 +124,7 @@ if [[ $MODE == check || $MODE == smoke ]]; then
       multi $FR/one $(( E1 * 2048 * 32 )) 2048 8192 $FR/one.tsv all || echo "footprint single run failed (see $FR/one)"
       echo "footprint $N2 x gv2t_all_r1 at once, $E2 epochs $(date -u +%T)"
       SPECS=(); for x in $(seq 1 $N2); do SPECS+=("all:amass:$(( 3300 + x ))"); done
-      MULTI_STAGGER_S=${FP_STAGGER_S:-5} multi $FR/n$N2 $(( E2 * 2048 * 32 )) 2048 8192 $FR/n$N2.tsv "${SPECS[@]}" || echo "footprint concurrent runs failed (see $FR/n$N2)"
+      MULTI_ISOLATE_DATA=${MULTI_ISOLATE_DATA:-1} MULTI_STAGGER_S=${FP_STAGGER_S:-5} multi $FR/n$N2 $(( E2 * 2048 * 32 )) 2048 8192 $FR/n$N2.tsv "${SPECS[@]}" || echo "footprint concurrent runs failed (see $FR/n$N2)"
       $PY $K/footprint.py $FR/one.tsv $FR/n$N2.tsv --envs 2048 --json $FR/footprint.json
     fi
   fi
@@ -131,6 +134,6 @@ elif [[ $MODE == main ]]; then
   multi $OUT_ROOT $STEPS 2048 8192 "" "$KD:$VA:$SEED" || exit 3
 elif [[ $MODE == multi ]]; then
   [[ $INIT_GIVEN == 11 ]] || die "MODE=multi needs INIT_CKPT and INIT_SHA (the chosen checkpoint)"
-  multi $OUT_ROOT $STEPS 2048 8192 $OUT_ROOT/logs/multi_$J.tsv ${RUNS:?RUNS=\"kind[:variant[:seed]] ...\"} || exit 3
+  MULTI_ISOLATE_DATA=${MULTI_ISOLATE_DATA:-1} multi $OUT_ROOT $STEPS 2048 8192 $OUT_ROOT/logs/multi_$J.tsv ${RUNS:?RUNS=\"kind[:variant[:seed]] ...\"} || exit 3
 else die "MODE $MODE"; fi
 echo "resources after"; res

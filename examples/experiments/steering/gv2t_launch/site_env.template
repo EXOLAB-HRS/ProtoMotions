@@ -14,7 +14,7 @@ export SLURM_TIME_MAIN=06:15:00                    # optional (empty = partition
 export SLURM_TIME_MULTI=                           # optional, default SLURM_TIME_MAIN
 export SLURM_TIME_SMOKE=02:30:00                   # optional; smoke + footprint takes ~1 h 40 m on HRIS
 export SLURM_EXTRA=""                              # other sbatch options, shell-quoted, e.g. '--comment="field=robotics;appl=pytorch"'
-export MULTI_ISOLATE_DATA=                         # optional: 1 = private XDG_DATA_HOME per process too (Kit data dir)
+export MULTI_ISOLATE_DATA=                         # optional: MODE=multi default 1 = private XDG_DATA_HOME per process (Kit data dir); 0 = shared
 export EXTRA_LD_LIBRARY_PATH=""                    # optional, e.g. a mesa lib dir for headless rendering
 export EXTRA_PATH=""                               # optional, e.g. a git-lfs bin dir (git status in the worktree needs git-lfs)
 export PM_COMMIT=""                                # optional: refuse to run unless PM_ROOT HEAD is this commit

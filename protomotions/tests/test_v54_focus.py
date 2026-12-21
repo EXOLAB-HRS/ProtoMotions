@@ -196,7 +196,8 @@ def _env(n, steps):
 
 
 @pytest.mark.skipif(not os.path.isfile(MAP), reason="map file missing")
-def test_default_identical_to_committed_adapter():
+def test_default_identical_to_committed_adapter(monkeypatch):
+    monkeypatch.delenv("HC_WS_ARM_SHIFT_MULT", raising=False)
     old = _committed_adapter()
     g = torch.Generator().manual_seed(0)
     n = 16
@@ -213,7 +214,8 @@ def test_default_identical_to_committed_adapter():
 
 
 @pytest.mark.skipif(not os.path.isfile(MAP), reason="map file missing")
-def test_shift_schedule_ramps_to_zero(capsys):
+def test_shift_schedule_ramps_to_zero(capsys, monkeypatch):
+    monkeypatch.delenv("HC_WS_ARM_SHIFT_MULT", raising=False)
     g = torch.Generator().manual_seed(1)
     n, N = 8, 80
     a = torch.randn(n, 59, generator=g)
@@ -236,9 +238,9 @@ def test_shift_schedule_ramps_to_zero(capsys):
     assert torch.allclose(q0, plain, atol=1e-6)
     out = capsys.readouterr().out
     assert "[ws344_shift] calls 1 env-steps 0 arm-shift multiplier 1.0000" in out
-    noclk = _env(n, [120] * n)                             # no agent clock: multiplier 1, one warning
-    ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=noclk, ws_arm_shift_scale_schedule=N)
-    assert "no training-step clock" in capsys.readouterr().out
+    noclk = _env(n, [120] * n)                             # no agent clock and no override: refused (never a silent full shift)
+    with pytest.raises(RuntimeError, match="HC_WS_ARM_SHIFT_MULT"):
+        ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=noclk, ws_arm_shift_scale_schedule=N)
     with pytest.raises(ValueError):
         ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=None, ws_arm_shift_scale_schedule=N)
 
@@ -281,3 +283,37 @@ def test_head_angular_default_identical_and_linear_part():
     assert torch.equal(head_angular_stability(w, 25, 0.5), orig) and torch.equal(head_angular_stability(w, 25, 0.5, 0.0, 8.0), orig)
     z = w[:, 25, :2].norm(dim=-1) / 0.5
     assert torch.allclose(head_angular_stability(w, 25, 0.5, 0.5, 8.0), 0.5 * orig + 0.5 * (1 - z / 8).clamp(0, 1), atol=1e-6)
+
+
+@pytest.mark.skipif(not os.path.isfile(MAP), reason="map file missing")
+def test_eval_override(monkeypatch, capsys):
+    """Evaluation without an agent: HC_WS_ARM_SHIFT_MULT gives the trained multiplier and wins over the clock; recipes without the
+    schedule ignore it (output = the committed adapter's)."""
+    g = torch.Generator().manual_seed(2)
+    n, N = 6, 80
+    a = torch.randn(n, 59, generator=g)
+    st, dp = torch.ones(59), torch.ones(59)
+    env = _env(n, [120] * n)
+    ramp = ws344_adapter.arm_ramp(env, MAP)
+    want = lambda m: ws344_adapter.clip_new(ws344_adapter.map_old_to_new(ws344_adapter.old_targets(a, MAP, ramp * m), MAP), MAP)
+    monkeypatch.setenv("HC_WS_ARM_SHIFT_MULT", "0")
+    got = ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=env, ws_arm_shift_scale_schedule=N)["processed_action"]
+    assert torch.allclose(got, want(0.0), atol=1e-6)                                    # no clock needed, no shift
+    assert not torch.allclose(want(0.0), want(1.0))                                     # the shift does change the targets
+    assert "override HC_WS_ARM_SHIFT_MULT" in capsys.readouterr().out
+    env.hc_train_step_count = 0                                                         # override wins over a clock too
+    env._ws_shift_calls = 0
+    got = ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=env, ws_arm_shift_scale_schedule=N)["processed_action"]
+    assert torch.allclose(got, want(0.0), atol=1e-6)
+    monkeypatch.setenv("HC_WS_ARM_SHIFT_MULT", "0.25")
+    got = ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=_env(n, [120] * n), ws_arm_shift_scale_schedule=N)["processed_action"]
+    assert torch.allclose(got, want(0.25), atol=1e-6)
+    monkeypatch.setenv("HC_WS_ARM_SHIFT_MULT", "1.5")
+    with pytest.raises(ValueError):
+        ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=_env(n, [120] * n), ws_arm_shift_scale_schedule=N)
+    monkeypatch.setenv("HC_WS_ARM_SHIFT_MULT", "0")                                     # no schedule (C): ignored, committed output
+    old = _committed_adapter()
+    e1, e2 = _env(n, [120] * n), _env(n, [120] * n)
+    r_new = ws344_adapter.v36_workshop_pd_action(a, MAP, st, dp, env=e1)
+    r_old = old.v36_workshop_pd_action(a, MAP, st, dp, env=e2)
+    assert all(torch.equal(r_new[k], r_old[k]) for k in r_old)

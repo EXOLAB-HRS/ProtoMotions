@@ -36,6 +36,16 @@ Fixes:
 
 The launcher (`launch_gv2t.py check`) refuses any other weight, F-setting, pack / label / cell combination or input SHA.
 
+## Evaluation of a trained run (no agent)
+
+Tools that rebuild the env from `resolved_configs.pt` without an agent (gait_val rollouts, MC+CB rollouts, videos) have no
+training-step clock. For recipes with the arm-shift schedule (A all, B allnoamp, D allnotwist, E, focusns) they MUST set
+`HC_WS_ARM_SHIFT_MULT` to the multiplier the checkpoint was trained to: `HC_WS_ARM_SHIFT_MULT=0` for any checkpoint past 15M
+transitions (epoch >= 229 at 2048 envs); for an earlier checkpoint `1 - transitions / 15e6`. Without it the adapter raises
+(it never falls back to the full shift). C (focus) and other recipes without the schedule ignore the variable (full shift, as
+trained). Note: `resolved_configs.pt` stores the adapter map as an absolute path of the training checkout; another machine
+needs that path (or a symlink) to exist.
+
 ## Site settings (`SITE_ENV`, from `site_env.template`; keep the filled copy outside the repo)
 
 `PM_ROOT` (this checkout, clean), `DATA_ROOT`, `CKPT_ROOT`, `OUT_ROOT`, `PY`, `HPV2_ROOT` (record only), `SLURM_PARTITION`,
@@ -62,9 +72,11 @@ Run names `ft-<PTAG>-to-gv2t<kind>[amass]-r1-s<seed>` under `OUT_ROOT`; 60M tran
 every 50 epochs. MODE=multi starts each run as its own process on the job's single GPU (staggered by `MULTI_STAGGER_S`, 30 s), each
 with its own seed, OUT dir, `MASTER_PORT` (Lightning DDP binds one even on 1 device; the default is derived from the job id and
 would collide), `XDG_CACHE_HOME`, `TORCHINDUCTOR_CACHE_DIR`, `TRITON_CACHE_DIR`, `CUDA_CACHE_PATH`, `TMPDIR`, VIC state file and
-logs (`OUT_ROOT/<run>/{runtime,logs}`). Inputs are only read; each run writes its forked checkpoint and env state in its own dir.
+logs (`OUT_ROOT/<run>/{runtime,logs}`); MODE=multi also gives each process its own `XDG_DATA_HOME` (Kit data dir;
+`MULTI_ISOLATE_DATA=0` to share) and a MASTER_PORT the OS reports free at start. Inputs are only read; each run writes its forked checkpoint and env state in its own dir.
 A sampler writes VRAM / RSS / epochs per process to `OUT_ROOT/logs/multi_<job>.tsv` (`footprint.py` summarises it).
 
 ## Footprint (HRIS server, RTX PRO 6000 Blackwell 96 GB, gv2t_all_r1, 2048 env, batch 8192)
 
-Measured by the smoke job (`OUT_ROOT/footprint_<job>/footprint.json`); see the e02 README for the numbers of each job.
+Not measured yet (2026-12-21: no extra GPU job; to be read from the main runs). The smoke job can measure it (FOOTPRINT=1):
+`OUT_ROOT/footprint_<job>/footprint.json`.

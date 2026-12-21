@@ -32,6 +32,7 @@ the two MJCFs with the reviewed e13 converter wsconv.py; R_v5(b) = R_old(b) C_b 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Dict
 
@@ -45,6 +46,7 @@ from protomotions.envs.obs.steering import compute_steering_obs
 from protomotions.utils import rotations
 
 _CACHE: Dict = {}
+_WARNED: Dict = {}
 
 
 def load_map(path: str) -> dict:
@@ -158,24 +160,37 @@ def clip_new(q: Tensor, map_file: str) -> Tensor:
     return out
 
 
+ARM_SHIFT_OVERRIDE_ENV = "HC_WS_ARM_SHIFT_MULT"
+
+
 def arm_shift_multiplier(env, n: int, schedule_steps: int) -> float:
-    """2026-12-21 (e02 gv2t_focus_noshift / gv2t_all): global multiplier of the kit arm shift, 1 -> 0 linearly over schedule_steps
-    TRAINING transitions. Clock = env.hc_train_step_count, set by the agent (BaseAgent) before every training rollout step and
-    when a checkpoint is loaded: it is the agent's step_count (all ranks / envs, saved in every checkpoint), so a resumed run
-    continues the ramp, evaluation rollouts and extra action-function calls do not advance it, and a fork (step_count 0) restarts
-    it. Without an agent (no attribute) the clock reads 0 (multiplier 1) and a warning is printed once.
-    Printed every 480 calls as [ws344_shift]."""
-    done = getattr(env, "hc_train_step_count", None)
-    if done is None:
-        if not getattr(env, "_ws_shift_warned", False):
-            print("[ws344_shift] WARNING: no training-step clock on the env (no agent): multiplier 1", flush=True)
-            env._ws_shift_warned = True
-        done = 0
-    m = max(0.0, 1.0 - float(done) / float(schedule_steps))
+    """2026-12-21 (e02 gv2t_focus_noshift / gv2t_all / allnoamp / allnotwist): global multiplier of the kit arm shift, 1 -> 0
+    linearly over schedule_steps TRAINING transitions.
+    - Override (evaluation, takes precedence): env var HC_WS_ARM_SHIFT_MULT = the multiplier the policy was trained to (0 for a run
+      past the ramp, e.g. gv2t_all after 15M). Evaluation tools rebuild the env without an agent, so they MUST set it.
+    - Otherwise the clock = env.hc_train_step_count, set by the agent (BaseAgent) before every training rollout step and when a
+      checkpoint is loaded: the agent's step_count (all ranks / envs, saved in every checkpoint), so a resumed run continues the
+      ramp, evaluation rollouts and extra action-function calls do not advance it, and a fork (step_count 0) restarts it.
+    - Neither (no agent, no override): RuntimeError. Never a silent full shift.
+    The multiplier and its source are printed at the first call and every 480 calls as [ws344_shift]."""
+    ov = os.environ.get(ARM_SHIFT_OVERRIDE_ENV, "").strip()
+    if ov:
+        m = float(ov)
+        if not 0.0 <= m <= 1.0:
+            raise ValueError(f"{ARM_SHIFT_OVERRIDE_ENV}={ov}: must be in [0, 1]")
+        src, done = f"override {ARM_SHIFT_OVERRIDE_ENV}", None
+    else:
+        done = getattr(env, "hc_train_step_count", None)
+        if done is None:
+            raise RuntimeError(f"ws344 adapter: ws_arm_shift_scale_schedule={schedule_steps} but no training-step clock on the env "
+                               f"(no agent, e.g. an evaluation rollout): set {ARM_SHIFT_OVERRIDE_ENV} to the trained multiplier "
+                               f"(0 after the ramp)")
+        m = max(0.0, 1.0 - float(done) / float(schedule_steps))
+        src = "agent step_count"
     calls = getattr(env, "_ws_shift_calls", 0) + 1
     env._ws_shift_calls = calls
     if calls % 480 == 1:
-        print(f"[ws344_shift] calls {calls} env-steps {done} arm-shift multiplier {m:.4f} (schedule {schedule_steps})", flush=True)
+        print(f"[ws344_shift] calls {calls} env-steps {done} arm-shift multiplier {m:.4f} (schedule {schedule_steps}, {src})", flush=True)
     return m
 
 
@@ -186,6 +201,9 @@ def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, dam
     ws_arm_shift_scale_schedule (None = unchanged): N env steps over which the arm shift is scaled 1 -> 0 (arm_shift_multiplier),
     on top of the per-env reset ramp; needs env."""
     ramp = arm_ramp(env, map_file) if env is not None else None
+    if ws_arm_shift_scale_schedule is None and os.environ.get(ARM_SHIFT_OVERRIDE_ENV, "").strip() and not _WARNED.get("ov"):
+        print(f"[ws344_shift] {ARM_SHIFT_OVERRIDE_ENV} ignored: this recipe has no ws_arm_shift_scale_schedule (full shift, as trained)", flush=True)
+        _WARNED["ov"] = True
     if ws_arm_shift_scale_schedule is not None:
         if env is None:
             raise ValueError("ws_arm_shift_scale_schedule needs env (wants_env)")
