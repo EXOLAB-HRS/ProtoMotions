@@ -13,11 +13,19 @@ the two MJCFs with the reviewed e13 converter wsconv.py; R_v5(b) = R_old(b) C_b 
    Body positions and (angular) velocities are frame-free and are passed through; body ORIGINS still differ between the models
    (segment lengths, joint centres: residual, not corrected).
 2. PD action map (v36_workshop_pd_action): the policy's 59 PD outputs keep the OLD DOF order and old normalisation:
-   q_old = clip(offset_old + scale_old * tanh(a) [+ workshop arm shift], old joint range); per body b with hinges:
+   q_old = offset_old + scale_old * tanh(a); workshop arm shift on L/R_Shoulder_x exactly as the 11-14 kit rollout (human-controller
+   scripts/hc_mc_cb_rollout.py 849-858 + mc_cb/features.py target_to_raw): ramped over 2 s from each env's own reset
+   (g = clamp(progress * dt / 2, max 1)), added in target space and limited to |q - offset| <= 0.995 scale (the atanh limit);
+   then q_old clipped to the old joint range (the old body cannot go further); per body b with hinges:
    R_rel_v5(b) = C_parent^T R_rel_old(b, q_old) C_b, decomposed into the v5 hinges of b (intrinsic Euler for 3 canonical hinges,
    twist about the axis for one oblique hinge). Exact per joint (no clipping propagation), unlike a per-DOF affine map, because the
    arm frames differ by ~90 deg and the Euler orders differ (old x,y,z, v5 y,x,z / z,x,y). Output = v5 PD targets in v5 DOF order;
    stiffness / damping are the v5 robot's (same values per anatomical joint). The 20 VIC outputs are not touched (same vic_joints).
+   The v5 targets are clipped to the v5 joint range (share of clipped steps logged as [ws344_clip]); the Euler split is guarded at
+   the gimbal singularity (|middle angle| -> 90 deg: third angle 0, first angle from the remaining rotation).
+   CUDA graph: the human-model graph captures only the physics substep (robot_configs/human_model/common/dynamics.py _graph_body);
+   this action function and the obs functions run eagerly before it, and their constant tensors are built once per device on the
+   first call (_dev cache), never inside a capture.
 """
 from __future__ import annotations
 
@@ -55,7 +63,10 @@ def _dev(path: str, device, dtype=torch.float32) -> dict:
                                new_idx=[h[0] for h in b["new_hinges"]], new_ax=[t(h[1]) for h in b["new_hinges"]], seq=b["new_seq"]))
         _CACHE[key] = dict(frame_conj=rotations.quat_conjugate(t(m["frame_fix_quat_xyzw"]), True), bodies=bodies,
                            old_offset=t(m["old_pd_offset"]), old_scale=t(m["old_pd_scale"]), shift=t(m["old_target_shift"]),
-                           lo=t(m["old_target_lo"]), hi=t(m["old_target_hi"]), n_new=len(m["new_dof_names"]))
+                           lo=t(m["old_target_lo"]), hi=t(m["old_target_hi"]), new_lo=t(m["new_target_lo"]), new_hi=t(m["new_target_hi"]),
+                           shifted=t(m["old_target_shift"]) != 0, ramp_s=float(m["arm_ramp_s"]), atanh_limit=float(m["atanh_limit"]),
+                           n_new=len(m["new_dof_names"]), calls=0, n=torch.zeros((), device=device), clip=torch.zeros(len(m["new_dof_names"]), device=device),
+                           any_clip=torch.zeros((), device=device), names=m["new_dof_names"])
     return _CACHE[key]
 
 
@@ -74,9 +85,14 @@ def euler_intrinsic(R: Tensor, seq: str) -> Tensor:
     """R [N, 3, 3] = R_i(a) R_j(b) R_k(c) (intrinsic, Tait-Bryan, seq like 'YXZ') -> [N, 3] angles (a, b, c)."""
     i, j, k = ("XYZ".index(s) for s in seq)
     e = 1.0 if (i, j, k) in ((0, 1, 2), (1, 2, 0), (2, 0, 1)) else -1.0
-    b = torch.asin((e * R[:, i, k]).clamp(-1.0, 1.0))
+    sb = (e * R[:, i, k]).clamp(-1.0, 1.0)
+    b = torch.asin(sb)
     a = torch.atan2(-e * R[:, j, k], R[:, k, k])
     c = torch.atan2(-e * R[:, i, j], R[:, i, i])
+    # gimbal guard: at |b| = 90 deg only a +- c is defined; take c = 0, then R e_j = R_i(a) e_j = cos a e_j + e sin a e_k
+    deg = (1.0 - sb.abs()) < 1e-9
+    a = torch.where(deg, torch.atan2(e * R[:, k, j], R[:, j, j]), a)
+    c = torch.where(deg, torch.zeros_like(c), c)
     return torch.stack((a, b, c), -1)
 
 
@@ -89,10 +105,16 @@ def twist_angle(R: Tensor, axis: Tensor) -> Tensor:
 
 
 # ------------------------------------------------------------------ action
-def old_targets(action: Tensor, map_file: str) -> Tensor:
-    """Old-body PD targets the workshop policy sets (old DOF order): offset + scale tanh(a) + arm shift, clipped to the old range."""
+def old_targets(action: Tensor, map_file: str, ramp: Tensor = None) -> Tensor:
+    """Old-body PD targets of the workshop policy (old DOF order). ramp [N] in [0, 1] (None = 1): arm-shift ramp per env.
+    Shifted DOFs: off + scale clamp((q + ramp shift - off) / scale, +-0.995) (kit target_to_raw / raw_to_target); then old range."""
     d = _dev(map_file, action.device, action.dtype)
-    q = d["old_offset"] + d["old_scale"] * torch.tanh(action[:, : d["old_offset"].shape[0]]) + d["shift"]
+    off, sc = d["old_offset"], d["old_scale"]
+    q = off + sc * torch.tanh(action[:, : off.shape[0]])
+    g = torch.ones(q.shape[0], 1, device=q.device, dtype=q.dtype) if ramp is None else ramp.to(q.dtype).reshape(-1, 1)
+    lim = d["atanh_limit"]
+    qs = off + sc * ((q + g * d["shift"] - off) / sc).clamp(-lim, lim)
+    q = torch.where(d["shifted"], qs, q)
     return torch.minimum(torch.maximum(q, d["lo"]), d["hi"])
 
 
@@ -116,12 +138,35 @@ def map_old_to_new(q_old: Tensor, map_file: str) -> Tensor:
     return out
 
 
-def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, damping: Tensor, **_unused) -> Dict[str, Tensor]:
-    """Action function (env.action_config["fn"]): workshop-policy outputs (old order / normalisation) -> v5 PD targets (v5 order)."""
-    q = map_old_to_new(old_targets(action, map_file), map_file)
+def arm_ramp(env, map_file: str) -> Tensor:
+    d = _dev(map_file, env.progress_buf.device)
+    return (env.progress_buf.float() * float(env.dt) / d["ramp_s"]).clamp(max=1.0)
+
+
+def clip_new(q: Tensor, map_file: str) -> Tensor:
+    """Clip v5 targets to the v5 joint range and accumulate the clipped share (printed every 480 calls = 15 PPO epochs of 32 steps)."""
+    d = _dev(map_file, q.device, q.dtype)
+    out = torch.minimum(torch.maximum(q, d["new_lo"]), d["new_hi"])
+    hit = (out != q)
+    d["n"] += q.shape[0]; d["clip"] += hit.sum(0).to(d["clip"].dtype); d["any_clip"] += hit.any(-1).sum().to(d["clip"].dtype)
+    d["calls"] += 1
+    if d["calls"] % 480 == 0:
+        n = float(d["n"]); fr = (d["clip"] / n).tolist(); top = sorted(zip(fr, d["names"]), reverse=True)[:6]
+        print(f"[ws344_clip] calls {d['calls']} env-steps {int(n)} any-DOF clipped {float(d['any_clip']) / n:.4f} top " + " ".join(f"{nm} {f:.4f}" for f, nm in top), flush=True)
+    return out
+
+
+def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, damping: Tensor, env=None, **_unused) -> Dict[str, Tensor]:
+    """Action function (env.action_config["fn"]): workshop-policy outputs (old order / normalisation) -> v5 PD targets (v5 order).
+    env (passed by BaseEnv._process_action because wants_env is set) gives the per-env arm-shift ramp; None = full shift."""
+    ramp = arm_ramp(env, map_file) if env is not None else None
+    q = clip_new(map_old_to_new(old_targets(action, map_file, ramp), map_file), map_file)
     n = action.shape[0]
     return {"processed_action": q.clone(), "stiffness_targets": stiffness.unsqueeze(0).expand(n, -1).clone(),
             "damping_targets": damping.unsqueeze(0).expand(n, -1).clone()}
+
+
+v36_workshop_pd_action.wants_env = True
 
 
 # ------------------------------------------------------------------ observations (frame fix)

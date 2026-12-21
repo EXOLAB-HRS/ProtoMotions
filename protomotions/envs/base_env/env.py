@@ -500,6 +500,8 @@ class BaseEnv:
         # Extract all params except "fn"
         params = {k: v for k, v in self.config.action_config.items() if k != "fn"}
         params["action"] = action
+        if getattr(fn, "wants_env", False):       # 2026-12-21 ws344 adapter: per-env reset-relative ramp (off for every other fn)
+            params["env"] = self
         return fn(**params)
 
     ###############################################################
