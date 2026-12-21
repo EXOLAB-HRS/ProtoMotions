@@ -277,7 +277,7 @@ if LOCAL_RECIPE:                                                                
     _kb = [bodies[i] for i in _eo.static_params["key_body_ids"]]
     if _kb != list(_al.HUMAN_MODEL_V5_KEY_BODIES) or _eo.static_params["key_body_ids"] != _ro.static_params["key_body_ids"] or _eo.static_params["num_frames"] != 2 or _ro.static_params["num_frames"] != 2: raise SystemExit(f"REFUSED: disc_local_obs key bodies {_kb} / frames")
     if list(ag.model.discriminator.in_keys) != ["disc_local_obs", "cadence_cond"] or any(list(x.in_keys) != ["disc_local_obs", "cadence_cond"] for x in ag.model.discriminator.models): raise SystemExit(f"REFUSED: discriminator in_keys {ag.model.discriminator.in_keys}")
-    disc = list(range(26)); DISC_IN = 2 * _al.amp_local_frame_dim(len(rob.kinematic_info.dof_names), len(_kb)) + 1
+    disc = list(_eo.static_params["key_body_ids"]); DISC_IN = 2 * _al.amp_local_frame_dim(len(rob.kinematic_info.dof_names), len(_kb)) + 1
     if DISC_IN != 293: raise SystemExit(f"REFUSED: local discriminator input {DISC_IN}, expected 293")
     print("disc_local_obs: key bodies", _kb, "| frames 2 | input", DISC_IN)
 else:
