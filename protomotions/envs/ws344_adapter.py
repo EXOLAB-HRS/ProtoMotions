@@ -23,6 +23,8 @@ the two MJCFs with the reviewed e13 converter wsconv.py; R_v5(b) = R_old(b) C_b 
    stiffness / damping are the v5 robot's (same values per anatomical joint). The 20 VIC outputs are not touched (same vic_joints).
    The v5 targets are clipped to the v5 joint range (share of clipped steps logged as [ws344_clip]); the Euler split is guarded at
    the gimbal singularity (|middle angle| -> 90 deg: third angle 0, first angle from the remaining rotation).
+   Option ws_arm_shift_scale_schedule (2026-12-21 e02, default None = unchanged): the arm shift is also scaled by a global
+   multiplier 1 -> 0 over that many env steps (arm_shift_multiplier), so a continuation can learn to hold the arms without it.
    CUDA graph: the human-model graph captures only the physics substep (robot_configs/human_model/common/dynamics.py _graph_body);
    this action function and the obs functions run eagerly before it, and their constant tensors are built once per device on the
    first call (_dev cache), never inside a capture.
@@ -156,10 +158,31 @@ def clip_new(q: Tensor, map_file: str) -> Tensor:
     return out
 
 
-def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, damping: Tensor, env=None, **_unused) -> Dict[str, Tensor]:
+def arm_shift_multiplier(env, n: int, schedule_steps: int) -> float:
+    """2026-12-21 (e02 gv2t_focus_noshift): global multiplier of the kit arm shift, 1 -> 0 linearly over schedule_steps env steps
+    (env steps = action calls x envs, counted on the env object from the first call of this process; not saved in the env
+    checkpoint, so a resumed run restarts the ramp). Printed every 480 calls as [ws344_shift]."""
+    done = getattr(env, "_ws_shift_env_steps", 0)
+    m = max(0.0, 1.0 - done / float(schedule_steps))
+    env._ws_shift_env_steps = done + n
+    calls = getattr(env, "_ws_shift_calls", 0) + 1
+    env._ws_shift_calls = calls
+    if calls % 480 == 1:
+        print(f"[ws344_shift] calls {calls} env-steps {done} arm-shift multiplier {m:.4f} (schedule {schedule_steps})", flush=True)
+    return m
+
+
+def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, damping: Tensor, env=None,
+                           ws_arm_shift_scale_schedule=None, **_unused) -> Dict[str, Tensor]:
     """Action function (env.action_config["fn"]): workshop-policy outputs (old order / normalisation) -> v5 PD targets (v5 order).
-    env (passed by BaseEnv._process_action because wants_env is set) gives the per-env arm-shift ramp; None = full shift."""
+    env (passed by BaseEnv._process_action because wants_env is set) gives the per-env arm-shift ramp; None = full shift.
+    ws_arm_shift_scale_schedule (None = unchanged): N env steps over which the arm shift is scaled 1 -> 0 (arm_shift_multiplier),
+    on top of the per-env reset ramp; needs env."""
     ramp = arm_ramp(env, map_file) if env is not None else None
+    if ws_arm_shift_scale_schedule is not None:
+        if env is None:
+            raise ValueError("ws_arm_shift_scale_schedule needs env (wants_env)")
+        ramp = ramp * arm_shift_multiplier(env, action.shape[0], int(ws_arm_shift_scale_schedule))
     q = clip_new(map_old_to_new(old_targets(action, map_file, ramp), map_file), map_file)
     n = action.shape[0]
     return {"processed_action": q.clone(), "stiffness_targets": stiffness.unsqueeze(0).expand(n, -1).clone(),
