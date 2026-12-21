@@ -6,7 +6,8 @@ I/O conventions; ws344 adapter, actor 2048-1024, VIC A+B continuation alpha 1 / 
 ft-ws344armsym1-to-v54-r1-s3202 epoch 1071. Goal: move into the HUMAN bands of gait_val_v2. Changes (nothing else):
   - ws_arms 3.0 -> 0, ws_trunk 2.0 -> 0, ws_hipfoot 1.0 -> 0: the workshop-motion imitation (it copies that policy's flaws: head
     pitch range 29-36 deg vs human 5, thorax tilt range 10-13 vs 3, arm lag 17 % vs 1). The terms stay in the config with weight 0
-    (scores and the [v50_wsgroup] log are still computed, raw_r logged; combine_rewards skips weight 0).
+    (scores and the [v50_wsgroup] log are still computed, raw_r logged; combine_rewards skips weight 0); they leave
+    protected_terms (the curriculum refuses a protected term with weight 0).
   - human per-stride targets, all protected (on in every stage), total 6.0 = the ws weight they replace (6.0 of 14.33):
       upper_targets    2.6  (human_target_upper.py, e09 VC design targets: thorax lean / tilt / obliquity / thorax-pelvis and
                              pelvis rotation ranges, head pitch / roll ranges, shoulder flexion / abduction means, elbow range,
@@ -77,8 +78,9 @@ def add_human_targets(cfg):
         assert k not in cfg.reward_components, k
         cfg.reward_components[k] = MdpComponent(compute_func=value_reward, dynamic_vars={"value": steering_path(HUMAN_SCORE[k])},
                                                 static_params={"weight": w})
-    cfg.reward_curriculum = dataclasses.replace(
-        cfg.reward_curriculum, protected_terms=tuple(cfg.reward_curriculum.protected_terms) + tuple(HUMAN_WEIGHTS))
+    # weight-0 terms cannot be protected (RewardCurriculum refuses a protected term with weight <= 0): the ws terms leave the list
+    protected = tuple(t for t in cfg.reward_curriculum.protected_terms if t not in WS_GROUP_WEIGHTS_GV2T)
+    cfg.reward_curriculum = dataclasses.replace(cfg.reward_curriculum, protected_terms=protected + tuple(HUMAN_WEIGHTS))
     return cfg
 
 
