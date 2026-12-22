@@ -104,6 +104,7 @@ class AMP(PPO):
         self._disc_loss = getattr(self.config.amp_parameters, "discriminator_loss", "bce")   # 2026-12-21: "bce" | "lsgan"
         if self._disc_loss not in ("bce", "lsgan"):
             raise ValueError(f"amp_parameters.discriminator_loss {self._disc_loss!r}: expected 'bce' or 'lsgan'")
+        self._amp_gain_ema = None                                  # advantage_stream_balance: smoothed gain (None = no value yet)
         if self.config.normalize_rewards:
             self.running_amp_reward_norm = RewardRunningMeanStd(
                 shape=(1,),
@@ -142,6 +143,8 @@ class AMP(PPO):
         )
         if self._region_key is not None and state_dict.get("amp_region_mean") is not None:
             self._region_mean = state_dict["amp_region_mean"].to(self.device)
+        if getattr(self.config.amp_parameters, "advantage_stream_balance", False):
+            self._amp_gain_ema = state_dict.get("amp_advantage_gain_ema")            # absent in a parent without the option
         if self.config.normalize_rewards:
             self.running_amp_reward_norm.load_state_dict(
                 state_dict["running_amp_reward_norm"]
@@ -155,6 +158,8 @@ class AMP(PPO):
         state_dict["disc_critic_optimizer"] = self.disc_critic_optimizer.state_dict()
         if self._region_key is not None:
             state_dict["amp_region_mean"] = self._region_mean
+        if getattr(self.config.amp_parameters, "advantage_stream_balance", False):
+            state_dict["amp_advantage_gain_ema"] = self._amp_gain_ema
         if self.config.normalize_rewards:
             state_dict["running_amp_reward_norm"] = (
                 self.running_amp_reward_norm.state_dict()
@@ -396,6 +401,44 @@ class AMP(PPO):
             "unnormalized_next_disc_value", unnorm_next_disc_value
         )
 
+    @staticmethod
+    def robust_scale(x: Tensor, max_samples: int = 1_000_000) -> Tensor:
+        """Half the 16-84 percentile width (= the SD of a normal distribution); evenly subsampled above max_samples (the size
+        limit of torch.quantile is 2**24)."""
+        x = x.detach().flatten().float()
+        if x.numel() > max_samples:
+            x = x[:: -(-x.numel() // max_samples)]
+        q = torch.quantile(x, torch.tensor([0.16, 0.84], device=x.device))
+        return 0.5 * (q[1] - q[0])
+
+    def balance_amp_advantage(self, task_part: Tensor, disc_advantages: Tensor) -> Tuple[Tensor, Dict]:
+        """advantage_stream_balance: (discriminator_reward_w x gain x disc_advantages, log). task_part = task advantage x
+        task_reward_w (left as it is). A weight of 0 or a task stream without spread gives no ratio: gain 1, EMA untouched."""
+        eps = 1e-8
+        p = self.config.amp_parameters
+        w_task, w_disc = float(self.config.task_reward_w), float(p.discriminator_reward_w)
+        s_part = self.robust_scale(task_part)
+        s_disc = self.robust_scale(disc_advantages)
+        if self.fabric.world_size > 1 and torch.distributed.is_initialized():        # same gain on every rank
+            both = torch.stack([s_part, s_disc])
+            torch.distributed.all_reduce(both)
+            s_part, s_disc = (both / self.fabric.world_size).unbind()
+        s_part, s_disc = s_part.item(), s_disc.item()
+        s_task = s_part / w_task if w_task > 0 else 0.0
+        gain, capped = 1.0, 0.0
+        if w_task > 0 and w_disc > 0 and s_task > eps:
+            raw = s_task / max(s_disc, eps)
+            capped = float(raw > p.advantage_balance_max_gain)
+            raw = min(raw, float(p.advantage_balance_max_gain))
+            self._amp_gain_ema = raw if self._amp_gain_ema is None else 0.9 * self._amp_gain_ema + 0.1 * raw
+            gain = self._amp_gain_ema
+        amp_part = disc_advantages * w_disc * gain
+        s_amp = s_disc * w_disc * gain
+        log_dict = {"adv_norm/balance_gain": gain, "adv_norm/balance_task_robust_scale": s_task,
+                    "adv_norm/balance_amp_robust_scale": s_disc, "adv_norm/balance_gain_capped": capped,
+                    "adv_norm/balance_amp_share": s_amp / (s_amp + s_part) if s_amp + s_part > 0 else 0.0}
+        return amp_part, log_dict
+
     @torch.no_grad()
     def compute_advantages(self):
         advantages_dict = super().compute_advantages()
@@ -423,8 +466,11 @@ class AMP(PPO):
         # log only (2026-12-16): size of the two advantage streams before they are added (both in raw reward units and
         # already multiplied by task_reward_w / discriminator_reward_w); the sum is normalised once in pre_process_dataset
         amp_part = disc_advantages * self.config.amp_parameters.discriminator_reward_w
+        balance_log = {}
+        if getattr(self.config.amp_parameters, "advantage_stream_balance", False):
+            amp_part, balance_log = self.balance_amp_advantage(advantages_dict["advantages"], disc_advantages)
         self._stream_log = {"adv_norm/task_stream_std": advantages_dict["advantages"].std().item(),
-                            "adv_norm/amp_stream_std": amp_part.std().item()}
+                            "adv_norm/amp_stream_std": amp_part.std().item(), **balance_log}
         advantages_dict["advantages"] = advantages_dict["advantages"] + amp_part
         return advantages_dict
 

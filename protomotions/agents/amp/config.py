@@ -98,6 +98,19 @@ class AMPParametersConfig:
         metadata={"help": "Discriminator loss / reward form: 'bce' (default) or 'lsgan' (Peng et al. 2021)."}
     )
 
+    # 2026-12-22 (gv2t focus3 option, default off = unchanged): the summed PPO advantage is A_task x task_reward_w + A_disc x
+    # discriminator_reward_w, both in raw reward units; in the gv2t runs their SDs are 21.6 and 0.185, so AMP is ~1 % of the update
+    # whatever the weights say. True multiplies the AMP part (never the task part) by gain = robust scale(A_task) / robust scale(A_disc)
+    # (half the 16-84 percentile width, EMA 0.9, capped), so the two parts have robust scales task_reward_w : discriminator_reward_w.
+    advantage_stream_balance: bool = field(
+        default=False,
+        metadata={"help": "Scale the discriminator advantage to the task advantage's robust scale before the reward weights apply."}
+    )
+    advantage_balance_max_gain: float = field(
+        default=200.0,
+        metadata={"help": "Upper limit of the discriminator advantage gain (advantage_stream_balance).", "min": 0.0}
+    )
+
     # Termination: a transition is 'bad' when its UNNORMALISED style reward (before region weighting and reward normalisation)
     # is below this value, on the scale of discriminator_loss: bce reward in [0, -log 1e-4 = 9.2], lsgan reward in [0, 1].
     # A value <= 0 never triggers (the reward is >= 0).

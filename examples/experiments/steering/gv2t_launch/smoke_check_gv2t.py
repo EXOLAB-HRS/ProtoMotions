@@ -1,3 +1,5 @@
+# 2026-12-22 focus3: RECIPE *gv2t_focus3* -> [v50_focus3] line, the four new terms, v50/focus3_* scalars, input 97; *focus3_ampbal* -> the adv_norm/balance_*
+# scalars (the other recipes must not have them).
 # 2026-12-21 LSGAN follow-ups: RECIPE *lsganlocal* -> discriminator input 293 (compact local obs); *_gv2t_all_lsgan* counts as all.
 # 2026-12-21 copy in ProtoMotions gv2t_launch (portable kit) of human-plant-v2 e02 scripts/smoke_check_gv2t.py; RECIPE *_gv2t_all* counts as focus + noshift.
 # 2026-12-21 e02 focus follow-ups: RECIPE *focus* -> [v50_focus] line + knee_landing_focus / head_focus / thorax_focus terms; *noshift* ->
@@ -20,21 +22,35 @@ import glob, math, re, sys, numpy as np
 from tensorboard.backend.event_processing import event_accumulator as ea
 S, L = sys.argv[1:3]; G = sys.argv[3] if len(sys.argv) > 3 else None; log = open(L, errors="replace").read(); bad = []
 a = ea.EventAccumulator(sorted(glob.glob(S + "/**/events.out.tfevents*", recursive=True))[-1], size_guidance={ea.SCALARS: 0}); a.Reload(); T = a.Tags()["scalars"]; v = {t: np.array([x.value for x in a.Scalars(t)]) for t in T}
+F3SCORES = [f"v50/focus3_{k}" for k in ("pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape")]
 nan = [t for t in T if not np.isfinite(v[t]).all()]
 if nan: bad.append(f"non-finite scalars {nan[:8]}")
 import os; RC = os.environ.get("RECIPE", ""); UPL, FRL, WSL = "upper" in RC or "upfr" in RC or "gv2t" in RC, "frontal" in RC or "upfr" in RC or "gv2t" in RC, "wsref" in RC or "ws344" in RC or "gv2t" in RC   # e01: ws344 = wsref r2 terms
-SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
-for line in ("[v50_speed] epoch", "[v50_gait] epoch", "[v50_posture] epoch", "[v50_sphere] epoch", "[reward_curriculum] epoch") + (("[v50_upper] epoch",) if UPL else ()) + (("[v50_frontal] epoch",) if FRL else ()) + (("[v50_wspose] epoch", "[v50_wsgroup] epoch", "[v50_wsdof] epoch") if WSL else ()) + (("[v50_sagittal] epoch",) if SAL else ()) + (("[v50_focus] epoch",) if FOC else ()):
+SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC; FO3, BAL = "gv2t_focus3" in RC, "gv2t_focus3_ampbal" in RC   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
+for line in ("[v50_speed] epoch", "[v50_gait] epoch", "[v50_posture] epoch", "[v50_sphere] epoch", "[reward_curriculum] epoch") + (("[v50_upper] epoch",) if UPL else ()) + (("[v50_frontal] epoch",) if FRL else ()) + (("[v50_wspose] epoch", "[v50_wsgroup] epoch", "[v50_wsdof] epoch") if WSL else ()) + (("[v50_sagittal] epoch",) if SAL else ()) + (("[v50_focus] epoch",) if FOC else ()) + (("[v50_focus3] epoch",) if FO3 else ()):
     n = log.count(line); print(f"{line!r}: {n} lines; last: " + (re.findall(re.escape(line) + r".*", log) or ["-"])[-1][:420]); bad += [] if n else [f"missing {line}"]
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
-need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else [])
+need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else []) + (["upper2_focus", "pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape"] if FO3 else [])
 for n in need:
     k = f"env/raw_r/{n}_mean"
     if k in v: print(f"  raw {n:24s} first {v[k][0]:.3f} last {v[k][-1]:.3f}")
     else: bad.append(f"missing {k}")
 for k in sorted(T):
     if re.search(r"fps|amp_region|v50/|reward_curriculum/|unnormalized_amp|episode_length|fallen|discriminator_termination|agent_acc|pos_acc", k): print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+BK = [f"adv_norm/balance_{k}" for k in ("gain", "task_robust_scale", "amp_robust_scale", "gain_capped", "amp_share")]            # 12-22 focus3
+if FO3:
+    nk = sum("v50/focus3_" in k for k in T); print(f"  focus3 scalars {nk}"); bad += [] if nk >= 20 else [f"only {nk} v50/focus3_* scalars"]
+    for k in F3SCORES: bad += [] if any(k in t for t in T) else [f"missing {k}"]
+    for k in ("adv_norm/task_stream_std", "adv_norm/amp_stream_std"): print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+if BAL:
+    miss = [k for k in BK if k not in v]
+    if miss: bad.append(f"missing {miss}")
+    else:
+        for k in BK: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+        s_ = v["adv_norm/balance_amp_share"][len(v["adv_norm/balance_amp_share"]) // 2:]
+        if not 0.2 < float(s_.mean()) < 0.6: bad.append(f"AMP share of the advantage {float(s_.mean()):.3f} over the second half, expected about 0.4")
+elif any(k in v for k in BK): bad.append("advantage balance scalars in a recipe without it")
 sh = [float(x) for x in re.findall(r"\[ws344_shift\] calls \d+ env-steps \d+ arm-shift multiplier ([\d.]+)", log)]   # e02 focus follow-ups
 print(f"'[ws344_shift]': {len(sh)} lines, multipliers {sh}")
 if NOS and not (len(sh) >= 2 and sh[0] == 1.0 and all(b < a for a, b in zip(sh, sh[1:]))): bad.append(f"arm-shift multiplier not decreasing from 1: {sh}")
@@ -68,7 +84,7 @@ if ck:
     if no != 79: bad.append(f"actor outputs {no}")
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
-        want_di = 537 if "notwist" in RC else 97 if "chainamp_noarm" in RC else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"
+        want_di = 537 if "notwist" in RC else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"
         if di != want_di: bad.append(f"discriminator input {di}, expected {want_di}")
 else: bad.append("no smoke checkpoint")
 print("SMOKE", "FAILED " + "; ".join(bad) if bad else "PASSED"); sys.stdout.flush()

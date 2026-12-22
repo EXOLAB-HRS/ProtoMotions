@@ -1,4 +1,9 @@
-"""2026-12-22 gp20 follow-up (same file): recipe gv2t_focus2_chainamp_noarm_gp20_r1 = noarm with discriminator_grad_penalty 20 (NOARM_GP20,
+"""2026-12-22 focus3 follow-ups (same file): recipes gv2t_focus3_r1 and gv2t_focus3_ampbal_r1 (FOCUS3_RECIPE; both count as NOARM_GP20 / NOARM_RECIPE /
+CHAIN_RECIPE: AMASS, LSGAN, grad penalty 20, input 97) + the terms pushoff_focus 1.5 / upper3_focus 1.5 / impedance_focus 1.0 / frontal_shape 1.0
+(protected), target file HC_FOCUS3_TARGETS (SHA pinned), steering class of human_target_focus3.py. The discriminator is KEPT from the parent (recipe
+FRESH_DISCRIMINATOR False): the parent's discriminator must have 97 inputs and the parent's AMP pack must be AMASS (checked in check mode too).
+advantage_stream_balance must be on in ampbal only. Mode init = the train path up to the forked checkpoint, without starting the training.
+2026-12-22 gp20 follow-up (same file): recipe gv2t_focus2_chainamp_noarm_gp20_r1 = noarm with discriminator_grad_penalty 20 (NOARM_GP20,
 counts as NOARM_RECIPE and CHAIN_RECIPE; F3 wants grad penalty 20, all else as noarm; exact endswith, so no confusion with noarm_r1 / chainamp_r1).
 2026-12-22 noarm follow-up (same file): recipe gv2t_focus2_chainamp_noarm_r1 counts as a chain recipe (NOARM_RECIPE): chain pairs
 Pelvis->Chest, Chest->Head; 45 DOFs out (27 of chainamp + 18 L/R Elbow / Wrist / Hand); key bodies Head, L/R_Ankle; input 2 x 48 + 1 = 97.
@@ -102,7 +107,7 @@ Check / train entry of the v5.0 teacher (the v5.0 body has no a7-based frozen ro
 not used). check: verify input SHAs, build the config on CPU, compare the commands with the v4.2 run, print every term and weight.
 train: same check, then protomotions/train_agent.py with the same command form as teacher_followup.py; manifest.json = status."""
 import argparse, copy, dataclasses, hashlib, json, os, pathlib, subprocess, sys, time
-p = argparse.ArgumentParser(); p.add_argument("mode", choices=["check", "train"]); p.add_argument("--envs", type=int, default=2048); p.add_argument("--batch", type=int, default=8192)
+p = argparse.ArgumentParser(); p.add_argument("mode", choices=["check", "init", "train"]); p.add_argument("--envs", type=int, default=2048); p.add_argument("--batch", type=int, default=8192)
 p.add_argument("--steps", type=int, default=300_000_000); p.add_argument("--seed", type=int, required=True); p.add_argument("--output", type=pathlib.Path); p.add_argument("--json", type=pathlib.Path); p.add_argument("--ckpt-frac", type=float, default=0.1)
 p.add_argument("--recipe", required=True); p.add_argument("--experiment", required=True); p.add_argument("--parent-run", type=pathlib.Path); p.add_argument("--parent-ckpt", type=pathlib.Path); p.add_argument("--ckpt-every", type=int, default=50)
 a = p.parse_args(); E = os.environ; PM = pathlib.Path(E["V50_PM"]); NAME = a.recipe; EXP = a.experiment
@@ -114,6 +119,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -134,6 +140,7 @@ if a.parent_run:                                                        # parent
     _vs = (_ev.get("vic_schedule") or {}).get("steering") or {}
     print(f"parent actor outputs {_pm['_actor.mu.mlp.4.weight'].shape[0]}, env vic_schedule {_vs}, curriculum {_ev.get('reward_curriculum', {}).get('stage')}")
     if _pm["_actor.mu.mlp.4.weight"].shape[0] != 79 or (_vs.get("alpha"), _vs.get("beta")) != (1.0, 0.0): raise SystemExit("REFUSED: parent is not a finished VIC run (79 outputs, alpha 1, beta 0)")
+    PARENT_DISC_IN = int(_pm["_discriminator.models.0.mlp.0.weight"].shape[1]); print("parent discriminator input", PARENT_DISC_IN)
     del _pm, _ev
 import importlib, torch
 from protomotions.utils.config_builder import build_standard_configs
@@ -145,12 +152,14 @@ v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # port
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
-NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1"); NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
+AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE                       # 12-22 focus3
+VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal")})
+NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1") or FOCUS3_RECIPE; NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
 LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE; LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE   # 12-21 LSGAN
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or (LSGAN_RECIPE and not CHAIN_RECIPE); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
-STEER_MOD = "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
+STEER_MOD = "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
 if NAME not in VIC_NAMES: raise SystemExit(f"REFUSED: this VIC launcher runs {sorted(VIC_NAMES)} only")
 from protomotions.envs.control.vic_steering import VicSteeringConfig as _VC
 from protomotions.envs.control.human_target_steering import HumanTargetSteeringConfig as _HC
@@ -257,10 +266,21 @@ U2 = {"upper2_focus": 1.0}                                                      
 if FOCUS2_RECIPE:
     if {k: w.get(k) for k in U2} != U2 or not set(U2) <= set(cur["protected_terms"]) or set(U2) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: upper2_focus {w}")
     if tuple(s.get("focus_extra_terms") or ()) != ("upper2_focus",) or env.reward_components["upper2_focus"].dynamic_vars["value"].name != "ht_upper2_focus": raise SystemExit("REFUSED: upper2_focus steering option / value")
-    if sorted(k for k in w if k.endswith("_focus")) != sorted([*FW, *U2]): raise SystemExit(f"REFUSED: focus terms {w}")
+    if sorted(k for k in w if k.endswith("_focus")) != sorted([*FW, *U2, *(("pushoff_focus", "upper3_focus", "impedance_focus") if FOCUS3_RECIPE else ())]): raise SystemExit(f"REFUSED: focus terms {w}")
     from protomotions.envs.control.human_target_focus import FOCUS_EXTRA as _FX
     print("upper2_focus", U2, "| features", _FX["upper2_focus"])
 elif "upper2_focus" in w or tuple(s.get("focus_extra_terms") or ()): raise SystemExit("REFUSED: upper2_focus outside the focus2 recipes")
+F3W = {"pushoff_focus": 1.5, "upper3_focus": 1.5, "impedance_focus": 1.0, "frontal_shape": 1.0}      # 12-22 focus3 recipes
+if FOCUS3_RECIPE:
+    if {k: w.get(k) for k in F3W} != F3W or not set(F3W) <= set(cur["protected_terms"]) or set(F3W) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: focus3 terms {w}")
+    if (s["focus3_span"], s["focus3_linear_mix"], s["focus3_targets_file"], s["focus3_targets_sha256"]) != (8.0, 0.5, E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"]): raise SystemExit("REFUSED: focus3 span / mix / target file")
+    for k in F3W:
+        if env.reward_components[k].dynamic_vars["value"].name != "ht_" + k: raise SystemExit(f"REFUSED: focus3 term {k} reads {env.reward_components[k].dynamic_vars['value'].name}")
+    from protomotions.envs.control.human_target_focus3 import FOCUS3 as _F3T
+    print("focus3 terms", F3W, "| features", {k: v[1] for k, v in _F3T.items()}, "| targets", E["HC_FOCUS3_TARGETS_SHA"][:16])
+elif set(F3W) & set(w) or "focus3_span" in s: raise SystemExit("REFUSED: focus3 terms outside the focus3 recipes")
+if (ag.amp_parameters.advantage_stream_balance, ag.amp_parameters.advantage_balance_max_gain) != (AMPBAL_RECIPE, 200.0): raise SystemExit(f"REFUSED: advantage_stream_balance {ag.amp_parameters.advantage_stream_balance} (max gain {ag.amp_parameters.advantage_balance_max_gain}) for {NAME}")
+print("advantage stream balance", ag.amp_parameters.advantage_stream_balance, "| max gain", ag.amp_parameters.advantage_balance_max_gain)
 print("focus terms", {k: w.get(k) for k in FW} if FOCUS_RECIPE else None, "| arm-shift schedule (env steps)", SHIFT_SCHED)
 _ha = {k: env.reward_components["head_angular_stability"].static_params.get(k) for k in ("linear_mix", "span")}       # F5
 F5 = dict(split=(s["split_score_linear_mix"], s["split_score_span"]), head_angular=(_ha["linear_mix"], _ha["span"]))
@@ -275,7 +295,7 @@ if (ag.task_reward_w, ag.amp_parameters.discriminator_reward_w) != TA_WANT: rais
 _thr, _mcb = ag.amp_parameters.discriminator_reward_threshold, ag.amp_parameters.discriminator_max_cumulative_bad_transitions   # review 12-21
 if not (_thr < 0 and _mcb >= 2 ** 20): raise SystemExit(f"REFUSED: style-reward termination must be off (threshold {_thr} < 0, max bad transitions {_mcb} >= 2**20)")
 print("discriminator loss", DLOSS, "| task / AMP", ag.task_reward_w, ag.amp_parameters.discriminator_reward_w, "| style-reward termination off: threshold", _thr, "max bad transitions", _mcb)
-if CHAIN_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or not getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: chainamp must use AMASS with a fresh discriminator")
+if CHAIN_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or bool(getattr(m, "FRESH_DISCRIMINATOR", False)) == FOCUS3_RECIPE): raise SystemExit("REFUSED: chainamp must use AMASS with a fresh discriminator (focus3: AMASS with the parent's)")
 if NOAMP_RECIPE and (m.MOTION_TAG != "ws_pack_v54" or getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: noamp keeps focus_r1's pack and discriminator")
 if ALL_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or not getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: all / allnoamp must use AMASS with a fresh discriminator")
 print("F5 linear slopes", F5, "| F3 discriminator", F3, "| fresh discriminator by recipe", getattr(m, "FRESH_DISCRIMINATOR", False))
@@ -295,7 +315,7 @@ if list(rob.kinematic_info.dof_names) != _wa.load_map(_map)["new_dof_names"]: ra
 print("parent checkpoint", pck, (pman.get("checkpoint_sha256") or "")[:16])
 ci = rob.control.control_info; bodies = list(rob.kinematic_info.body_names)
 NOTWIST = NAME.endswith("_gv2t_allnotwist_r1")                                     # D: trunk / girdle bodies out of the discriminator
-DISC_IN_PARENT = (15 * 26 - 2) * 2 + 1                                              # e02: parent ws344 = whole body (777) too
+DISC_IN_PARENT = 97 if FOCUS3_RECIPE else (15 * 26 - 2) * 2 + 1                       # e02: parent ws344 = whole body (777) too; focus3: a noarm run (97)
 if LOCAL_RECIPE:                                                                    # 12-21: compact 2-frame local observation
     from protomotions.envs.obs import amp_local as _al
     _eo, _ro = env.observation_components["disc_local_obs"], ag.reference_obs_components["disc_local_obs"]
@@ -321,11 +341,13 @@ else:
     assert list(disc) == DISC_WANT and len(bodies) == 26 and disc == ag.reference_obs_components["disc_coords_obs"].static_params["body_ids"], (disc, DISC_WANT)
     DISC_IN = (15 * len(disc) - 2) * 2 + 1
 FRESH_DISC = pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name or bool(getattr(m, "FRESH_DISCRIMINATOR", False))   # pack differs or recipe asks
+if FOCUS3_RECIPE and (FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN): raise SystemExit(f"REFUSED: focus3 keeps the parent's discriminator: needs a parent run on the same AMP pack with {DISC_IN} discriminator inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
 print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
 out = dict(experiment=EXP, recipe=NAME, parent_run=str(a.parent_run) if a.parent_run else None, parent_ckpt=str(pck) if a.parent_ckpt else None, parent_checkpoint_sha256=pman.get("checkpoint_sha256"), pm_commit=subprocess.check_output(["git", "-C", str(PM), "rev-parse", "HEAD"], text=True).strip(), k10=k10, weights=w, stage2=cur["stage2_terms"], curriculum=cur, steering=s, task_reward_w=ag.task_reward_w, amp=dataclasses.asdict(ag.amp_parameters), desync=ag.desync_initial_timeouts,
            discriminator_bodies=[bodies[i] for i in disc], discriminator_input=DISC_IN, discriminator_loss=DLOSS, discriminator_obs="disc_local_obs" if LOCAL_RECIPE else "disc_coords_obs", disc_local_include_dof_vel=LOCAL_DOF_VEL if LOCAL_RECIPE else None, ws_weight_share=_ws_share, actor_outputs=ag.model.actor.num_out, actor_logstd=ag.model.actor.actor_logstd, actor_logstd_slices=ag.model.actor.logstd_slices, vic_rewards=VW, vic_diff_from_v42=vdiff, steering_class=type(st_cfg).__name__, pins={k: [str(f), h] for k, (f, h) in pins.items()}, ws344=dict(adapter=_adapt, map=str(_map), map_sha256=sha(_map)), human_weight_share=_h_share, motion_tag=m.MOTION_TAG, focus_weights={k: w.get(k) for k in FW} if FOCUS_RECIPE else None, arm_shift_schedule=SHIFT_SCHED, f5=F5, f3=F3, fresh_discriminator=None, thorax_x=[ci["L_Thorax_x"].stiffness, ci["L_Thorax_x"].damping], envs=a.envs, batch=a.batch, steps=a.steps, seed=a.seed, physics_hz=240, solver_iterations=4)
 out["fresh_discriminator"] = FRESH_DISC
 out["upper2_focus"] = {k: w.get(k) for k in U2} if FOCUS2_RECIPE else None                       # 12-22
+if FOCUS3_RECIPE: out["focus3_weights"], out["advantage_stream_balance"] = {k: w.get(k) for k in F3W}, ag.amp_parameters.advantage_stream_balance   # 12-22
 out["disc_local_chain"] = dict(pairs=[(bodies[x], bodies[y]) for x, y in _cp], dropped_dofs=[rob.kinematic_info.dof_names[i] for i in _dd]) if CHAIN_RECIPE else None
 if a.json: a.json.write_text(json.dumps(out, indent=1, default=str) + "\n")
 print("terms (weight, stage):", ", ".join(f"{k} {v:g} s{2 if k in cur['stage2_terms'] else 1}" for k, v in w.items())); print("arm / head ON in both stages:", {k: w[k] for k in cur["protected_terms"]})
@@ -374,6 +396,7 @@ if a.parent_run:                                                        # teache
     ev["motion_manager"] = {}                                                # e13: the parent's motion weights belong to the 175-clip AMASS pack (MotionManager.load_state_dict loads nothing from an empty dict)
     if not (model / env_name).exists(): torch.save(ev, model / env_name)
     extra = ["--checkpoint", str(init)]; pinfo = dict(parent_run=str(a.parent_run), parent_checkpoint=str(pck), parent_checkpoint_sha256=pman.get("checkpoint_sha256"), initialization=str(init), initialization_sha256=sha(init), fresh_discriminator=FRESH_DISC)
+if a.mode == "init": print("init checkpoint", init, sha(init)); raise SystemExit(0)            # 12-22: fork only, no training
 cmd = [sys.executable, "-u", str(PM / "protomotions/train_agent.py"), "--robot-name", "human_model_v5_4", "--simulator", "isaaclab", "--experiment-path", str(PM / f"examples/experiments/steering/{NAME}.py"), "--experiment-name", str(model), "--motion-file", E["V50_MOTION"], "--num-envs", str(a.envs), "--batch-size", str(a.batch), "--seed", str(a.seed), "--training-max-steps", str(a.steps), *extra,
        "--overrides", "simulator.sim.fps=240", "simulator.sim.decimation=8", "simulator.sim.physx.num_position_iterations=4", "simulator.sim.physx.num_velocity_iterations=4", f"agent.save_epoch_checkpoint_every={a.ckpt_every}"]
 man = lambda **k: (run / "manifest.json").write_text(json.dumps(dict(experiment=EXP, seed=a.seed, steps=a.steps, model=str(model), pm_commit=out["pm_commit"], pins=out["pins"], command=cmd, **pinfo, **k), indent=1) + "\n"); man(status="running"); (run / "configs/launch.json").write_text(json.dumps(dict(command=cmd), indent=1) + "\n")

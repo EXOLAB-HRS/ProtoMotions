@@ -74,6 +74,21 @@ SITE_ENV=~/gv2t_site.env MODE=main KIND=lsganlocal PTAG=<tag> INIT_CKPT=... INIT
 SITE_ENV=~/gv2t_site.env MODE=multi RUNS="lsgan lsganlocal lsganlocalnv" PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
 ```
 
+## focus3 (2026-12-22, human-plant-v2 output/261223/e01_teacher_v54_gv2t_focus3; candidate)
+
+- KIND `focus3` (gv2t_focus3_r1) = focus2_chainamp_noarm_gp20_r1 + pushoff_focus 1.5, upper3_focus 1.5, impedance_focus 1.0, frontal_shape 1.0
+  (`human_target_focus3.py`, targets `HC_FOCUS3_TARGETS`, validator stride definitions). KIND `focus3ampbal` (gv2t_focus3_ampbal_r1) = the same with
+  `amp_parameters.advantage_stream_balance` True: AMP advantage x gain, gain = robust scale (task) / robust scale (AMP), EMA 0.9, cap 200; the task
+  advantage is not changed. Scalars `adv_norm/balance_*` (gain, robust scales, capped, amp_share); `adv_norm/amp_stream_std` then includes the gain.
+- Both KEEP the parent's discriminator, disc critic and normalisers. `launch_gv2t.py` refuses a parent without 97 discriminator inputs or with
+  another AMP pack, so INIT_CKPT must be a noarm run's checkpoint, for MODE=smoke too. As in every fork, optimizer moments and the advantage
+  EMA (mean / SD) of the parent are dropped: the EMA restarts at 0 / 1 and most advantages are clamped in the first ~20 epochs.
+- `CHECK_KINDS="focus3 focus3ampbal"` limits the CPU checks; `launch_gv2t.py init` writes the forked checkpoint without training.
+```
+SITE_ENV=<env> MODE=smoke SMOKE_KINDS="focus3 focus3ampbal" CHECK_KINDS="focus3 focus3ampbal" FOOTPRINT=0 PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
+SITE_ENV=<env> MODE=multi RUNS="focus3 focus3ampbal" PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
+```
+
 ## Evaluation of a trained run (no agent)
 
 Tools that rebuild the env from `resolved_configs.pt` without an agent (gait_val rollouts, MC+CB rollouts, videos) have no
