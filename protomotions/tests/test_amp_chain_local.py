@@ -117,6 +117,32 @@ def test_agent_expert_parity_chain(chain):
     assert e.shape == (n, 168) and torch.equal(a, e) and torch.isfinite(e).all()
 
 
+
+def test_noarm_ids_and_dims(ki):
+    """gv2t_focus2_chainamp_noarm_r1: 2 chains, 45 DOFs out (only the 14 leg DOFs kept), key bodies Head / L,R_Ankle; 2 x 48 + 1 = 97."""
+    b, d = list(ki.body_names), list(ki.dof_names)
+    pairs, drop = amp_local.chain_option_ids(b, d, amp_local.HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS,
+                                             amp_local.HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES)
+    assert [(b[x], b[y]) for x, y in pairs] == [("Pelvis", "Chest"), ("Chest", "Head")]
+    kept = [d[i] for i in range(59) if i not in set(drop)]
+    assert len(drop) == 45 and kept == d[:14] and all(k.split("_")[1] in ("Hip", "Knee", "Ankle", "Subtalar", "Toe") for k in kept)
+    arm = [i for i, x in enumerate(d) if x.split("_")[1] in ("Thorax", "Shoulder", "Elbow", "Wrist", "Hand")]
+    assert len(arm) == 30 and set(arm) <= set(drop)
+    keys = amp_local.key_body_ids_from_names(b, amp_local.HUMAN_MODEL_V5_KEY_BODIES_NOARM)
+    assert [b[k] for k in keys] == ["Head", "L_Ankle", "R_Ankle"]
+    assert amp_local.amp_local_frame_dim(59, 3, False, 2, 45) == 48
+    n = 4
+    q = 0.1 * torch.randn(n, 59, generator=torch.Generator().manual_seed(3))
+    cur, hist = _state(ki, q, n)
+    o = amp_local.compute_amp_local_obs_from_state(**cur, **hist, key_body_ids=keys, include_dof_vel=False, chain_body_pairs=pairs,
+                                                   drop_dof_ids=drop)
+    assert o.shape == (n, 96) and torch.isfinite(o).all()
+    q2 = q.clone(); q2[:, arm] += 0.3                                          # arms move: the noarm observation does not change
+    cur2, hist2 = _state(ki, q2, n)
+    o2 = amp_local.compute_amp_local_obs_from_state(**cur2, **hist2, key_body_ids=keys, include_dof_vel=False, chain_body_pairs=pairs,
+                                                    drop_dof_ids=drop)
+    assert torch.allclose(o, o2, atol=1e-5)
+
 # ------------------------------------------------------------------------------------------------ 2. upper2_focus
 def test_upper2_focus_opt_in():
     from protomotions.envs.control import human_target_focus as hf

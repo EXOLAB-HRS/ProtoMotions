@@ -37,6 +37,11 @@ HUMAN_MODEL_V5_KEY_BODIES = ("Head", "L_Hand", "R_Hand", "L_Ankle", "R_Ankle")
 # chain option (2026-12-22): body L_Shoulder = humerus (driven by L_Shoulder_*; parent L_Thorax = clavicle, driven by L_Thorax_*)
 HUMAN_MODEL_V5_CHAIN_BODY_PAIRS = (("Pelvis", "Chest"), ("Chest", "Head"), ("Chest", "L_Shoulder"), ("Chest", "R_Shoulder"))
 HUMAN_MODEL_V5_CHAIN_DROP_BODIES = ("Torso", "Spine", "Chest", "Neck", "Head", "L_Thorax", "R_Thorax", "L_Shoulder", "R_Shoulder")
+# chain noarm option (2026-12-22, gv2t_focus2_chainamp_noarm_r1): the discriminator sees no arm. Trunk / head chains only, the arm
+# DOFs distal to the shoulder (Elbow, Wrist, Hand) left out as well (45 DOFs out of 59, 14 leg DOFs kept), key bodies without hands.
+HUMAN_MODEL_V5_KEY_BODIES_NOARM = ("Head", "L_Ankle", "R_Ankle")
+HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS = (("Pelvis", "Chest"), ("Chest", "Head"))
+HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES = HUMAN_MODEL_V5_CHAIN_DROP_BODIES + ("L_Elbow", "L_Wrist", "L_Hand", "R_Elbow", "R_Wrist", "R_Hand")
 
 
 def amp_local_frame_dim(num_dofs: int, num_key_bodies: int, include_dof_vel: bool = True, num_chains: int = 0,

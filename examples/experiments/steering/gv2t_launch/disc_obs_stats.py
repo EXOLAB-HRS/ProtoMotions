@@ -11,7 +11,10 @@ Printed per feature block and frame: mean / std of agent and expert, the mean sh
 to +y: wrong quaternion order would show here), and the velocity-consistency cue: per DOF SD of (dof_vel - finite difference of
 dof_pos / dt), agent vs expert (sim velocities vs mocap velocities).
 
-CPU is fine:  python disc_obs_stats.py ROLLOUT_DIR AMASS_PACK.pt [--samples 20000] [--no-dof-vel] [--chain] [--json out.json]
+CPU is fine:  python disc_obs_stats.py ROLLOUT_DIR AMASS_PACK.pt [--samples 20000] [--no-dof-vel] [--chain [--noarm]] [--json out.json]
+
+--noarm (2026-12-22, gv2t_focus2_chainamp_noarm_r1): with --chain, the noarm variant: pairs HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS,
+dropped bodies HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES (arm DOFs out too), key bodies HUMAN_MODEL_V5_KEY_BODIES_NOARM (no hands).
 
 --chain (2026-12-22): the chain option of amp_local (gv2t_focus2_chainamp_r1): DOFs of HUMAN_MODEL_V5_CHAIN_DROP_BODIES left out,
 rotations of HUMAN_MODEL_V5_CHAIN_BODY_PAIRS added. The rollout has no body rotations, so the agent's body rotations come from forward
@@ -118,20 +121,24 @@ def main():
     p = argparse.ArgumentParser(); p.add_argument("rollout", type=pathlib.Path); p.add_argument("pack", type=pathlib.Path)
     p.add_argument("--samples", type=int, default=20000); p.add_argument("--seed", type=int, default=0)
     p.add_argument("--dt", type=float, default=1 / 30); p.add_argument("--no-dof-vel", action="store_true"); p.add_argument("--json", type=pathlib.Path)
-    p.add_argument("--chain", action="store_true")
+    p.add_argument("--chain", action="store_true"); p.add_argument("--noarm", action="store_true")
     a = p.parse_args(); dv = not a.no_dof_vel
     meta = a.rollout / "gv1_meta.json"; dof_names = [str(k) for k in range(59)]
     if meta.is_file():
         m = json.loads(meta.read_text()); dof_names = m.get("dof_names") or dof_names
         if m.get("body_names") and m["body_names"] != BODIES: raise SystemExit("rollout body order differs from human_model_v5")
         if abs(m.get("dt_control", a.dt) - a.dt) > 1e-9: raise SystemExit(f"rollout dt {m['dt_control']} != --dt {a.dt}")
-    key = amp_local.key_body_ids_from_names(BODIES)
+    if a.noarm and not a.chain: raise SystemExit("--noarm needs --chain")
+    KB = amp_local.HUMAN_MODEL_V5_KEY_BODIES_NOARM if a.noarm else amp_local.HUMAN_MODEL_V5_KEY_BODIES
+    key = amp_local.key_body_ids_from_names(BODIES, KB)
     chain, ki, nc, kept = None, None, 0, list(dof_names)
     if a.chain:
         from protomotions.robot_configs.factory import robot_config
         ki = robot_config("human_model_v5_4").kinematic_info
         if list(ki.body_names) != BODIES or (meta.is_file() and list(ki.dof_names) != list(dof_names)): raise SystemExit("v5.4 names differ")
-        chain = amp_local.chain_option_ids(BODIES, list(ki.dof_names))
+        chain = (amp_local.chain_option_ids(BODIES, list(ki.dof_names), amp_local.HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS,
+                                            amp_local.HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES) if a.noarm
+                 else amp_local.chain_option_ids(BODIES, list(ki.dof_names)))
         nc = len(chain[0]); kept = [d for i, d in enumerate(ki.dof_names) if i not in set(chain[1])]
     A, va, la, ia = agent_obs(a.rollout, key, dv, a.dt, chain, ki)
     E, ve, le, ie = expert_obs(a.pack, key, dv, a.dt, a.samples, a.seed, chain, ki)
@@ -154,7 +161,7 @@ def main():
     cn = [f"{BODIES[b]}>{BODIES[e]}.{c}" for b, e in (chain[0] if chain else []) for c in range(6)]
     for name, i, j in blocks(nd, len(key), dv, nc):
         lab = (kept if name.endswith(("dof_pos", "dof_vel")) else cn if name.endswith("chain_rot_tn") else
-               [f"{b}.{c}" for b in amp_local.HUMAN_MODEL_V5_KEY_BODIES for c in "xyz"] if name.endswith("key_pos") else list(range(j - i)))
+               [f"{b}.{c}" for b in KB for c in "xyz"] if name.endswith("key_pos") else list(range(j - i)))
         names += [f"{name}[{x}]" for x in lab]
     top = torch.argsort(shift, descending=True)[:10]
     print("largest mean shifts (expert SDs):", ", ".join(f"{names[k]} {float(shift[k]):.2f} (sd ratio {float(ratio[k]):.2f})" for k in top))
@@ -169,7 +176,7 @@ def main():
     print(f"velocity consistency: SD of dof_vel - (dof_pos_t - dof_pos_t-1) / dt, median over 59 DOFs (rad/s): agent {float(ra.median()):.3f}, "
           f"expert {float(re_.median()):.3f}; agent / expert median ratio {float((ra / re_.clamp_min(1e-6)).median()):.2f}")
     if a.json:
-        a.json.write_text(json.dumps(dict(agent=ia, expert=ie, dof_vel=dv, chain=bool(a.chain), heading_check=dict(agent=la, expert=le), blocks=rows,
+        a.json.write_text(json.dumps(dict(agent=ia, expert=ie, dof_vel=dv, chain=bool(a.chain), noarm=bool(a.noarm), heading_check=dict(agent=la, expert=le), blocks=rows,
                                           top=[(names[k], float(shift[k]), float(ratio[k])) for k in top],
                                           vel_residual_sd_median=dict(agent=float(ra.median()), expert=float(re_.median()))), indent=1) + "\n")
 

@@ -1,4 +1,6 @@
-"""2026-12-22 follow-ups (same file, old recipes unchanged): recipes gv2t_focus2_chainamp_r1 (CHAIN: focus_r1 + upper2_focus 1.0 +
+"""2026-12-22 noarm follow-up (same file): recipe gv2t_focus2_chainamp_noarm_r1 counts as a chain recipe (NOARM_RECIPE): chain pairs
+Pelvis->Chest, Chest->Head; 45 DOFs out (27 of chainamp + 18 L/R Elbow / Wrist / Hand); key bodies Head, L/R_Ankle; input 2 x 48 + 1 = 97.
+2026-12-22 follow-ups (same file, old recipes unchanged): recipes gv2t_focus2_chainamp_r1 (CHAIN: focus_r1 + upper2_focus 1.0 +
 AMASS + fresh LSGAN discriminator (grad penalty 5, lr 2.5e-5, logit wd 0.05) + disc_local_obs without joint velocities with the chain
 option: 27 trunk / neck / head / clavicle / shoulder DOFs out, 4 chain rotations in, input 2 x 84 + 1 = 169) and gv2t_focus2_noamp_r1
 (focus_r1 + upper2_focus 1.0, AMP reward weight 0, task 0.6). Checks: upper2_focus weight / protected / steering focus_extra_terms
@@ -140,10 +142,10 @@ env, ag, rob = cfg["env"], cfg["agent"], cfg["robot"]; s = dataclasses.asdict(en
 v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # portable: SHA-pinned in pins (v42_check)
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
-VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_noamp")}   # portable launcher: follow-ups only
-CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1"); NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
+VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_noamp")}   # portable launcher: follow-ups only
+NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1"); CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
 LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE; LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE   # 12-21 LSGAN
-LOCAL_DOF_VEL = not NAME.endswith(("_gv2t_all_lsganlocalnv_r1", "_gv2t_focus2_chainamp_r1"))   # review 12-21: nv = no joint velocities
+LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or (LSGAN_RECIPE and not CHAIN_RECIPE); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
 STEER_MOD = "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
@@ -298,16 +300,17 @@ if LOCAL_RECIPE:                                                                
     if "disc_coords_obs" in env.observation_components or "disc_coords_obs" in ag.reference_obs_components or "disc_coords_obs" in ag.model.in_keys: raise SystemExit("REFUSED: lsganlocal still has disc_coords_obs")
     if _eo.compute_func is not _al.compute_amp_local_obs_from_state or _ro.compute_func is not _al.compute_amp_local_obs_from_motion_lib: raise SystemExit("REFUSED: disc_local_obs functions")
     _kb = [bodies[i] for i in _eo.static_params["key_body_ids"]]
-    if _kb != list(_al.HUMAN_MODEL_V5_KEY_BODIES) or _eo.static_params["key_body_ids"] != _ro.static_params["key_body_ids"] or _eo.static_params["num_frames"] != 2 or _ro.static_params["num_frames"] != 2: raise SystemExit(f"REFUSED: disc_local_obs key bodies {_kb} / frames")
+    if _kb != list(_al.HUMAN_MODEL_V5_KEY_BODIES_NOARM if NOARM_RECIPE else _al.HUMAN_MODEL_V5_KEY_BODIES) or _eo.static_params["key_body_ids"] != _ro.static_params["key_body_ids"] or _eo.static_params["num_frames"] != 2 or _ro.static_params["num_frames"] != 2: raise SystemExit(f"REFUSED: disc_local_obs key bodies {_kb} / frames")
     if _eo.static_params.get("include_dof_vel") is not LOCAL_DOF_VEL or _ro.static_params.get("include_dof_vel") is not LOCAL_DOF_VEL: raise SystemExit(f"REFUSED: disc_local_obs include_dof_vel env {_eo.static_params.get('include_dof_vel')} / expert {_ro.static_params.get('include_dof_vel')}, expected {LOCAL_DOF_VEL}")
     if list(ag.model.discriminator.in_keys) != ["disc_local_obs", "cadence_cond"] or any(list(x.in_keys) != ["disc_local_obs", "cadence_cond"] for x in ag.model.discriminator.models): raise SystemExit(f"REFUSED: discriminator in_keys {ag.model.discriminator.in_keys}")
-    _cp, _dd = (_al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names)) if CHAIN_RECIPE else (None, None))   # 12-22 chain option
+    _cp, _dd = ((_al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names), _al.HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS, _al.HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES) if NOARM_RECIPE else _al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names))) if CHAIN_RECIPE else (None, None))   # 12-22 chain option
     for _o in (_eo, _ro):
         _gp, _gd = _o.static_params.get("chain_body_pairs"), _o.static_params.get("drop_dof_ids")
         if ([tuple(x) for x in _gp] if _gp else None) != ([tuple(x) for x in _cp] if _cp else None) or (list(_gd) if _gd else None) != (list(_dd) if _dd else None): raise SystemExit(f"REFUSED: disc_local_obs chain option {_gp} / {_gd}")
     disc = list(_eo.static_params["key_body_ids"]); DISC_IN = 2 * _al.amp_local_frame_dim(len(rob.kinematic_info.dof_names), len(_kb), LOCAL_DOF_VEL, len(_cp or []), len(_dd or [])) + 1
-    _want_in = 169 if CHAIN_RECIPE else (293 if LOCAL_DOF_VEL else 175)
+    _want_in = 97 if NOARM_RECIPE else 169 if CHAIN_RECIPE else (293 if LOCAL_DOF_VEL else 175)
     if DISC_IN != _want_in: raise SystemExit(f"REFUSED: local discriminator input {DISC_IN}, expected {_want_in}")
+    if NOARM_RECIPE and (len(_dd) != 45 or any(rob.kinematic_info.dof_names[i].split("_")[1] in ("Elbow", "Wrist", "Hand", "Shoulder", "Thorax") for i in range(59) if i not in set(_dd))): raise SystemExit(f"REFUSED: noarm drops {len(_dd)} DOFs or keeps an arm DOF")
     if CHAIN_RECIPE: print("disc_local_obs chain option: pairs", [(bodies[x], bodies[y]) for x, y in _cp], "| dropped DOFs", len(_dd), [rob.kinematic_info.dof_names[i] for i in _dd])
     print("disc_local_obs: key bodies", _kb, "| frames 2 | joint velocities", LOCAL_DOF_VEL, "| input", DISC_IN)
 else:
