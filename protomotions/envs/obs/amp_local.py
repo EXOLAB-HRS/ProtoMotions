@@ -34,16 +34,39 @@ from torch import Tensor
 from protomotions.utils import rotations
 
 HUMAN_MODEL_V5_KEY_BODIES = ("Head", "L_Hand", "R_Hand", "L_Ankle", "R_Ankle")
+# chain option (2026-12-22): body L_Shoulder = humerus (driven by L_Shoulder_*; parent L_Thorax = clavicle, driven by L_Thorax_*)
+HUMAN_MODEL_V5_CHAIN_BODY_PAIRS = (("Pelvis", "Chest"), ("Chest", "Head"), ("Chest", "L_Shoulder"), ("Chest", "R_Shoulder"))
+HUMAN_MODEL_V5_CHAIN_DROP_BODIES = ("Torso", "Spine", "Chest", "Neck", "Head", "L_Thorax", "R_Thorax", "L_Shoulder", "R_Shoulder")
 
 
-def amp_local_frame_dim(num_dofs: int, num_key_bodies: int, include_dof_vel: bool = True) -> int:
-    return 1 + 6 + 3 + 3 + (2 if include_dof_vel else 1) * num_dofs + 3 * num_key_bodies
+def amp_local_frame_dim(num_dofs: int, num_key_bodies: int, include_dof_vel: bool = True, num_chains: int = 0,
+                        num_dropped_dofs: int = 0) -> int:
+    d = num_dofs - num_dropped_dofs
+    return 1 + 6 + 3 + 3 + (2 if include_dof_vel else 1) * d + 6 * num_chains + 3 * num_key_bodies
+
+
+def _keep_dofs(x: Tensor, drop_dof_ids) -> Tensor:
+    if not drop_dof_ids:
+        return x
+    drop = set(int(i) for i in drop_dof_ids)
+    keep = torch.as_tensor([i for i in range(x.shape[-1]) if i not in drop], device=x.device, dtype=torch.long)
+    return x.index_select(-1, keep)
+
+
+def chain_rot_obs(body_rot: Tensor, chain_body_pairs, w_last: bool = True) -> Tensor:
+    """body_rot [N, B, 4] (world) -> [N, 6 C]: tan-norm of quat_mul(inv(rot[base]), rot[end]) for each (base, end) id pair."""
+    out = []
+    for b, e in chain_body_pairs:
+        rel = rotations.quat_mul(rotations.quat_conjugate(body_rot[:, b], w_last), body_rot[:, e], w_last)
+        out.append(rotations.quat_to_tan_norm(rel, w_last))
+    return torch.cat(out, dim=-1)
 
 
 def amp_local_frame_obs(root_pos: Tensor, root_rot: Tensor, root_vel: Tensor, root_ang_vel: Tensor, dof_pos: Tensor,
                         dof_vel: Tensor, key_body_pos: Tensor, ground_height: Tensor, w_last: bool = True,
-                        include_dof_vel: bool = True) -> Tensor:
-    """One frame. root_*: [N, 3] / [N, 4]; dof_*: [N, D]; key_body_pos: [N, K, 3] (world); ground_height: [N] or [N, 1]."""
+                        include_dof_vel: bool = True, chain_rot: Tensor = None, drop_dof_ids: Sequence[int] = None) -> Tensor:
+    """One frame. root_*: [N, 3] / [N, 4]; dof_*: [N, D]; key_body_pos: [N, K, 3] (world); ground_height: [N] or [N, 1];
+    chain_rot: [N, 6 C] (chain_rot_obs) or None; drop_dof_ids: DOF columns left out of dof_pos / dof_vel (None = all kept)."""
     n = root_pos.shape[0]
     gh = ground_height.reshape(n, 1)
     heading_inv = rotations.calc_heading_quat_inv(root_rot, w_last)
@@ -54,14 +77,17 @@ def amp_local_frame_obs(root_pos: Tensor, root_rot: Tensor, root_vel: Tensor, ro
     k = key_body_pos.shape[1]
     rel = (key_body_pos - root_pos.unsqueeze(1)).reshape(n * k, 3)
     local_key = rotations.quat_rotate(heading_inv.unsqueeze(1).expand(n, k, 4).reshape(n * k, 4), rel, w_last).reshape(n, 3 * k)
-    parts = [root_h, root_rot_obs, local_vel, local_ang_vel, dof_pos] + ([dof_vel] if include_dof_vel else []) + [local_key]
+    dof_pos, dof_vel = _keep_dofs(dof_pos, drop_dof_ids), _keep_dofs(dof_vel, drop_dof_ids)
+    parts = ([root_h, root_rot_obs, local_vel, local_ang_vel, dof_pos] + ([dof_vel] if include_dof_vel else [])
+             + ([chain_rot] if chain_rot is not None else []) + [local_key])
     return torch.cat(parts, dim=-1)
 
 
 def _frame_from_bodies(body_pos, body_rot, body_vel, body_ang_vel, dof_pos, dof_vel, ground_height, key_ids, w_last,
-                       include_dof_vel=True):
+                       include_dof_vel=True, chain_body_pairs=None, drop_dof_ids=None):
+    chain = chain_rot_obs(body_rot, chain_body_pairs, w_last) if chain_body_pairs else None
     return amp_local_frame_obs(body_pos[:, 0], body_rot[:, 0], body_vel[:, 0], body_ang_vel[:, 0], dof_pos, dof_vel,
-                               body_pos[:, key_ids], ground_height, w_last, include_dof_vel)
+                               body_pos[:, key_ids], ground_height, w_last, include_dof_vel, chain, drop_dof_ids)
 
 
 def compute_amp_local_obs_from_state(
@@ -70,7 +96,7 @@ def compute_amp_local_obs_from_state(
     historical_rigid_body_pos: Tensor, historical_rigid_body_rot: Tensor, historical_rigid_body_vel: Tensor,
     historical_rigid_body_ang_vel: Tensor, historical_dof_pos: Tensor, historical_dof_vel: Tensor,
     historical_ground_heights: Tensor, key_body_ids: Sequence[int], num_frames: int = 2, w_last: bool = True,
-    include_dof_vel: bool = True,
+    include_dof_vel: bool = True, chain_body_pairs: Sequence = None, drop_dof_ids: Sequence[int] = None,
 ) -> Tensor:
     """Agent side: [N, num_frames * frame_dim]; frame 0 = current state, frame k >= 1 = history index k - 1."""
     if historical_rigid_body_pos is None:
@@ -79,18 +105,18 @@ def compute_amp_local_obs_from_state(
         raise ValueError(f"amp_local obs: {historical_rigid_body_pos.shape[1]} history steps < num_frames - 1 = {num_frames - 1}")
     key = torch.as_tensor(list(key_body_ids), device=rigid_body_pos.device, dtype=torch.long)
     frames = [_frame_from_bodies(rigid_body_pos, rigid_body_rot, rigid_body_vel, rigid_body_ang_vel, dof_pos, dof_vel,
-                                 ground_heights, key, w_last, include_dof_vel)]
+                                 ground_heights, key, w_last, include_dof_vel, chain_body_pairs, drop_dof_ids)]
     for j in range(num_frames - 1):
         frames.append(_frame_from_bodies(
             historical_rigid_body_pos[:, j], historical_rigid_body_rot[:, j], historical_rigid_body_vel[:, j],
             historical_rigid_body_ang_vel[:, j], historical_dof_pos[:, j], historical_dof_vel[:, j],
-            historical_ground_heights[:, j], key, w_last, include_dof_vel))
+            historical_ground_heights[:, j], key, w_last, include_dof_vel, chain_body_pairs, drop_dof_ids))
     return torch.cat(frames, dim=-1)
 
 
 def compute_amp_local_obs_from_motion_lib(
     motion_lib, motion_ids: Tensor, motion_times: Tensor, dt: float, key_body_ids: Sequence[int], num_frames: int = 2,
-    include_dof_vel: bool = True, **unused,
+    include_dof_vel: bool = True, chain_body_pairs: Sequence = None, drop_dof_ids: Sequence[int] = None, **unused,
 ) -> Tensor:
     """Expert side: frame k = motion state at clamp(t - k dt, min 0), ground height 0. Same layout as _from_state."""
     n = motion_ids.shape[0]
@@ -100,7 +126,8 @@ def compute_amp_local_obs_from_motion_lib(
     for k in range(num_frames):
         s = motion_lib.get_motion_state(motion_ids, (motion_times - k * dt).clamp(min=0.0))
         frames.append(_frame_from_bodies(s.rigid_body_pos, s.rigid_body_rot, s.rigid_body_vel, s.rigid_body_ang_vel,
-                                         s.dof_pos, s.dof_vel, torch.zeros(n, device=device), key, True, include_dof_vel))
+                                         s.dof_pos, s.dof_vel, torch.zeros(n, device=device), key, True, include_dof_vel,
+                                         chain_body_pairs, drop_dof_ids))
     return torch.cat(frames, dim=-1)
 
 
@@ -109,3 +136,17 @@ def key_body_ids_from_names(body_names: List[str], names: Sequence[str] = HUMAN_
     if missing:
         raise ValueError(f"amp_local key bodies {missing} not in {body_names}")
     return [list(body_names).index(x) for x in names]
+
+
+def chain_option_ids(body_names: List[str], dof_names: List[str], pairs=HUMAN_MODEL_V5_CHAIN_BODY_PAIRS,
+                     drop_bodies=HUMAN_MODEL_V5_CHAIN_DROP_BODIES):
+    """(chain_body_pairs as body id pairs, drop_dof_ids) by name; a DOF belongs to a body when its name is '<body>_<axis>'."""
+    body_names, dof_names = list(body_names), list(dof_names)
+    missing = [b for pr in pairs for b in pr if b not in body_names] + [b for b in drop_bodies if b not in body_names]
+    if missing:
+        raise ValueError(f"amp_local chain bodies {missing} not in {body_names}")
+    ids = [(body_names.index(b), body_names.index(e)) for b, e in pairs]
+    drop = [i for i, d in enumerate(dof_names) if d.rsplit("_", 1)[0] in drop_bodies]
+    if any(not [d for d in dof_names if d.rsplit("_", 1)[0] == b] for b in drop_bodies):
+        raise ValueError(f"amp_local chain: a body of {drop_bodies} has no DOF in {dof_names}")
+    return ids, drop
