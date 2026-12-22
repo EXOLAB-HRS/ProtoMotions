@@ -1,4 +1,6 @@
-"""2026-12-22 noarm follow-up (same file): recipe gv2t_focus2_chainamp_noarm_r1 counts as a chain recipe (NOARM_RECIPE): chain pairs
+"""2026-12-22 gp20 follow-up (same file): recipe gv2t_focus2_chainamp_noarm_gp20_r1 = noarm with discriminator_grad_penalty 20 (NOARM_GP20,
+counts as NOARM_RECIPE and CHAIN_RECIPE; F3 wants grad penalty 20, all else as noarm; exact endswith, so no confusion with noarm_r1 / chainamp_r1).
+2026-12-22 noarm follow-up (same file): recipe gv2t_focus2_chainamp_noarm_r1 counts as a chain recipe (NOARM_RECIPE): chain pairs
 Pelvis->Chest, Chest->Head; 45 DOFs out (27 of chainamp + 18 L/R Elbow / Wrist / Hand); key bodies Head, L/R_Ankle; input 2 x 48 + 1 = 97.
 2026-12-22 follow-ups (same file, old recipes unchanged): recipes gv2t_focus2_chainamp_r1 (CHAIN: focus_r1 + upper2_focus 1.0 +
 AMASS + fresh LSGAN discriminator (grad penalty 5, lr 2.5e-5, logit wd 0.05) + disc_local_obs without joint velocities with the chain
@@ -142,8 +144,8 @@ env, ag, rob = cfg["env"], cfg["agent"], cfg["robot"]; s = dataclasses.asdict(en
 v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # portable: SHA-pinned in pins (v42_check)
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
-VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_noamp")}   # portable launcher: follow-ups only
-NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1"); CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
+VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
+NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1"); NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
 LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE; LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE   # 12-21 LSGAN
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or (LSGAN_RECIPE and not CHAIN_RECIPE); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
@@ -264,7 +266,7 @@ _ha = {k: env.reward_components["head_angular_stability"].static_params.get(k) f
 F5 = dict(split=(s["split_score_linear_mix"], s["split_score_span"]), head_angular=(_ha["linear_mix"], _ha["span"]))
 if F5 != (dict(split=(0.5, 8.0), head_angular=(0.5, 8.0)) if ALL_RECIPE else dict(split=(0.0, 8.0), head_angular=(None, None))): raise SystemExit(f"REFUSED: F5 linear slopes {F5}")
 F3 = dict(discriminator_grad_penalty=ag.amp_parameters.discriminator_grad_penalty, discriminator_lr=ag.model.discriminator_optimizer.lr, discriminator_logit_weight_decay=ag.amp_parameters.discriminator_logit_weight_decay)
-F3_WANT = (dict(discriminator_grad_penalty=5.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if LSGAN_RECIPE else dict(discriminator_grad_penalty=20.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if AMPFIX_RECIPE else dict(discriminator_grad_penalty=5.0, discriminator_lr=1e-4, discriminator_logit_weight_decay=0.01))
+F3_WANT = (dict(discriminator_grad_penalty=20.0 if NOARM_GP20 else 5.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if LSGAN_RECIPE else dict(discriminator_grad_penalty=20.0, discriminator_lr=2.5e-5, discriminator_logit_weight_decay=0.05) if AMPFIX_RECIPE else dict(discriminator_grad_penalty=5.0, discriminator_lr=1e-4, discriminator_logit_weight_decay=0.01))
 if F3 != F3_WANT: raise SystemExit(f"REFUSED: F3 discriminator settings {F3}, expected {F3_WANT}")
 DLOSS = getattr(ag.amp_parameters, "discriminator_loss", "bce")                         # 12-21 LSGAN
 if DLOSS != ("lsgan" if LSGAN_RECIPE else "bce"): raise SystemExit(f"REFUSED: discriminator_loss {DLOSS} for {NAME}")
