@@ -2,6 +2,7 @@
 # gv2t follow-up fine-tunes (2026-12-21; human-plant-v2 output/261221/e02_teacher_v54_gv2_targets): job body, portable. Submit with
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
 # site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
+# 2026-12-22 KIND focus2chainamp (gv2t_focus2_chainamp_r1, AMASS) | focus2noamp (gv2t_focus2_noamp_r1, ws pack): use via MODE=multi / main.
 # KIND: all (A, gv2t_all_r1) | allnoamp (B) | focus (C, + VARIANT ws|amass) | focusns (+ VARIANT) | allnotwist (D). E = all + SEED 3203.
 #       lsgan (gv2t_all_lsgan_r1: A + LSGAN discriminator) | lsganlocal (gv2t_all_lsganlocal_r1: + compact 2-frame local disc obs) | lsganlocalnv (same without joint velocities); AMASS.
 # MODE=check   CPU launcher check of every recipe / pack combo.
@@ -40,10 +41,10 @@ PORT0=$(( 20000 + (J % 500) * 64 + RANDOM % 32 ))                          # fal
 free_port() {   # $1 index: a port the OS reports free now (node-independent), else the fallback PORT0 + index
   local p; p=$($PY -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])" 2>/dev/null); echo ${p:-$(( PORT0 + $1 ))}; }
 res() { free -h | head -3; swapon --show --noheadings; [[ -n ${SLURM_JOB_ID:-} ]] && nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader; true; }
-recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;; lsgan|lsganlocal|lsganlocalnv) echo ${r}_all_$1_r1;;
+recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;; lsgan|lsganlocal|lsganlocalnv) echo ${r}_all_$1_r1;; focus2chainamp) echo ${r}_focus2_chainamp_r1;; focus2noamp) echo ${r}_focus2_noamp_r1;;
   focus|focusns) r=${r}_focus; [[ $1 == focusns ]] && r=${r}_noshift; [[ $2 == amass ]] && r=${r}_amass; echo ${r}_r1;; *) echo "BAD_KIND_$1";; esac; }
-pack_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv) echo amass;; *) echo $2;; esac; }
-tag_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
+pack_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv|focus2chainamp) echo amass;; focus2noamp) echo ws;; *) echo $2;; esac; }
+tag_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv|focus2chainamp|focus2noamp) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
 
 isolate() {   # $1 = run dir, $2 = process index: private caches and port so concurrent processes do not collide
   local RT=$1/runtime; mkdir -p $RT/xdg_cache $RT/inductor $RT/triton $RT/cuda_cache $RT/tmp $1/logs
@@ -107,7 +108,7 @@ multi() {   # $1 out root, $2 steps, $3 envs, $4 batch, $5 tsv (sampler) or "", 
 
 echo "resources before"; res
 PT=${PTAG:-ws344e1071}
-COMBOS=("all amass" "allnoamp amass" "allnotwist amass" "lsgan amass" "lsganlocal amass" "lsganlocalnv amass" "focus ws" "focus amass" "focusns ws" "focusns amass")
+COMBOS=("all amass" "allnoamp amass" "allnotwist amass" "lsgan amass" "lsganlocal amass" "lsganlocalnv amass" "focus ws" "focus amass" "focusns ws" "focusns amass" "focus2chainamp amass" "focus2noamp ws")
 if [[ $MODE == check || $MODE == smoke ]]; then
   for kv in "${COMBOS[@]}"; do set -- $kv; check_one $1 $2 ft-$PT-to-$(tag_of $1 $2)-r1-s$SEED $V || exit 3; done
   if [[ $MODE == smoke ]]; then

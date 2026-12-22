@@ -15,6 +15,10 @@ steeper linear part, from the SAME z the parent term computed (no new feature co
   thorax_focus        thorax_tilt_rom, thorax_lean_mean      z of ht_upper,                       gate valid & _u_ok
 Off a walking command the gate gives 1 (no off_command): standing posture is already scored by ht_upper's standing score.
 Scores are published as ht_knee_landing_focus / ht_head_focus / ht_thorax_focus; a recipe turns one on by adding a reward component.
+
+Opt-in extra terms (2026-12-22, config focus_extra_terms, default () = the three terms above only, unchanged):
+  upper2_focus        thorax_pelvis_rotation_rom, shoulder_abduction_mean   z of ht_upper, gate valid & _u_ok
+                      (thorax-pelvis transverse rotation range and stride-mean shoulder abduction; same scoring)
 """
 from dataclasses import dataclass
 import math
@@ -32,9 +36,20 @@ from protomotions.envs.control.human_target_upper import upper_score
 FOCUS = {"knee_landing_focus": ("sagittal", ("knee_loading_peak", "knee_at_landing")),
          "head_focus": ("upper", ("head_pitch_rom", "head_roll_rom")),
          "thorax_focus": ("upper", ("thorax_tilt_rom", "thorax_lean_mean"))}
+FOCUS_EXTRA = {"upper2_focus": ("upper", ("thorax_pelvis_rotation_rom", "shoulder_abduction_mean"))}   # opt-in (12-22)
 _NAMES = {"sagittal": SAG_FEATS, "upper": UPPER_FEATS}
 FOCUS_IDX = {k: tuple(_NAMES[src].index(f) for f in feats) for k, (src, feats) in FOCUS.items()}
+FOCUS_EXTRA_IDX = {k: tuple(_NAMES[src].index(f) for f in feats) for k, (src, feats) in FOCUS_EXTRA.items()}
+_ALL_IDX = {**FOCUS_IDX, **FOCUS_EXTRA_IDX}
 N_FOCUS_FEATS = sum(len(f) for _, f in FOCUS.values())
+
+
+def focus_terms(extra=()):
+    """FOCUS + the requested opt-in terms of FOCUS_EXTRA (in that order)."""
+    bad = [k for k in extra if k not in FOCUS_EXTRA]
+    if bad:
+        raise ValueError(f"unknown focus_extra_terms {bad}; known {sorted(FOCUS_EXTRA)}")
+    return {**FOCUS, **{k: FOCUS_EXTRA[k] for k in extra}}
 
 
 def focus_leg_scores(z: Tensor, idx, mix: float = 0.5, span: float = 8.0) -> Tensor:
@@ -47,6 +62,7 @@ class HumanTargetFocusSteeringConfig(HumanTargetSymSteeringConfig):
     _target_: str = "protomotions.envs.control.human_target_focus.HumanTargetFocusSteering"
     focus_linear_mix: float = 0.5
     focus_span: float = 8.0
+    focus_extra_terms: tuple = ()          # opt-in FOCUS_EXTRA terms (e.g. ("upper2_focus",)); () = unchanged
 
 
 class HumanTargetFocusSteering(HumanTargetSymSteering):
@@ -56,22 +72,28 @@ class HumanTargetFocusSteering(HumanTargetSymSteering):
     def __init__(self, config, env):
         super().__init__(config, env)
         dev = self._tar_speed.device
-        self._fc_acc = torch.zeros(1 + len(FOCUS) + N_FOCUS_FEATS, device=dev, dtype=torch.float64)
+        terms = self.focus_term_map()
+        n_feats = sum(len(f) for _, f in terms.values())
+        self._fc_acc = torch.zeros(1 + len(terms) + n_feats, device=dev, dtype=torch.float64)
         self._fc_last = None
+
+    def focus_term_map(self):
+        """{term: (parent, features)}: FOCUS + the config's opt-in focus_extra_terms (default none)."""
+        return focus_terms(tuple(getattr(self.config, "focus_extra_terms", ()) or ()))
 
     def focus_scores(self):
         """{term: [N, 2] leg scores} from the parent terms' z of this step."""
         c = self.config
         z = {"sagittal": self._sg_z, "upper": self._u_z}
-        return {k: focus_leg_scores(z[src], FOCUS_IDX[k], c.focus_linear_mix, c.focus_span) for k, (src, _) in FOCUS.items()}
+        return {k: focus_leg_scores(z[src], _ALL_IDX[k], c.focus_linear_mix, c.focus_span) for k, (src, _) in self.focus_term_map().items()}
 
     def compute_scores(self):
         s = super().compute_scores()
         ok = {"sagittal": self._sg_ok, "upper": self._u_ok}
         legs = self.focus_scores()
-        for k, (src, _) in FOCUS.items():
+        for k, (src, _) in self.focus_term_map().items():
             s[k] = self.gate(legs[k], self._valid & ok[src])
-        self._fc_last = {k: s[k] for k in FOCUS}
+        self._fc_last = {k: s[k] for k in self.focus_term_map()}
         return s
 
     def step(self):
@@ -82,10 +104,11 @@ class HumanTargetFocusSteering(HumanTargetSymSteering):
         ok = (walk & self._sg_ok.all(-1) & self._u_ok.all(-1) & (self.env.progress_buf.float() * self.env.dt >= self.walk_stats_warmup_s)).double()
         self._fc_acc[0] += ok.sum()
         z = {"sagittal": self._sg_z, "upper": self._u_z}
-        j = 1 + len(FOCUS)
-        for i, (k, (src, feats)) in enumerate(FOCUS.items()):
+        terms = self.focus_term_map()
+        j = 1 + len(terms)
+        for i, (k, (src, feats)) in enumerate(terms.items()):
             self._fc_acc[1 + i] += (self._fc_last[k].double() * ok).sum()
-            for col in FOCUS_IDX[k]:
+            for col in _ALL_IDX[k]:
                 self._fc_acc[j] += (z[src][..., col].abs().mean(-1).double() * ok).sum()
                 j += 1
 
@@ -97,8 +120,9 @@ class HumanTargetFocusSteering(HumanTargetSymSteering):
         if n < 1:
             print(f"[v50_focus] epoch {epoch} no steady walking samples", flush=True)
             return
-        out, parts, j = {}, [], 1 + len(FOCUS)
-        for i, (k, (_, feats)) in enumerate(FOCUS.items()):
+        terms = self.focus_term_map()
+        out, parts, j = {}, [], 1 + len(terms)
+        for i, (k, (_, feats)) in enumerate(terms.items()):
             out[f"focus_{k}"] = a[1 + i] / n
             zs = []
             for f in feats:
