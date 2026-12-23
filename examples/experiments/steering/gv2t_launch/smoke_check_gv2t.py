@@ -28,7 +28,7 @@ F3SCORES = [f"v50/focus3_{k}" for k in ("pushoff_focus", "upper3_focus", "impeda
 nan = [t for t in T if not np.isfinite(v[t]).all()]
 if nan: bad.append(f"non-finite scalars {nan[:8]}")
 import os; RC = os.environ.get("RECIPE", ""); UPL, FRL, WSL = "upper" in RC or "upfr" in RC or "gv2t" in RC, "frontal" in RC or "upfr" in RC or "gv2t" in RC, "wsref" in RC or "ws344" in RC or "gv2t" in RC   # e01: ws344 = wsref r2 terms
-SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "gv2t_kneefix" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC; KNEE, A20 = "gv2t_kneefix" in RC, "gv2t_kneefix_amp20" in RC; FO3, BAL = "gv2t_focus3" in RC or KNEE, "gv2t_focus3_ampbal" in RC or A20   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
+SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "gv2t_kneefix" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC; KNEE, A40 = "gv2t_kneefix" in RC, "gv2t_kneefix_amp40" in RC; A20 = "gv2t_kneefix_amp20" in RC or A40; FO3, BAL = "gv2t_focus3" in RC or KNEE, "gv2t_focus3_ampbal" in RC or A20   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
 for line in ("[v50_speed] epoch", "[v50_gait] epoch", "[v50_posture] epoch", "[v50_sphere] epoch", "[reward_curriculum] epoch") + (("[v50_upper] epoch",) if UPL else ()) + (("[v50_frontal] epoch",) if FRL else ()) + (("[v50_wspose] epoch", "[v50_wsgroup] epoch", "[v50_wsdof] epoch") if WSL else ()) + (("[v50_sagittal] epoch",) if SAL else ()) + (("[v50_focus] epoch",) if FOC else ()) + (("[v50_focus3] epoch",) if FO3 else ()):
     n = log.count(line); print(f"{line!r}: {n} lines; last: " + (re.findall(re.escape(line) + r".*", log) or ["-"])[-1][:420]); bad += [] if n else [f"missing {line}"]
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
@@ -51,7 +51,7 @@ if BAL:
     else:
         for k in BK: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
         s_ = v["adv_norm/balance_amp_share"][len(v["adv_norm/balance_amp_share"]) // 2:]
-        lo_, hi_ = (0.1, 0.35) if A20 else (0.2, 0.6)
+        lo_, hi_ = (0.1, 0.35) if A20 and not A40 else (0.2, 0.6)
         if not lo_ < float(s_.mean()) < hi_: bad.append(f"AMP share of the advantage {float(s_.mean()):.3f} over the second half, expected {lo_}-{hi_}")
 elif any(k in v for k in BK): bad.append("advantage balance scalars in a recipe without it")
 MK = "adv_norm/amp_mask_mean"

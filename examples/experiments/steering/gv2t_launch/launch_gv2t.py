@@ -1,4 +1,6 @@
-"""2026-12-22 kneefix follow-ups (same file): recipes gv2t_kneefix_r1 and gv2t_kneefix_amp20_r1 (KNEE_RECIPE; every focus3 check applies) + the VIC
+"""2026-12-23 (same file): gv2t_kneefix_amp40_r1 (AMP40) = kneefix_amp20 with task / AMP 0.6 / 0.4; gv2t_kneefix_amp40_kl3_r1 (KL3) = amp40 with knee_landing_focus 3.0.
+Both count as AMP20 (= the kneefix recipes with a balanced, masked AMP and a head-less fresh discriminator) in every other check.
+2026-12-22 kneefix follow-ups (same file): recipes gv2t_kneefix_r1 and gv2t_kneefix_amp20_r1 (KNEE_RECIPE; every focus3 check applies) + the VIC
 option v4_kpass_min_angle_deg {"Knee_y": 5} with a 3200-step ramp (refused in every other recipe). amp20 (AMP20) also: advantage_stream_balance on,
 task / AMP 0.8 / 0.2, advantage_mask_key amp_walk_mask (observation present, read by no network), discriminator chain Pelvis->Chest, key bodies
 L/R_Ankle, input 79, started FRESH; the parent must be a 97-input run for both.
@@ -123,7 +125,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -156,8 +158,8 @@ v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # port
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
-AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); AMP20 = NAME.endswith("_gv2t_kneefix_amp20_r1"); KNEE_RECIPE = NAME.endswith("_gv2t_kneefix_r1") or AMP20; FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE or KNEE_RECIPE                       # 12-22 focus3
-VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal", "kneefix", "kneefix_amp20")})
+AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); KL3 = NAME.endswith("_gv2t_kneefix_amp40_kl3_r1"); AMP40 = NAME.endswith("_gv2t_kneefix_amp40_r1") or KL3; AMP20 = NAME.endswith("_gv2t_kneefix_amp20_r1") or AMP40; KNEE_RECIPE = NAME.endswith("_gv2t_kneefix_r1") or AMP20; FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE or KNEE_RECIPE                       # 12-22 focus3
+VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal", "kneefix", "kneefix_amp20", "kneefix_amp40", "kneefix_amp40_kl3")})
 NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1") or FOCUS3_RECIPE; NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
 LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE; LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE   # 12-21 LSGAN
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
@@ -258,7 +260,7 @@ VW = {k: w for k, (_, _, w) in m.VIC_REWARDS.items()}
 if {k: w.get(k) for k in VW} != VW: raise SystemExit(f"REFUSED: VIC rewards {w}")
 if set(VW) & set(cur["stage2_terms"]): raise SystemExit("REFUSED: VIC rewards are not staged")
 NOUT = rob.number_of_actions + 2 * len(s["vic_joints"])
-FW = {"knee_landing_focus": 1.0, "head_focus": 1.0, "thorax_focus": 0.6}                 # e02 focus follow-ups
+FW = {"knee_landing_focus": 3.0 if KL3 else 1.0, "head_focus": 1.0, "thorax_focus": 0.6}                 # e02 focus follow-ups
 if FOCUS_RECIPE:
     if {k: w.get(k) for k in FW} != FW or not set(FW) <= set(cur["protected_terms"]) or set(FW) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: focus terms {w}")
     if (s["focus_span"], s["focus_linear_mix"]) != (8.0, 0.5): raise SystemExit("REFUSED: focus span / mix")
@@ -301,7 +303,7 @@ F3_WANT = (dict(discriminator_grad_penalty=20.0 if NOARM_GP20 else 5.0, discrimi
 if F3 != F3_WANT: raise SystemExit(f"REFUSED: F3 discriminator settings {F3}, expected {F3_WANT}")
 DLOSS = getattr(ag.amp_parameters, "discriminator_loss", "bce")                         # 12-21 LSGAN
 if DLOSS != ("lsgan" if LSGAN_RECIPE else "bce"): raise SystemExit(f"REFUSED: discriminator_loss {DLOSS} for {NAME}")
-TA_WANT = (0.6, 0.0) if NOAMP_RECIPE else (0.8, 0.2) if AMP20 else (0.6, 0.4)                                   # 12-22 noamp: style advantage x 0
+TA_WANT = (0.6, 0.0) if NOAMP_RECIPE else (0.8, 0.2) if AMP20 and not AMP40 else (0.6, 0.4)                                   # 12-22 noamp: style advantage x 0
 if (ag.task_reward_w, ag.amp_parameters.discriminator_reward_w) != TA_WANT: raise SystemExit(f"REFUSED: task / AMP weights {ag.task_reward_w} / {ag.amp_parameters.discriminator_reward_w}, expected {TA_WANT}")
 _thr, _mcb = ag.amp_parameters.discriminator_reward_threshold, ag.amp_parameters.discriminator_max_cumulative_bad_transitions   # review 12-21
 if not (_thr < 0 and _mcb >= 2 ** 20): raise SystemExit(f"REFUSED: style-reward termination must be off (threshold {_thr} < 0, max bad transitions {_mcb} >= 2**20)")
