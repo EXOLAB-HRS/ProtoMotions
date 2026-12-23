@@ -17,7 +17,9 @@ def compute_cadence_cond_obs(tar_cadence_ratio: Tensor) -> Tensor:
 
 
 def compute_cadence_cond_from_motion_lib(motion_lib, motion_ids: Tensor, motion_times: Tensor,
-                                         dt: float, label_file: str) -> Tensor:
+                                         dt: float, label_file: str, fixed_ratio: float | None = None) -> Tensor:
+    if fixed_ratio is not None:   # commanded ratio held constant (cadence_ratio_fixed): the frame's own label would only mark the expert
+        return torch.full((motion_ids.shape[0], 1), float(fixed_ratio), device=motion_ids.device)
     key = (label_file, str(motion_ids.device))
     if key not in _LABELS:
         data = torch.load(Path(label_file), map_location="cpu", weights_only=False)

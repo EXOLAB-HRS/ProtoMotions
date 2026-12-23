@@ -295,6 +295,8 @@ if AMP20 and (env.observation_components["amp_walk_mask"].dynamic_vars["value"].
 print("advantage stream balance", ag.amp_parameters.advantage_stream_balance, "| max gain", ag.amp_parameters.advantage_balance_max_gain, "| mask", _mk)
 WD = (ag.amp_parameters.discriminator_mask_key, ag.amp_parameters.expert_min_speed)      # 12-23 walkdisc: the discriminator compares walking with walking
 if WD != (("amp_walk_mask", 0.3) if WALKDISC else (None, 0.0)): raise SystemExit(f"REFUSED: discriminator_mask_key / expert_min_speed {WD} for {NAME}")
+_cr = ag.reference_obs_components["cadence_cond"].static_params.get("fixed_ratio") if "cadence_cond" in (ag.reference_obs_components or {}) else None   # expert cadence condition
+if _cr != (1.0 if WALKDISC else None) or (WALKDISC and s["cadence_ratio_fixed"] != 1.0): raise SystemExit(f"REFUSED: expert cadence condition fixed_ratio {_cr}, commanded {s['cadence_ratio_fixed']} for {NAME}")
 if WALKDISC:                                                                            # every config value and recipe constant = amp40's except the two options
     def _leaves(x, path=""):
         if torch.is_tensor(x) or hasattr(x, "__array_interface__"): yield path, (tuple(x.shape), str(x.dtype), hashlib.sha256(torch.as_tensor(x).detach().cpu().contiguous().numpy().tobytes()).hexdigest())
@@ -304,10 +306,11 @@ if WALKDISC:                                                                    
         else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
     _m40 = importlib.import_module("examples.experiments.steering." + NAME.replace("_walkdisc_r1", "_r1"))
     _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
-    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED")}
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO")}
     _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
     _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
-    if _dif != [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed"]: raise SystemExit(f"REFUSED: walkdisc differs from {_m40.__name__} in {_dif[:20]}")
+    _cc = ".agent.reference_obs_components.cadence_cond.static_params"
+    if _dif != sorted([".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: walkdisc differs from {_m40.__name__} in {_dif[:20]}")
     print("walk-only discriminator: mask", WD[0], "| expert min speed (m/s)", WD[1], f"| {len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)
 KPM = (dict(s["v4_kpass_min_angle_deg"]), s["v4_kpass_min_angle_ramp_steps"])            # 12-22 kneefix
 if KPM != (({"Knee_y": 5.0}, 3200) if KNEE_RECIPE else ({}, 0)): raise SystemExit(f"REFUSED: v4_kpass_min_angle {KPM} for {NAME}")

@@ -343,3 +343,15 @@ def test_expert_sampling_on_the_pack(pack):
     assert (v0 < 0.3).mean() > 0.2 and (v1 < 0.3).mean() < 0.03
     e = a.get_expert_disc_obs(64)["x"]
     assert e.shape == (64, 156) and torch.isfinite(e).all()
+
+
+def test_expert_cadence_condition_fixed_ratio(tmp_path):
+    from types import SimpleNamespace
+    from protomotions.envs.obs.cadence import compute_cadence_cond_from_motion_lib as f
+    lib = SimpleNamespace(length_starts=torch.tensor([0, 4]), motion_num_frames=torch.tensor([4, 3]), motion_dt=torch.tensor([.02, .02]))
+    labels = torch.tensor([1., .8, .9, 1.2, .7, 1.1, 1.])
+    p = tmp_path / "labels.pt"
+    torch.save(dict(labels=labels, pack_frames=7), p)
+    ids, times = torch.tensor([0, 1, 0]), torch.tensor([.02, .02, .06])
+    assert torch.equal(f(lib, ids, times, 1 / 30, str(p)), torch.tensor([[.8], [1.1], [1.2]]))              # default: the frame's own label
+    assert torch.equal(f(lib, ids, times, 1 / 30, str(p), fixed_ratio=1.0), torch.ones(3, 1))
