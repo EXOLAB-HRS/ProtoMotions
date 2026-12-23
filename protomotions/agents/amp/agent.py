@@ -411,14 +411,37 @@ class AMP(PPO):
         q = torch.quantile(x, torch.tensor([0.16, 0.84], device=x.device))
         return 0.5 * (q[1] - q[0])
 
-    def balance_amp_advantage(self, task_part: Tensor, disc_advantages: Tensor) -> Tuple[Tensor, Dict]:
+    def amp_advantage_mask(self, like: Tensor) -> Optional[Tensor]:
+        """advantage_mask_key: the observation stored with each rollout step, shaped as the advantages (None = option off)."""
+        key = getattr(self.config.amp_parameters, "advantage_mask_key", None)
+        if key is None:
+            return None
+        mask = getattr(self.experience_buffer, key, None)
+        if mask is None:
+            raise KeyError(f"amp_parameters.advantage_mask_key {key!r} is not in the experience buffer: add an observation "
+                           f"component of that name to the env config (observation_components) and to model.in_keys")
+        mask = mask.float()
+        if mask.dim() == like.dim() + 1 and mask.shape[-1] == 1:
+            mask = mask.squeeze(-1)
+        if mask.shape != like.shape:
+            raise ValueError(f"advantage_mask_key {key!r}: shape {tuple(mask.shape)}, expected {tuple(like.shape)} (one value per env)")
+        return mask
+
+    def balance_amp_advantage(self, task_part: Tensor, disc_advantages: Tensor, mask: Tensor = None) -> Tuple[Tensor, Dict]:
         """advantage_stream_balance: (discriminator_reward_w x gain x disc_advantages, log). task_part = task advantage x
-        task_reward_w (left as it is). A weight of 0 or a task stream without spread gives no ratio: gain 1, EMA untouched."""
+        task_reward_w (left as it is). A weight of 0 or a task stream without spread gives no ratio: gain 1, EMA untouched.
+        mask: both scales over the samples with mask > 0.5; fewer than 2 such samples: the last gain (1 at the start), EMA untouched.
+        The mask itself is applied by the caller; the logged share is that of the masked-in samples."""
         eps = 1e-8
         p = self.config.amp_parameters
         w_task, w_disc = float(self.config.task_reward_w), float(p.discriminator_reward_w)
-        s_part = self.robust_scale(task_part)
-        s_disc = self.robust_scale(disc_advantages)
+        used = (mask > 0.5) if mask is not None else None
+        if used is None:
+            s_part, s_disc = self.robust_scale(task_part), self.robust_scale(disc_advantages)
+        elif int(used.sum()) >= 2:
+            s_part, s_disc = self.robust_scale(task_part[used]), self.robust_scale(disc_advantages[used])
+        else:
+            s_part = s_disc = torch.zeros((), device=task_part.device)
         if self.fabric.world_size > 1 and torch.distributed.is_initialized():        # same gain on every rank
             both = torch.stack([s_part, s_disc])
             torch.distributed.all_reduce(both)
@@ -431,6 +454,8 @@ class AMP(PPO):
             capped = float(raw > p.advantage_balance_max_gain)
             raw = min(raw, float(p.advantage_balance_max_gain))
             self._amp_gain_ema = raw if self._amp_gain_ema is None else 0.9 * self._amp_gain_ema + 0.1 * raw
+            gain = self._amp_gain_ema
+        elif w_task > 0 and w_disc > 0 and self._amp_gain_ema is not None:
             gain = self._amp_gain_ema
         amp_part = disc_advantages * w_disc * gain
         s_amp = s_disc * w_disc * gain
@@ -467,8 +492,12 @@ class AMP(PPO):
         # already multiplied by task_reward_w / discriminator_reward_w); the sum is normalised once in pre_process_dataset
         amp_part = disc_advantages * self.config.amp_parameters.discriminator_reward_w
         balance_log = {}
+        mask = self.amp_advantage_mask(disc_advantages)
         if getattr(self.config.amp_parameters, "advantage_stream_balance", False):
-            amp_part, balance_log = self.balance_amp_advantage(advantages_dict["advantages"], disc_advantages)
+            amp_part, balance_log = self.balance_amp_advantage(advantages_dict["advantages"], disc_advantages, mask)
+        if mask is not None:
+            amp_part = amp_part * mask
+            balance_log["adv_norm/amp_mask_mean"] = mask.mean().item()
         self._stream_log = {"adv_norm/task_stream_std": advantages_dict["advantages"].std().item(),
                             "adv_norm/amp_stream_std": amp_part.std().item(), **balance_log}
         advantages_dict["advantages"] = advantages_dict["advantages"] + amp_part

@@ -43,6 +43,11 @@ HUMAN_MODEL_V5_KEY_BODIES_NOARM = ("Head", "L_Ankle", "R_Ankle")
 HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS = (("Pelvis", "Chest"), ("Chest", "Head"))
 HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES = HUMAN_MODEL_V5_CHAIN_DROP_BODIES + ("L_Elbow", "L_Wrist", "L_Hand", "R_Elbow", "R_Wrist", "R_Hand")
 
+# chain noarm nohead option (2026-12-22, gv2t_kneefix_amp20_r1): as noarm (same 45 DOFs out) without the head: trunk chain only, feet only.
+# Per frame 1 + 6 + 3 + 3 + 14 + 6 + 6 = 39; two frames + the cadence condition = 79 inputs.
+HUMAN_MODEL_V5_KEY_BODIES_NOARM_NOHEAD = ("L_Ankle", "R_Ankle")
+HUMAN_MODEL_V5_CHAIN_NOARM_NOHEAD_BODY_PAIRS = (("Pelvis", "Chest"),)
+
 
 def amp_local_frame_dim(num_dofs: int, num_key_bodies: int, include_dof_vel: bool = True, num_chains: int = 0,
                         num_dropped_dofs: int = 0) -> int:

@@ -89,6 +89,16 @@ SITE_ENV=<env> MODE=smoke SMOKE_KINDS="focus3 focus3ampbal" CHECK_KINDS="focus3 
 SITE_ENV=<env> MODE=multi RUNS="focus3 focus3ampbal" PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
 ```
 
+## kneefix (2026-12-22, human-plant-v2 output/261223/e02_teacher_v54_gv2t_kneefix; candidate)
+
+- KIND `kneefix` (gv2t_kneefix_r1) = focus3 + VIC option `v4_kpass_min_angle_deg` {"Knee_y": 5}: the passive stiffness / damping subtracted from
+  the knee's total is taken at >= 5 deg of flexion, so hyperextension tissue no longer cancels the active stiffness; blended in over 3200 control
+  steps (`v4_kpass_min_angle_ramp_steps`; counter saved in the env checkpoint's vic_schedule). `HC_VIC_FIXED` (evaluation) = full law always.
+  Scalars `env/vic_kpass/*`. The impedance prior still sees the real k_pass.
+- KIND `kneefixamp20` (gv2t_kneefix_amp20_r1) = kneefix + balanced AMP with task 0.8 / AMP 0.2, `amp_parameters.advantage_mask_key` amp_walk_mask (no
+  AMP advantage while the commanded speed is below cadence_min_speed; `adv_norm/amp_mask_mean`), fresh discriminator without the head (79 inputs).
+- Parent for both: a run with 97 discriminator inputs. Commands as for focus3 with SMOKE_KINDS / RUNS "kneefix kneefixamp20".
+
 ## Evaluation of a trained run (no agent)
 
 Tools that rebuild the env from `resolved_configs.pt` without an agent (gait_val rollouts, MC+CB rollouts, videos) have no

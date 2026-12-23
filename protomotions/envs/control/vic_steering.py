@@ -687,6 +687,15 @@ class VicSteeringConfig(CadenceGaitPercentSteeringConfig):
     v4_imp_scale: float = 0.5            # r_imp scale in ln units outside the range (0.5 -> factor 1.65)
     v4_passive: bool = True              # subtract the plant passive stiffness / damping from the PD gains
     v4_alpha: dict = field(default_factory=dict)   # per joint key overrides of VIC4_ALPHA
+    # 2026-12-22 candidate option (default off = {}): {joint key: flexion angle, deg}, Knee_y only (q > 0 = flexion). The k_pass /
+    # b_pass SUBTRACTED from k_tot / b_tot for that joint is evaluated with its angle clamped to at least this flexion (the other
+    # joints at their real angles). Why: k_pass is the tangent of a one-sided tissue, ~400 N m/rad at 6 deg of knee hyperextension
+    # and ~50 at 0 deg, so k_act sat on its floor (0.67 N m/rad) in the whole stance phase and neither the knee target nor the
+    # stiffness output had any effect there. k_eff (impedance prior, band cost, logs) keeps the real k_pass at the real angle.
+    # v4_kpass_min_angle_ramp_steps N > 0: k_act and b_act move linearly from the old to the new value over N control steps (counted
+    # from the first step of the run, saved in vic_state_dict); 0 or HC_VIC_FIXED (evaluation) = the new law at once.
+    v4_kpass_min_angle_deg: dict = field(default_factory=dict)
+    v4_kpass_min_angle_ramp_steps: int = 0
     # Scratch strategy A stage A1 (2026-10-30, candidate, default off): ignore the policy's stiffness outputs (a = 0), so
     # k_tot follows the human reference centre k_c(phi): a walking teacher on human impedance. Stage A2 sets it False.
     v4_freeze_a: bool = False
@@ -939,6 +948,50 @@ class VicSteering(CadenceGaitPercentSteering):
         self._v4_model = model if c.v4_passive else None
         if c.v4_passive and model is None:
             print("[vic] v4: no plant passive model (_human_joint_model); k_pass = 0", flush=True)
+        # v4_kpass_min_angle_deg (2026-12-22): VIC columns and smallest angle (rad, flexion = q > 0 at the knee); None = off
+        self._kpm_cols, self._kpm_steps = None, 0
+        mina = dict(getattr(c, "v4_kpass_min_angle_deg", None) or {})
+        if mina:
+            if set(mina) != {"Knee_y"}:
+                raise ValueError(f"v4_kpass_min_angle_deg supports Knee_y only (flexion sign), got {sorted(mina)}")
+            cols = [i for i, j in enumerate(c.vic_joints) if j[2:] in mina]
+            self._kpm_cols = torch.tensor(cols, device=dev)
+            self._kpm_min = t([math.radians(float(mina[c.vic_joints[i][2:]])) for i in cols])
+            print(f"[vic] v4: k_pass / b_pass subtraction of {[c.vic_joints[i] for i in cols]} at >= {mina} deg flexion, "
+                  f"ramp {int(c.v4_kpass_min_angle_ramp_steps)} control steps, full now {self._fixed}", flush=True)
+
+    def kpass_min_angle_blend(self) -> float:
+        """0 = old law, 1 = v4_kpass_min_angle_deg in full. Always 1 under HC_VIC_FIXED (evaluation) or without a ramp."""
+        n = int(self.config.v4_kpass_min_angle_ramp_steps)
+        return 1.0 if self._fixed or n <= 0 else min(1.0, self._kpm_steps / n)
+
+    def _kpass_min_angle_gains(self, dof_pos, q, lk_tot, lb_tot, lb_c, k_c, k_act, b_act):
+        """k_act, b_act with the passive part of the listed joints taken at max(q, minimum angle), blended by the ramp."""
+        c, m = self.config, self._kpm_cols
+        q_all = dof_pos.clone()
+        q_all[:, self._idx[m]] = torch.maximum(q[:, m], self._kpm_min.to(q.dtype))
+        k_sub, b_sub = vic4_passive_diag(self._v4_model, q_all, self._idx)
+        b_sub = b_sub.expand_as(k_sub)
+        k_new = torch.maximum(torch.exp(lk_tot[:, m]) - k_sub[:, m], c.v4_k_floor_frac * k_c[:, m])
+        b_new = torch.maximum(torch.exp(lb_tot[:, m]) - b_sub[:, m], 0.01 * torch.exp(lb_c[:, m]))
+        r = self.kpass_min_angle_blend()
+        self._kpm_steps += 1
+        k_act, b_act = k_act.clone(), b_act.clone()
+        k_act[:, m] = k_new if r >= 1.0 else (1 - r) * k_act[:, m] + r * k_new
+        b_act[:, m] = b_new if r >= 1.0 else (1 - r) * b_act[:, m] + r * b_new
+        self._kpm_r = r
+        return k_act, b_act
+
+    def _kpass_min_angle_log(self, out, wl, q, kp, k_pass):
+        """env/vic_kpass/*: ramp blend; knee PD stiffness, real passive stiffness (N m/rad) and flexion (deg) of legs in stance."""
+        m = self._kpm_cols
+        w = (wl[:, self._leg[m], 1] > 0.5).to(kp.dtype)
+        n = w.sum().clamp_min(1.0)
+        deg = torch.rad2deg(q[:, m])
+        out["vic_kpass/blend"] = torch.tensor([self._kpm_r], device=q.device)
+        for k, x in (("knee_kp_stance", kp[:, m]), ("knee_kpassive_stance", k_pass[:, m]), ("knee_q_stance_deg", deg),
+                     ("knee_hyperextended_stance", (deg < 0).to(kp.dtype))):
+            out[f"vic_kpass/{k}"] = ((x * w).sum() / n).reshape(1)
 
     def _init_v3(self, n, dev):
         c = self.config
@@ -1066,8 +1119,11 @@ class VicSteering(CadenceGaitPercentSteering):
     def vic_state_dict(self):
         """Schedule state for the env checkpoint (2026-12-20; BaseEnv.get_state_dict): without it a resumed run restarts at
         alpha_init / beta_init."""
-        return dict(alpha=self.alpha, beta=self.beta, steps=self._steps, fall_base=self._fall_base, fall_ema=self._fall_ema,
-                    fall_sum=self._fall_sum, held=self._held)
+        out = dict(alpha=self.alpha, beta=self.beta, steps=self._steps, fall_base=self._fall_base, fall_ema=self._fall_ema,
+                   fall_sum=self._fall_sum, held=self._held)
+        if getattr(self, "_kpm_cols", None) is not None:
+            out["kpass_min_angle_steps"] = self._kpm_steps
+        return out
 
     def load_vic_state_dict(self, state):
         """Restore vic_state_dict; HC_VIC_FIXED (evaluation) keeps its own alpha / beta."""
@@ -1077,6 +1133,8 @@ class VicSteering(CadenceGaitPercentSteering):
             self.alpha, self.beta = float(state["alpha"]), float(state["beta"])
         self._steps, self._fall_base, self._fall_ema = int(state["steps"]), state["fall_base"], state["fall_ema"]
         self._fall_sum, self._held = float(state["fall_sum"]), int(state["held"])
+        if getattr(self, "_kpm_cols", None) is not None:           # a parent without the option starts the ramp at 0
+            self._kpm_steps = int(state.get("kpass_min_angle_steps", 0))
 
     def vic_gain_summary(self):
         """One log line (2026-12-20, logging only): alpha, beta, held steps, per VIC joint the PD stiffness k_p written this step
@@ -1582,6 +1640,9 @@ class VicSteering(CadenceGaitPercentSteering):
         k_c = torch.exp(lk_c)
         k_act = torch.maximum(torch.exp(lk_tot) - k_pass, c.v4_k_floor_frac * k_c)
         b_act = torch.maximum(torch.exp(lb_tot) - b_pass, 0.01 * torch.exp(lb_c))
+        kpm = self._kpm_cols is not None and self._v4_model is not None
+        if kpm:
+            k_act, b_act = self._kpass_min_angle_gains(dof.dof_pos, q, lk_tot, lb_tot, lb_c, k_c, k_act, b_act)
         a = self.alpha
         lk = (1 - a) * torch.log(self._k_old) + a * torch.log(k_act)
         lb = (1 - a) * torch.log(self._b_old) + a * torch.log(b_act)
@@ -1603,6 +1664,8 @@ class VicSteering(CadenceGaitPercentSteering):
         # this state; a feed-forward that outputs it makes alpha 1 / beta 0 torque-equal to the fixed-PD walker.
         self._v4_dtau = (self._k_old - k_act) * err - (self._b_old - b_act) * qd
         self._v4_training_metrics(wl, q, err, qd, kp, kd, prior, fresh)
+        if kpm:
+            self._kpass_min_angle_log(self._train_metrics, wl, q, kp, k_pass)
         if c.v4_prior_substep:
             sim.vic_prior_kgap[:, self._idx] = self._bv() * (self._k_old - kp)
             sim.vic_prior_bgap[:, self._idx] = self._bv() * (self._b_old - kd)

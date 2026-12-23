@@ -111,6 +111,11 @@ class AMPParametersConfig:
         metadata={"help": "Upper limit of the discriminator advantage gain (advantage_stream_balance).", "min": 0.0}
     )
 
+    # 2026-12-22 (default None = unchanged): observation key [N] or [N, 1] with a weight in [0, 1] (e.g. "amp_walk_mask", 0 = standing
+    # command: the AMASS walking pack says nothing about quiet standing). The AMP part of the advantage is multiplied by it; the disc
+    # critic's returns are not. With advantage_stream_balance both robust scales use the samples with mask > 0.5 only.
+    advantage_mask_key: Optional[str] = None
+
     # Termination: a transition is 'bad' when its UNNORMALISED style reward (before region weighting and reward normalisation)
     # is below this value, on the scale of discriminator_loss: bce reward in [0, -log 1e-4 = 9.2], lsgan reward in [0, 1].
     # A value <= 0 never triggers (the reward is >= 0).

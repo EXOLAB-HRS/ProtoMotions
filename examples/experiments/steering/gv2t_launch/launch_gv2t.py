@@ -1,4 +1,8 @@
-"""2026-12-22 focus3 follow-ups (same file): recipes gv2t_focus3_r1 and gv2t_focus3_ampbal_r1 (FOCUS3_RECIPE; both count as NOARM_GP20 / NOARM_RECIPE /
+"""2026-12-22 kneefix follow-ups (same file): recipes gv2t_kneefix_r1 and gv2t_kneefix_amp20_r1 (KNEE_RECIPE; every focus3 check applies) + the VIC
+option v4_kpass_min_angle_deg {"Knee_y": 5} with a 3200-step ramp (refused in every other recipe). amp20 (AMP20) also: advantage_stream_balance on,
+task / AMP 0.8 / 0.2, advantage_mask_key amp_walk_mask (observation present, read by no network), discriminator chain Pelvis->Chest, key bodies
+L/R_Ankle, input 79, started FRESH; the parent must be a 97-input run for both.
+2026-12-22 focus3 follow-ups (same file): recipes gv2t_focus3_r1 and gv2t_focus3_ampbal_r1 (FOCUS3_RECIPE; both count as NOARM_GP20 / NOARM_RECIPE /
 CHAIN_RECIPE: AMASS, LSGAN, grad penalty 20, input 97) + the terms pushoff_focus 1.5 / upper3_focus 1.5 / impedance_focus 1.0 / frontal_shape 1.0
 (protected), target file HC_FOCUS3_TARGETS (SHA pinned), steering class of human_target_focus3.py. The discriminator is KEPT from the parent (recipe
 FRESH_DISCRIMINATOR False): the parent's discriminator must have 97 inputs and the parent's AMP pack must be AMASS (checked in check mode too).
@@ -119,7 +123,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -152,8 +156,8 @@ v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # port
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
-AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE                       # 12-22 focus3
-VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal")})
+AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); AMP20 = NAME.endswith("_gv2t_kneefix_amp20_r1"); KNEE_RECIPE = NAME.endswith("_gv2t_kneefix_r1") or AMP20; FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE or KNEE_RECIPE                       # 12-22 focus3
+VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal", "kneefix", "kneefix_amp20")})
 NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1") or FOCUS3_RECIPE; NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
 LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE; LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE   # 12-21 LSGAN
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
@@ -279,8 +283,15 @@ if FOCUS3_RECIPE:
     from protomotions.envs.control.human_target_focus3 import FOCUS3 as _F3T
     print("focus3 terms", F3W, "| features", {k: v[1] for k, v in _F3T.items()}, "| targets", E["HC_FOCUS3_TARGETS_SHA"][:16])
 elif set(F3W) & set(w) or "focus3_span" in s: raise SystemExit("REFUSED: focus3 terms outside the focus3 recipes")
-if (ag.amp_parameters.advantage_stream_balance, ag.amp_parameters.advantage_balance_max_gain) != (AMPBAL_RECIPE, 200.0): raise SystemExit(f"REFUSED: advantage_stream_balance {ag.amp_parameters.advantage_stream_balance} (max gain {ag.amp_parameters.advantage_balance_max_gain}) for {NAME}")
-print("advantage stream balance", ag.amp_parameters.advantage_stream_balance, "| max gain", ag.amp_parameters.advantage_balance_max_gain)
+if (ag.amp_parameters.advantage_stream_balance, ag.amp_parameters.advantage_balance_max_gain) != (AMPBAL_RECIPE or AMP20, 200.0): raise SystemExit(f"REFUSED: advantage_stream_balance {ag.amp_parameters.advantage_stream_balance} (max gain {ag.amp_parameters.advantage_balance_max_gain}) for {NAME}")
+_mk = ag.amp_parameters.advantage_mask_key                                              # 12-22 amp20: no AMP advantage while standing
+if _mk != ("amp_walk_mask" if AMP20 else None) or ("amp_walk_mask" in env.observation_components) != AMP20 or ("amp_walk_mask" in ag.model.in_keys) != AMP20: raise SystemExit(f"REFUSED: advantage_mask_key {_mk} / observation / model.in_keys for {NAME}")
+if AMP20 and (env.observation_components["amp_walk_mask"].dynamic_vars["value"].name != "amp_walk_mask" or any("amp_walk_mask" in x.in_keys for x in (ag.model.actor, ag.model.critic, ag.model.discriminator, ag.model.disc_critic))): raise SystemExit("REFUSED: amp_walk_mask must be the steering mask and feed no network")
+print("advantage stream balance", ag.amp_parameters.advantage_stream_balance, "| max gain", ag.amp_parameters.advantage_balance_max_gain, "| mask", _mk)
+KPM = (dict(s["v4_kpass_min_angle_deg"]), s["v4_kpass_min_angle_ramp_steps"])            # 12-22 kneefix
+if KPM != (({"Knee_y": 5.0}, 3200) if KNEE_RECIPE else ({}, 0)): raise SystemExit(f"REFUSED: v4_kpass_min_angle {KPM} for {NAME}")
+if KNEE_RECIPE and not (s["v4_passive"] and s["vic_law"] == "v4"): raise SystemExit("REFUSED: kneefix needs the v4 law with v4_passive")
+print("knee passive subtraction at >= (deg), ramp (control steps):", KPM if KNEE_RECIPE else None)
 print("focus terms", {k: w.get(k) for k in FW} if FOCUS_RECIPE else None, "| arm-shift schedule (env steps)", SHIFT_SCHED)
 _ha = {k: env.reward_components["head_angular_stability"].static_params.get(k) for k in ("linear_mix", "span")}       # F5
 F5 = dict(split=(s["split_score_linear_mix"], s["split_score_span"]), head_angular=(_ha["linear_mix"], _ha["span"]))
@@ -290,12 +301,12 @@ F3_WANT = (dict(discriminator_grad_penalty=20.0 if NOARM_GP20 else 5.0, discrimi
 if F3 != F3_WANT: raise SystemExit(f"REFUSED: F3 discriminator settings {F3}, expected {F3_WANT}")
 DLOSS = getattr(ag.amp_parameters, "discriminator_loss", "bce")                         # 12-21 LSGAN
 if DLOSS != ("lsgan" if LSGAN_RECIPE else "bce"): raise SystemExit(f"REFUSED: discriminator_loss {DLOSS} for {NAME}")
-TA_WANT = (0.6, 0.0) if NOAMP_RECIPE else (0.6, 0.4)                                   # 12-22 noamp: style advantage x 0
+TA_WANT = (0.6, 0.0) if NOAMP_RECIPE else (0.8, 0.2) if AMP20 else (0.6, 0.4)                                   # 12-22 noamp: style advantage x 0
 if (ag.task_reward_w, ag.amp_parameters.discriminator_reward_w) != TA_WANT: raise SystemExit(f"REFUSED: task / AMP weights {ag.task_reward_w} / {ag.amp_parameters.discriminator_reward_w}, expected {TA_WANT}")
 _thr, _mcb = ag.amp_parameters.discriminator_reward_threshold, ag.amp_parameters.discriminator_max_cumulative_bad_transitions   # review 12-21
 if not (_thr < 0 and _mcb >= 2 ** 20): raise SystemExit(f"REFUSED: style-reward termination must be off (threshold {_thr} < 0, max bad transitions {_mcb} >= 2**20)")
 print("discriminator loss", DLOSS, "| task / AMP", ag.task_reward_w, ag.amp_parameters.discriminator_reward_w, "| style-reward termination off: threshold", _thr, "max bad transitions", _mcb)
-if CHAIN_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or bool(getattr(m, "FRESH_DISCRIMINATOR", False)) == FOCUS3_RECIPE): raise SystemExit("REFUSED: chainamp must use AMASS with a fresh discriminator (focus3: AMASS with the parent's)")
+if CHAIN_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or bool(getattr(m, "FRESH_DISCRIMINATOR", False)) != (AMP20 or not FOCUS3_RECIPE)): raise SystemExit("REFUSED: chainamp must use AMASS with a fresh discriminator (focus3 / kneefix: AMASS with the parent's; kneefix_amp20: fresh)")
 if NOAMP_RECIPE and (m.MOTION_TAG != "ws_pack_v54" or getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: noamp keeps focus_r1's pack and discriminator")
 if ALL_RECIPE and (m.MOTION_TAG != "amass_pack_v50_r3_nosoft" or not getattr(m, "FRESH_DISCRIMINATOR", False)): raise SystemExit("REFUSED: all / allnoamp must use AMASS with a fresh discriminator")
 print("F5 linear slopes", F5, "| F3 discriminator", F3, "| fresh discriminator by recipe", getattr(m, "FRESH_DISCRIMINATOR", False))
@@ -322,15 +333,15 @@ if LOCAL_RECIPE:                                                                
     if "disc_coords_obs" in env.observation_components or "disc_coords_obs" in ag.reference_obs_components or "disc_coords_obs" in ag.model.in_keys: raise SystemExit("REFUSED: lsganlocal still has disc_coords_obs")
     if _eo.compute_func is not _al.compute_amp_local_obs_from_state or _ro.compute_func is not _al.compute_amp_local_obs_from_motion_lib: raise SystemExit("REFUSED: disc_local_obs functions")
     _kb = [bodies[i] for i in _eo.static_params["key_body_ids"]]
-    if _kb != list(_al.HUMAN_MODEL_V5_KEY_BODIES_NOARM if NOARM_RECIPE else _al.HUMAN_MODEL_V5_KEY_BODIES) or _eo.static_params["key_body_ids"] != _ro.static_params["key_body_ids"] or _eo.static_params["num_frames"] != 2 or _ro.static_params["num_frames"] != 2: raise SystemExit(f"REFUSED: disc_local_obs key bodies {_kb} / frames")
+    if _kb != list(_al.HUMAN_MODEL_V5_KEY_BODIES_NOARM_NOHEAD if AMP20 else _al.HUMAN_MODEL_V5_KEY_BODIES_NOARM if NOARM_RECIPE else _al.HUMAN_MODEL_V5_KEY_BODIES) or _eo.static_params["key_body_ids"] != _ro.static_params["key_body_ids"] or _eo.static_params["num_frames"] != 2 or _ro.static_params["num_frames"] != 2: raise SystemExit(f"REFUSED: disc_local_obs key bodies {_kb} / frames")
     if _eo.static_params.get("include_dof_vel") is not LOCAL_DOF_VEL or _ro.static_params.get("include_dof_vel") is not LOCAL_DOF_VEL: raise SystemExit(f"REFUSED: disc_local_obs include_dof_vel env {_eo.static_params.get('include_dof_vel')} / expert {_ro.static_params.get('include_dof_vel')}, expected {LOCAL_DOF_VEL}")
     if list(ag.model.discriminator.in_keys) != ["disc_local_obs", "cadence_cond"] or any(list(x.in_keys) != ["disc_local_obs", "cadence_cond"] for x in ag.model.discriminator.models): raise SystemExit(f"REFUSED: discriminator in_keys {ag.model.discriminator.in_keys}")
-    _cp, _dd = ((_al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names), _al.HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS, _al.HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES) if NOARM_RECIPE else _al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names))) if CHAIN_RECIPE else (None, None))   # 12-22 chain option
+    _cp, _dd = ((_al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names), _al.HUMAN_MODEL_V5_CHAIN_NOARM_NOHEAD_BODY_PAIRS if AMP20 else _al.HUMAN_MODEL_V5_CHAIN_NOARM_BODY_PAIRS, _al.HUMAN_MODEL_V5_CHAIN_NOARM_DROP_BODIES) if NOARM_RECIPE else _al.chain_option_ids(bodies, list(rob.kinematic_info.dof_names))) if CHAIN_RECIPE else (None, None))   # 12-22 chain option
     for _o in (_eo, _ro):
         _gp, _gd = _o.static_params.get("chain_body_pairs"), _o.static_params.get("drop_dof_ids")
         if ([tuple(x) for x in _gp] if _gp else None) != ([tuple(x) for x in _cp] if _cp else None) or (list(_gd) if _gd else None) != (list(_dd) if _dd else None): raise SystemExit(f"REFUSED: disc_local_obs chain option {_gp} / {_gd}")
     disc = list(_eo.static_params["key_body_ids"]); DISC_IN = 2 * _al.amp_local_frame_dim(len(rob.kinematic_info.dof_names), len(_kb), LOCAL_DOF_VEL, len(_cp or []), len(_dd or [])) + 1
-    _want_in = 97 if NOARM_RECIPE else 169 if CHAIN_RECIPE else (293 if LOCAL_DOF_VEL else 175)
+    _want_in = 79 if AMP20 else 97 if NOARM_RECIPE else 169 if CHAIN_RECIPE else (293 if LOCAL_DOF_VEL else 175)
     if DISC_IN != _want_in: raise SystemExit(f"REFUSED: local discriminator input {DISC_IN}, expected {_want_in}")
     if NOARM_RECIPE and (len(_dd) != 45 or any(rob.kinematic_info.dof_names[i].split("_")[1] in ("Elbow", "Wrist", "Hand", "Shoulder", "Thorax") for i in range(59) if i not in set(_dd))): raise SystemExit(f"REFUSED: noarm drops {len(_dd)} DOFs or keeps an arm DOF")
     if CHAIN_RECIPE: print("disc_local_obs chain option: pairs", [(bodies[x], bodies[y]) for x, y in _cp], "| dropped DOFs", len(_dd), [rob.kinematic_info.dof_names[i] for i in _dd])
@@ -341,13 +352,15 @@ else:
     assert list(disc) == DISC_WANT and len(bodies) == 26 and disc == ag.reference_obs_components["disc_coords_obs"].static_params["body_ids"], (disc, DISC_WANT)
     DISC_IN = (15 * len(disc) - 2) * 2 + 1
 FRESH_DISC = pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name or bool(getattr(m, "FRESH_DISCRIMINATOR", False))   # pack differs or recipe asks
-if FOCUS3_RECIPE and (FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN): raise SystemExit(f"REFUSED: focus3 keeps the parent's discriminator: needs a parent run on the same AMP pack with {DISC_IN} discriminator inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
+if AMP20 and (not FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN_PARENT): raise SystemExit(f"REFUSED: kneefix_amp20 starts a fresh discriminator from a parent run with {DISC_IN_PARENT} inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
+if FOCUS3_RECIPE and not AMP20 and (FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN): raise SystemExit(f"REFUSED: focus3 keeps the parent's discriminator: needs a parent run on the same AMP pack with {DISC_IN} discriminator inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
 print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
 out = dict(experiment=EXP, recipe=NAME, parent_run=str(a.parent_run) if a.parent_run else None, parent_ckpt=str(pck) if a.parent_ckpt else None, parent_checkpoint_sha256=pman.get("checkpoint_sha256"), pm_commit=subprocess.check_output(["git", "-C", str(PM), "rev-parse", "HEAD"], text=True).strip(), k10=k10, weights=w, stage2=cur["stage2_terms"], curriculum=cur, steering=s, task_reward_w=ag.task_reward_w, amp=dataclasses.asdict(ag.amp_parameters), desync=ag.desync_initial_timeouts,
            discriminator_bodies=[bodies[i] for i in disc], discriminator_input=DISC_IN, discriminator_loss=DLOSS, discriminator_obs="disc_local_obs" if LOCAL_RECIPE else "disc_coords_obs", disc_local_include_dof_vel=LOCAL_DOF_VEL if LOCAL_RECIPE else None, ws_weight_share=_ws_share, actor_outputs=ag.model.actor.num_out, actor_logstd=ag.model.actor.actor_logstd, actor_logstd_slices=ag.model.actor.logstd_slices, vic_rewards=VW, vic_diff_from_v42=vdiff, steering_class=type(st_cfg).__name__, pins={k: [str(f), h] for k, (f, h) in pins.items()}, ws344=dict(adapter=_adapt, map=str(_map), map_sha256=sha(_map)), human_weight_share=_h_share, motion_tag=m.MOTION_TAG, focus_weights={k: w.get(k) for k in FW} if FOCUS_RECIPE else None, arm_shift_schedule=SHIFT_SCHED, f5=F5, f3=F3, fresh_discriminator=None, thorax_x=[ci["L_Thorax_x"].stiffness, ci["L_Thorax_x"].damping], envs=a.envs, batch=a.batch, steps=a.steps, seed=a.seed, physics_hz=240, solver_iterations=4)
 out["fresh_discriminator"] = FRESH_DISC
 out["upper2_focus"] = {k: w.get(k) for k in U2} if FOCUS2_RECIPE else None                       # 12-22
 if FOCUS3_RECIPE: out["focus3_weights"], out["advantage_stream_balance"] = {k: w.get(k) for k in F3W}, ag.amp_parameters.advantage_stream_balance   # 12-22
+if KNEE_RECIPE: out["kpass_min_angle"], out["advantage_mask_key"] = KPM, _mk
 out["disc_local_chain"] = dict(pairs=[(bodies[x], bodies[y]) for x, y in _cp], dropped_dofs=[rob.kinematic_info.dof_names[i] for i in _dd]) if CHAIN_RECIPE else None
 if a.json: a.json.write_text(json.dumps(out, indent=1, default=str) + "\n")
 print("terms (weight, stage):", ", ".join(f"{k} {v:g} s{2 if k in cur['stage2_terms'] else 1}" for k, v in w.items())); print("arm / head ON in both stages:", {k: w[k] for k in cur["protected_terms"]})

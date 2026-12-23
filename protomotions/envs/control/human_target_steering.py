@@ -480,6 +480,8 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         w = (amp_weight(self._tar_speed, self.target_ratio(), self._yaw_rate, *self._amp_tab) if self._amp_tab is not None
              else torch.ones_like(self._tar_speed))
         ctx.steering.amp_region = torch.stack([w, (~self._no_steps).float()], -1)
+        # 2026-12-22 (amp_parameters.advantage_mask_key): 1 under a walking command, 0 when the commanded speed is below cadence_min_speed
+        ctx.steering.amp_walk_mask = (self._tar_speed >= self.config.cadence_min_speed).float()[:, None]
 
     # ---- logs ---------------------------------------------------------------------------------------------------------------
     def _accumulate_log(self):

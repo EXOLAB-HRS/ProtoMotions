@@ -1,3 +1,5 @@
+# 2026-12-22 kneefix: RECIPE *gv2t_kneefix* -> every focus3 check + env/vic_kpass/* scalars, ramp blend rising from ~0; *kneefix_amp20* -> balance scalars with a
+# share of 0.1-0.35, adv_norm/amp_mask_mean in (0, 1), input 79.
 # 2026-12-22 focus3: RECIPE *gv2t_focus3* -> [v50_focus3] line, the four new terms, v50/focus3_* scalars, input 97; *focus3_ampbal* -> the adv_norm/balance_*
 # scalars (the other recipes must not have them).
 # 2026-12-21 LSGAN follow-ups: RECIPE *lsganlocal* -> discriminator input 293 (compact local obs); *_gv2t_all_lsgan* counts as all.
@@ -26,7 +28,7 @@ F3SCORES = [f"v50/focus3_{k}" for k in ("pushoff_focus", "upper3_focus", "impeda
 nan = [t for t in T if not np.isfinite(v[t]).all()]
 if nan: bad.append(f"non-finite scalars {nan[:8]}")
 import os; RC = os.environ.get("RECIPE", ""); UPL, FRL, WSL = "upper" in RC or "upfr" in RC or "gv2t" in RC, "frontal" in RC or "upfr" in RC or "gv2t" in RC, "wsref" in RC or "ws344" in RC or "gv2t" in RC   # e01: ws344 = wsref r2 terms
-SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC; FO3, BAL = "gv2t_focus3" in RC, "gv2t_focus3_ampbal" in RC   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
+SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "gv2t_kneefix" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC; KNEE, A20 = "gv2t_kneefix" in RC, "gv2t_kneefix_amp20" in RC; FO3, BAL = "gv2t_focus3" in RC or KNEE, "gv2t_focus3_ampbal" in RC or A20   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
 for line in ("[v50_speed] epoch", "[v50_gait] epoch", "[v50_posture] epoch", "[v50_sphere] epoch", "[reward_curriculum] epoch") + (("[v50_upper] epoch",) if UPL else ()) + (("[v50_frontal] epoch",) if FRL else ()) + (("[v50_wspose] epoch", "[v50_wsgroup] epoch", "[v50_wsdof] epoch") if WSL else ()) + (("[v50_sagittal] epoch",) if SAL else ()) + (("[v50_focus] epoch",) if FOC else ()) + (("[v50_focus3] epoch",) if FO3 else ()):
     n = log.count(line); print(f"{line!r}: {n} lines; last: " + (re.findall(re.escape(line) + r".*", log) or ["-"])[-1][:420]); bad += [] if n else [f"missing {line}"]
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
@@ -49,8 +51,21 @@ if BAL:
     else:
         for k in BK: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
         s_ = v["adv_norm/balance_amp_share"][len(v["adv_norm/balance_amp_share"]) // 2:]
-        if not 0.2 < float(s_.mean()) < 0.6: bad.append(f"AMP share of the advantage {float(s_.mean()):.3f} over the second half, expected about 0.4")
+        lo_, hi_ = (0.1, 0.35) if A20 else (0.2, 0.6)
+        if not lo_ < float(s_.mean()) < hi_: bad.append(f"AMP share of the advantage {float(s_.mean()):.3f} over the second half, expected {lo_}-{hi_}")
 elif any(k in v for k in BK): bad.append("advantage balance scalars in a recipe without it")
+MK = "adv_norm/amp_mask_mean"
+if A20:
+    if MK not in v or not (v[MK] >= 0).all() or not (v[MK] <= 1).all() or not 0 < float(v[MK].mean()) < 1: bad.append(f"standing mask {v.get(MK)}")
+    else: print(f"  {MK} mean {v[MK].mean():.3f} min {v[MK].min():.3f} max {v[MK].max():.3f}")
+elif MK in v: bad.append("standing mask in a recipe without it")
+KB = [t for t in T if "vic_kpass/" in t]
+if KNEE:
+    for t in sorted(KB): print(f"  {t} first {v[t][0]:.4g} last {v[t][-1]:.4g}")
+    b_ = next((v[t] for t in KB if t.split("vic_kpass/")[1].startswith("blend")), None)
+    if len(KB) < 5 or b_ is None: bad.append(f"vic_kpass scalars {KB}")
+    elif not (b_[0] < 0.1 and b_[-1] > b_[0] and b_[-1] <= 1.0 and (np.diff(b_) >= -1e-6).all()): bad.append(f"knee ramp blend not rising from 0: {b_[0]} .. {b_[-1]}")
+elif KB: bad.append("vic_kpass scalars in a recipe without the option")
 sh = [float(x) for x in re.findall(r"\[ws344_shift\] calls \d+ env-steps \d+ arm-shift multiplier ([\d.]+)", log)]   # e02 focus follow-ups
 print(f"'[ws344_shift]': {len(sh)} lines, multipliers {sh}")
 if NOS and not (len(sh) >= 2 and sh[0] == 1.0 and all(b < a for a, b in zip(sh, sh[1:]))): bad.append(f"arm-shift multiplier not decreasing from 1: {sh}")
@@ -84,7 +99,7 @@ if ck:
     if no != 79: bad.append(f"actor outputs {no}")
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
-        want_di = 537 if "notwist" in RC else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"
+        want_di = 537 if "notwist" in RC else 79 if A20 else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"
         if di != want_di: bad.append(f"discriminator input {di}, expected {want_di}")
 else: bad.append("no smoke checkpoint")
 print("SMOKE", "FAILED " + "; ".join(bad) if bad else "PASSED"); sys.stdout.flush()
