@@ -18,7 +18,8 @@ Frames: k = 0 (current state) and k = 1 (previous control step), concatenated [f
 1 + 6 + 3 + 3 + 59 + 59 + 15 = 146 and two frames 292; without joint velocities (include_dof_vel False, 2026-12-21 review: the
 simulated joint velocities vs the mocap's finite-difference velocities may be an easy cue) 87 per frame and 174 for two frames.
 Without the root angular velocity (include_root_ang_vel False, 2026-12-24): 3 fewer per frame. The root rotation of both frames stays, so the
-mean angular velocity over one control step is still readable from the pair; only the instantaneous value at the end of the step is gone.
+mean pitch / roll rate over one control step is still readable from the pair. The yaw rate is not: each frame is expressed in its own heading,
+so the discriminator no longer sees the transverse pelvis rotation speed directly (check pelvis rotation in the evaluation).
 
 Agent and expert go through the same per-frame function amp_local_frame_obs:
 - agent (env): frame 0 = EnvContext.current (state after the physics step, = state-history index 0), frame 1 =
