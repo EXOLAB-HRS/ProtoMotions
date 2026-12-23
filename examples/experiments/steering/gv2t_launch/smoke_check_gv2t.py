@@ -1,3 +1,4 @@
+# 2026-12-24 noangvel: RECIPE *noangvel* -> discriminator input 73 (= amp40 without the pelvis angular velocity of both frames).
 # 2026-12-23 walkdisc: RECIPE *walkdisc* -> [amp_expert_speed] line at 0.3 m/s + discriminator/agent_{acc,logit}_{walk,stand}, agent_reward_walk (the other recipes
 # must not have them).
 # 2026-12-22 kneefix: RECIPE *gv2t_kneefix* -> every focus3 check + env/vic_kpass/* scalars, ramp blend rising from ~0; *kneefix_amp20* -> balance scalars with a
@@ -111,7 +112,7 @@ if ck:
     if no != 79: bad.append(f"actor outputs {no}")
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
-        want_di = 537 if "notwist" in RC else 79 if A20 else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"
+        want_di = 537 if "notwist" in RC else 73 if "noangvel" in RC else 79 if A20 else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"
         if di != want_di: bad.append(f"discriminator input {di}, expected {want_di}")
 else: bad.append("no smoke checkpoint")
 print("SMOKE", "FAILED " + "; ".join(bad) if bad else "PASSED"); sys.stdout.flush()
