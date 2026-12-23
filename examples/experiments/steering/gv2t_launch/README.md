@@ -97,7 +97,11 @@ SITE_ENV=<env> MODE=multi RUNS="focus3 focus3ampbal" PTAG=<tag> INIT_CKPT=... IN
   Scalars `env/vic_kpass/*`. The impedance prior still sees the real k_pass.
 - KIND `kneefixamp20` (gv2t_kneefix_amp20_r1) = kneefix + balanced AMP with task 0.8 / AMP 0.2, `amp_parameters.advantage_mask_key` amp_walk_mask (no
   AMP advantage while the commanded speed is below cadence_min_speed; `adv_norm/amp_mask_mean`), fresh discriminator without the head (79 inputs).
-- Parent for both: a run with 97 discriminator inputs. Commands as for focus3 with SMOKE_KINDS / RUNS "kneefix kneefixamp20".
+- KIND `kneefixamp40wd` (gv2t_kneefix_amp40_walkdisc_r1, 2026-12-23) = kneefix_amp40 (kneefixamp20 with task 0.6 / AMP 0.4) whose discriminator
+  compares walking with walking: `amp_parameters.discriminator_mask_key` amp_walk_mask (agent / replay samples under a standing command enter neither
+  its loss nor its observation normaliser) and `expert_min_speed` 0.3 (centred 0.5 s mean pelvis speed, m/s; `[amp_expert_speed]` log line). The
+  launcher refuses any other difference from kneefix_amp40. Scalars `discriminator/agent_{acc,logit}_{walk,stand}`, `agent_reward_walk`.
+- Parent for all: a run with 97 discriminator inputs. Commands as for focus3 with SMOKE_KINDS / RUNS "kneefix kneefixamp20".
 
 ## Evaluation of a trained run (no agent)
 

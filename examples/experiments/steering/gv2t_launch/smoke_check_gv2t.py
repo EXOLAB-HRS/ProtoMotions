@@ -1,3 +1,5 @@
+# 2026-12-23 walkdisc: RECIPE *walkdisc* -> [amp_expert_speed] line at 0.3 m/s + discriminator/agent_{acc,logit}_{walk,stand}, agent_reward_walk (the other recipes
+# must not have them).
 # 2026-12-22 kneefix: RECIPE *gv2t_kneefix* -> every focus3 check + env/vic_kpass/* scalars, ramp blend rising from ~0; *kneefix_amp20* -> balance scalars with a
 # share of 0.1-0.35, adv_norm/amp_mask_mean in (0, 1), input 79.
 # 2026-12-22 focus3: RECIPE *gv2t_focus3* -> [v50_focus3] line, the four new terms, v50/focus3_* scalars, input 97; *focus3_ampbal* -> the adv_norm/balance_*
@@ -59,6 +61,16 @@ if A20:
     if MK not in v or not (v[MK] >= 0).all() or not (v[MK] <= 1).all() or not 0 < float(v[MK].mean()) < 1: bad.append(f"standing mask {v.get(MK)}")
     else: print(f"  {MK} mean {v[MK].mean():.3f} min {v[MK].min():.3f} max {v[MK].max():.3f}")
 elif MK in v: bad.append("standing mask in a recipe without it")
+WDK = [f"discriminator/agent_{k}" for k in ("acc_walk", "acc_stand", "logit_walk", "logit_stand", "reward_walk")]              # 12-23 walkdisc
+es = re.findall(r"\[amp_expert_speed\].*", log)
+if "walkdisc" in RC:
+    print(f"'[amp_expert_speed]': {len(es)} lines; {es[:1]}")
+    if len(es) != 1 or ">= 0.3 m/s" not in es[0]: bad.append(f"expert speed sampler lines {es}")
+    miss = [k for k in WDK if k not in v]
+    if miss: bad.append(f"missing {miss}")
+    for k in WDK:
+        if k in v: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+elif es or any(k in v for k in WDK): bad.append("walk-only discriminator output in a recipe without it")
 KB = [t for t in T if "vic_kpass/" in t]
 if KNEE:
     for t in sorted(KB): print(f"  {t} first {v[t][0]:.4g} last {v[t][-1]:.4g}")

@@ -42,6 +42,7 @@ from protomotions.agents.utils.normalization import RewardRunningMeanStd
 from protomotions.agents.ppo.agent import PPO
 from protomotions.agents.ppo.utils import discount_values
 from protomotions.agents.amp.config import AMPAgentConfig
+from protomotions.agents.amp.expert_speed import ExpertSpeedSampler
 from pathlib import Path
 from typing import Optional, Dict, Tuple
 
@@ -105,6 +106,11 @@ class AMP(PPO):
         if self._disc_loss not in ("bce", "lsgan"):
             raise ValueError(f"amp_parameters.discriminator_loss {self._disc_loss!r}: expected 'bce' or 'lsgan'")
         self._amp_gain_ema = None                                  # advantage_stream_balance: smoothed gain (None = no value yet)
+        self._disc_mask_key = getattr(self.config.amp_parameters, "discriminator_mask_key", None)
+        if self._disc_mask_key is not None and self.fabric.world_size > 1:
+            raise NotImplementedError("amp_parameters.discriminator_mask_key: single process only (a rank without a valid sample "
+                                      "would skip the gather of the observation normaliser)")
+        self._expert_speed_sampler = None                          # expert_min_speed: built at the first use (evaluation needs no pack)
         if self.config.normalize_rewards:
             self.running_amp_reward_norm = RewardRunningMeanStd(
                 shape=(1,),
@@ -215,6 +221,11 @@ class AMP(PPO):
     def process_dataset(self, dataset):
         discriminator_keys = list(self.model._discriminator.in_keys)
         stored_keys = discriminator_keys + ([self._region_key] if self._region_key is not None else [])
+        if self._disc_mask_key is not None:
+            if self._disc_mask_key not in dataset:
+                raise KeyError(f"amp_parameters.discriminator_mask_key {self._disc_mask_key!r} is not in the experience buffer: add an "
+                               f"observation component of that name to the env config (observation_components) and to model.in_keys")
+            stored_keys += [k for k in [self._disc_mask_key] if k not in stored_keys]
 
         num_samples = dataset[discriminator_keys[0]].shape[0]
 
@@ -236,6 +247,9 @@ class AMP(PPO):
         if self._region_key is not None:
             discriminator_training_data_dict["region_w_current"] = dataset[self._region_key][:, 0]
             discriminator_training_data_dict["region_w_stored"] = replay_disc_obs[self._region_key][:, 0]
+        if self._disc_mask_key is not None:                        # names without agent_ / replay_ / expert_ (see discriminator_step)
+            discriminator_training_data_dict["disc_mask_current"] = self.flat_mask(dataset[self._disc_mask_key], self._disc_mask_key)
+            discriminator_training_data_dict["disc_mask_stored"] = self.flat_mask(replay_disc_obs[self._disc_mask_key], self._disc_mask_key)
 
         dataset.update(discriminator_training_data_dict)
 
@@ -246,6 +260,15 @@ class AMP(PPO):
         self.update_disc_replay_buffer(disc_data_dict)
 
         return super().process_dataset(dataset)
+
+    @staticmethod
+    def flat_mask(mask: Tensor, key: str) -> Tensor:
+        """[N] or [N, 1] -> float [N]."""
+        if mask.dim() == 2 and mask.shape[1] == 1:
+            mask = mask[:, 0]
+        if mask.dim() != 1:
+            raise ValueError(f"discriminator_mask_key {key!r}: shape {tuple(mask.shape)}, expected [N] or [N, 1]")
+        return mask.float()
 
     def get_expert_disc_obs(self, num_samples: int):
         """Build expert observations from motion library for discriminator training.
@@ -266,8 +289,14 @@ class AMP(PPO):
         The agent injects motion_lib, motion_ids, motion_times, and dt parameters
         at runtime since these are not available in EnvContext.
         """
-        motion_ids = self.motion_manager.sample_n_motion_ids(num_samples)
-        motion_times = self.motion_manager.sample_time(motion_ids)
+        min_speed = float(getattr(self.config.amp_parameters, "expert_min_speed", 0.0))
+        if min_speed > 0:
+            if self._expert_speed_sampler is None:
+                self._expert_speed_sampler = ExpertSpeedSampler(self.motion_lib, self.motion_manager, min_speed)
+            motion_ids, motion_times = self._expert_speed_sampler.sample(num_samples)
+        else:
+            motion_ids = self.motion_manager.sample_n_motion_ids(num_samples)
+            motion_times = self.motion_manager.sample_time(motion_ids)
 
         ref_obs_components = self.config.reference_obs_components or {}
         
@@ -357,15 +386,20 @@ class AMP(PPO):
         self.experience_buffer.update_data("next_disc_value", step, next_disc_value)
 
         if self._region_key is not None:
-            amp_rewards = self.region_style_reward(amp_rewards, next_obs_td[self._region_key])
+            amp_rewards = self.region_style_reward(
+                amp_rewards, next_obs_td[self._region_key],
+                None if self._disc_mask_key is None else self.flat_mask(next_obs_td[self._disc_mask_key], self._disc_mask_key))
         if self.config.normalize_rewards:
             self.running_amp_reward_norm.record_reward(amp_rewards, terminated)
         self.experience_buffer.update_data("amp_rewards", step, amp_rewards)
 
-    def region_style_reward(self, reward: Tensor, region: Tensor) -> Tensor:
-        """gate * (w r + (1 - w) m); see AMPParametersConfig.region_weight_key."""
+    def region_style_reward(self, reward: Tensor, region: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+        """gate * (w r + (1 - w) m); see AMPParametersConfig.region_weight_key. mask (discriminator_mask_key): m takes the samples with
+        mask > 0.5 only, because the discriminator is not trained on the others (a standing command has w = 1)."""
         w, gate = region[:, 0], region[:, 1]
         known = (w >= 0.5).float()
+        if mask is not None:
+            known = known * (mask > 0.5).float()
         mean = (reward * known).sum() / known.sum().clamp_min(1.0)
         if self._region_mean is None:
             self._region_mean = torch.where(known.sum() > 0, mean, reward.mean())
@@ -606,6 +640,16 @@ class AMP(PPO):
                 ]
                 expert_obs[key.replace("expert_", "")].requires_grad_(True)
 
+        # discriminator_mask_key: only the valid agent / replay samples go on (before any forward pass, which updates the normaliser)
+        mask_key = getattr(self.config.amp_parameters, "discriminator_mask_key", None)
+        agent_on = replay_on = agent_off_obs = None
+        if mask_key is not None:
+            agent_on = batch_dict["disc_mask_current"][:discriminator_batch_size] > 0.5
+            replay_on = batch_dict["disc_mask_stored"][:discriminator_batch_size] > 0.5
+            agent_off_obs = {k: v[~agent_on] for k, v in agent_obs.items()}
+            agent_obs = {k: v[agent_on] for k, v in agent_obs.items()}
+            replay_obs = {k: v[replay_on] for k, v in replay_obs.items()}
+
         if self.config.amp_parameters.conditional_discriminator:
             negative_expert_obs = self.produce_negative_expert_obs(batch_dict)
 
@@ -620,17 +664,14 @@ class AMP(PPO):
             if "norm_" in key:
                 expert_norm_obs.append(expert_obs_td[key])
 
-        agent_obs_td = TensorDict(
-            agent_obs, batch_size=discriminator_batch_size
-        )
-        agent_obs_td = self.discriminator(agent_obs_td)
-        agent_logits = agent_obs_td[self.discriminator.config.out_keys[0]]
+        def logits_of(obs):
+            n = next(iter(obs.values())).shape[0]
+            if n == 0:                                             # every sample masked: no forward pass (the normaliser would get NaN)
+                return expert_logits.new_zeros((0, *expert_logits.shape[1:]))
+            return self.discriminator(TensorDict(obs, batch_size=n))[self.discriminator.config.out_keys[0]]
 
-        replay_obs_td = TensorDict(
-            replay_obs, batch_size=discriminator_batch_size
-        )
-        replay_obs_td = self.discriminator(replay_obs_td)
-        replay_logits = replay_obs_td[self.discriminator.config.out_keys[0]]
+        agent_logits = logits_of(agent_obs)
+        replay_logits = logits_of(replay_obs)
 
         if self.config.amp_parameters.conditional_discriminator:
             negative_expert_obs_td = TensorDict(
@@ -653,15 +694,16 @@ class AMP(PPO):
             pos_fn = lambda d: -torch.nn.functional.logsigmoid(d)
             neg_fn = torch.nn.functional.softplus
         expert_loss = pos_fn(expert_logits).mean()
+        avg = lambda x: x.mean() if x.numel() else x.sum()         # 0 instead of NaN without a valid sample (discriminator_mask_key)
         if self._region_key is not None:
-            def weighted(logits, w):
-                w = w[: logits.shape[0]]
+            def weighted(logits, w, on):
+                w = w[: logits.shape[0]] if on is None else w[: on.shape[0]][on]
                 return (w * neg_fn(logits).flatten()).sum() / w.sum().clamp_min(1e-6)
-            unlabeled_loss = weighted(agent_logits, batch_dict["region_w_current"])
-            replay_loss = weighted(replay_logits, batch_dict["region_w_stored"])
+            unlabeled_loss = weighted(agent_logits, batch_dict["region_w_current"], agent_on)
+            replay_loss = weighted(replay_logits, batch_dict["region_w_stored"], replay_on)
         else:
-            unlabeled_loss = neg_fn(agent_logits).mean()
-            replay_loss = neg_fn(replay_logits).mean()
+            unlabeled_loss = avg(neg_fn(agent_logits))
+            replay_loss = avg(neg_fn(replay_logits))
         if self.config.amp_parameters.conditional_discriminator:
             neg_loss = neg_fn(negative_expert_logits).mean()
 
@@ -712,8 +754,8 @@ class AMP(PPO):
 
         with torch.no_grad():
             pos_acc = self.compute_pos_acc(expert_logits)
-            agent_acc = self.compute_neg_acc(agent_logits)
-            replay_acc = self.compute_neg_acc(replay_logits)
+            agent_acc = self.compute_neg_acc(agent_logits) if agent_logits.numel() else avg(agent_logits)
+            replay_acc = self.compute_neg_acc(replay_logits) if replay_logits.numel() else avg(replay_logits)
             neg_acc = 0.5 * (agent_acc + replay_acc)
 
             log_dict = {
@@ -730,14 +772,16 @@ class AMP(PPO):
                 "discriminator/l2_total": total.detach(),
                 "discriminator/l2_loss": weight_decay_loss.detach(),
                 "discriminator/expert_logit_mean": expert_logits.detach().mean(),
-                "discriminator/agent_logit_mean": agent_logits.detach().mean(),
-                "discriminator/replay_logit_mean": replay_logits.detach().mean(),
+                "discriminator/agent_logit_mean": avg(agent_logits.detach()),
+                "discriminator/replay_logit_mean": avg(replay_logits.detach()),
             }
             if self._disc_loss == "lsgan":                       # reward scale of the samples just judged, r in [0, 1]
-                log_dict["discriminator/agent_reward_mean"] = self.discriminator.compute_disc_reward(
-                    agent_logits.detach(), loss_type="lsgan").mean()
+                log_dict["discriminator/agent_reward_mean"] = avg(self.discriminator.compute_disc_reward(
+                    agent_logits.detach(), loss_type="lsgan"))
                 log_dict["discriminator/expert_reward_mean"] = self.discriminator.compute_disc_reward(
                     expert_logits.detach(), loss_type="lsgan").mean()
+            if mask_key is not None:
+                log_dict.update(self.masked_group_log(agent_logits.detach(), agent_off_obs))
             if self.config.amp_parameters.conditional_discriminator:
                 log_dict["discriminator/negative_expert_logit_mean"] = (
                     negative_expert_logits.detach().mean()
@@ -758,6 +802,29 @@ class AMP(PPO):
     # -----------------------------
     # Discriminator Metrics and Utility
     # -----------------------------
+    @torch.no_grad()
+    def masked_group_log(self, walk_logits: Tensor, stand_obs: Dict[str, Tensor]) -> Dict[str, Tensor]:
+        """discriminator_mask_key, log only: accuracy / logit of the agent samples used (walk) and left out (stand), and the style reward of
+        the used ones. The left-out samples get a forward pass in eval mode, so the normaliser does not move. A group without a
+        sample gives no key (the epoch mean then runs over the other minibatches)."""
+        out = {}
+        if walk_logits.numel():
+            out["discriminator/agent_acc_walk"] = self.compute_neg_acc(walk_logits)
+            out["discriminator/agent_logit_walk"] = walk_logits.mean()
+            out["discriminator/agent_reward_walk"] = self.discriminator.compute_disc_reward(walk_logits, loss_type=self._disc_loss).mean()
+        n = next(iter(stand_obs.values())).shape[0]
+        if n:
+            modes = [(m, m.training) for m in self.discriminator.modules()]        # per module: the Fabric wrapper's own flag can differ
+            self.discriminator.eval()
+            try:
+                logits = self.discriminator(TensorDict(stand_obs, batch_size=n))[self.discriminator.config.out_keys[0]]
+            finally:
+                for m, training in modes:
+                    m.training = training
+            out["discriminator/agent_acc_stand"] = self.compute_neg_acc(logits)
+            out["discriminator/agent_logit_stand"] = logits.mean()
+        return out
+
     @staticmethod
     def compute_pos_acc(positive_logit: Tensor) -> Tensor:
         return (positive_logit > 0).float().mean()

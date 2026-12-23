@@ -1,4 +1,7 @@
-"""2026-12-23 (same file): gv2t_kneefix_amp40_r1 (AMP40) = kneefix_amp20 with task / AMP 0.6 / 0.4; gv2t_kneefix_amp40_kl3_r1 (KL3) = amp40 with knee_landing_focus 3.0.
+"""2026-12-23 (same file): gv2t_kneefix_amp40_walkdisc_r1 (WALKDISC) = amp40 with amp_parameters.discriminator_mask_key amp_walk_mask and expert_min_speed 0.3
+(counts as AMP40 in every other check). Its whole config is compared with amp40's: anything else that differs is refused. The two options are refused in
+every other recipe.
+2026-12-23 (same file): gv2t_kneefix_amp40_r1 (AMP40) = kneefix_amp20 with task / AMP 0.6 / 0.4; gv2t_kneefix_amp40_kl3_r1 (KL3) = amp40 with knee_landing_focus 3.0.
 Both count as AMP20 (= the kneefix recipes with a balanced, masked AMP and a head-less fresh discriminator) in every other check.
 2026-12-22 kneefix follow-ups (same file): recipes gv2t_kneefix_r1 and gv2t_kneefix_amp20_r1 (KNEE_RECIPE; every focus3 check applies) + the VIC
 option v4_kpass_min_angle_deg {"Knee_y": 5} with a 3200-step ramp (refused in every other recipe). amp20 (AMP20) also: advantage_stream_balance on,
@@ -125,7 +128,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -158,8 +161,8 @@ v42 = json.load(open(E["HC_V42_CHECK_JSON"]))["steering"]                 # port
 norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_s", "max_pct", "foot_contact_heights", "stance_heights", "cadence_missing_grace_s", "body_mass", "v4_moment_source"}
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
-AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); KL3 = NAME.endswith("_gv2t_kneefix_amp40_kl3_r1"); AMP40 = NAME.endswith("_gv2t_kneefix_amp40_r1") or KL3; AMP20 = NAME.endswith("_gv2t_kneefix_amp20_r1") or AMP40; KNEE_RECIPE = NAME.endswith("_gv2t_kneefix_r1") or AMP20; FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE or KNEE_RECIPE                       # 12-22 focus3
-VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal", "kneefix", "kneefix_amp20", "kneefix_amp40", "kneefix_amp40_kl3")})
+AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); KL3 = NAME.endswith("_gv2t_kneefix_amp40_kl3_r1"); WALKDISC = NAME.endswith("_gv2t_kneefix_amp40_walkdisc_r1"); AMP40 = NAME.endswith("_gv2t_kneefix_amp40_r1") or KL3 or WALKDISC; AMP20 = NAME.endswith("_gv2t_kneefix_amp20_r1") or AMP40; KNEE_RECIPE = NAME.endswith("_gv2t_kneefix_r1") or AMP20; FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE or KNEE_RECIPE                       # 12-22 focus3
+VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal", "kneefix", "kneefix_amp20", "kneefix_amp40", "kneefix_amp40_kl3", "kneefix_amp40_walkdisc")})
 NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1") or FOCUS3_RECIPE; NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
 LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE; LOCAL_RECIPE = NAME.endswith(("_gv2t_all_lsganlocal_r1", "_gv2t_all_lsganlocalnv_r1")) or CHAIN_RECIPE   # 12-21 LSGAN
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
@@ -290,6 +293,22 @@ _mk = ag.amp_parameters.advantage_mask_key                                      
 if _mk != ("amp_walk_mask" if AMP20 else None) or ("amp_walk_mask" in env.observation_components) != AMP20 or ("amp_walk_mask" in ag.model.in_keys) != AMP20: raise SystemExit(f"REFUSED: advantage_mask_key {_mk} / observation / model.in_keys for {NAME}")
 if AMP20 and (env.observation_components["amp_walk_mask"].dynamic_vars["value"].name != "amp_walk_mask" or any("amp_walk_mask" in x.in_keys for x in (ag.model.actor, ag.model.critic, ag.model.discriminator, ag.model.disc_critic))): raise SystemExit("REFUSED: amp_walk_mask must be the steering mask and feed no network")
 print("advantage stream balance", ag.amp_parameters.advantage_stream_balance, "| max gain", ag.amp_parameters.advantage_balance_max_gain, "| mask", _mk)
+WD = (ag.amp_parameters.discriminator_mask_key, ag.amp_parameters.expert_min_speed)      # 12-23 walkdisc: the discriminator compares walking with walking
+if WD != (("amp_walk_mask", 0.3) if WALKDISC else (None, 0.0)): raise SystemExit(f"REFUSED: discriminator_mask_key / expert_min_speed {WD} for {NAME}")
+if WALKDISC:                                                                            # every config value and recipe constant = amp40's except the two options
+    def _leaves(x, path=""):
+        if torch.is_tensor(x) or hasattr(x, "__array_interface__"): yield path, (tuple(x.shape), str(x.dtype), hashlib.sha256(torch.as_tensor(x).detach().cpu().contiguous().numpy().tobytes()).hexdigest())
+        elif isinstance(x, dict): yield path + "{}", [str(k) for k in x]; yield from (l for k, v in x.items() for l in _leaves(v, f"{path}.{k}"))
+        elif isinstance(x, (list, tuple)): yield path + "[]", (type(x).__name__, len(x)); yield from (l for i, v in enumerate(x) for l in _leaves(v, f"{path}.{i}"))
+        elif isinstance(x, (type, type(json), type(_leaves))) or not hasattr(x, "__dict__"): yield path, f"{x.__module__}.{x.__qualname__}" if hasattr(x, "__qualname__") else repr(x)
+        else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
+    _m40 = importlib.import_module("examples.experiments.steering." + NAME.replace("_walkdisc_r1", "_r1"))
+    _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED")}
+    _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
+    _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
+    if _dif != [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed"]: raise SystemExit(f"REFUSED: walkdisc differs from {_m40.__name__} in {_dif[:20]}")
+    print("walk-only discriminator: mask", WD[0], "| expert min speed (m/s)", WD[1], f"| {len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)
 KPM = (dict(s["v4_kpass_min_angle_deg"]), s["v4_kpass_min_angle_ramp_steps"])            # 12-22 kneefix
 if KPM != (({"Knee_y": 5.0}, 3200) if KNEE_RECIPE else ({}, 0)): raise SystemExit(f"REFUSED: v4_kpass_min_angle {KPM} for {NAME}")
 if KNEE_RECIPE and not (s["v4_passive"] and s["vic_law"] == "v4"): raise SystemExit("REFUSED: kneefix needs the v4 law with v4_passive")

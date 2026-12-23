@@ -116,6 +116,20 @@ class AMPParametersConfig:
     # critic's returns are not. With advantage_stream_balance both robust scales use the samples with mask > 0.5 only.
     advantage_mask_key: Optional[str] = None
 
+    # 2026-12-23 (default None = unchanged): observation key [N] or [N, 1] in [0, 1] (e.g. "amp_walk_mask"). Agent and replay samples with a
+    # value <= 0.5 are left out of the discriminator update: no forward pass in training mode, so neither the loss nor the running
+    # observation normaliser sees them (the rollout reward pass runs in eval mode and never updates the normaliser). The value is stored
+    # in the replay buffer with its sample. With region_weight_key the region weights of the remaining samples are renormalised, and the
+    # running mean reward m takes the remaining samples only. Single process only.
+    discriminator_mask_key: Optional[str] = None
+
+    # 2026-12-23 (default 0 = unchanged): > 0 draws expert samples only from the part of each clip whose centred 0.5 s mean horizontal
+    # pelvis speed is >= this value (m/s). Clip weights are kept (0 for a clip without such a part); the time is uniform over that part.
+    expert_min_speed: float = field(
+        default=0.0,
+        metadata={"help": "Lowest centred 0.5 s mean horizontal pelvis speed (m/s) of the expert samples; 0 = every frame.", "min": 0.0}
+    )
+
     # Termination: a transition is 'bad' when its UNNORMALISED style reward (before region weighting and reward normalisation)
     # is below this value, on the scale of discriminator_loss: bce reward in [0, -log 1e-4 = 9.2], lsgan reward in [0, 1].
     # A value <= 0 never triggers (the reward is >= 0).
