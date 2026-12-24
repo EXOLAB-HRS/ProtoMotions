@@ -97,6 +97,9 @@ SITE_ENV=<env> MODE=multi RUNS="focus3 focus3ampbal" PTAG=<tag> INIT_CKPT=... IN
   Scalars `env/vic_kpass/*`. The impedance prior still sees the real k_pass.
 - KIND `kneefixamp20` (gv2t_kneefix_amp20_r1) = kneefix + balanced AMP with task 0.8 / AMP 0.2, `amp_parameters.advantage_mask_key` amp_walk_mask (no
   AMP advantage while the commanded speed is below cadence_min_speed; `adv_norm/amp_mask_mean`), fresh discriminator without the head (79 inputs).
+- KIND `kneefixamp40m2po45` (gv2t_kneefix_amp40_m2_po45_r1, 2026-12-24) = kneefixamp40kl3mom15 ("M2") with reward weight pushoff_focus 4.5 instead of
+  1.5. KIND `kneefixamp40m2po45ang30up30` = kneefixamp40m2po45 with human_angles 3.0 and upper3_focus 3.0 instead of 1.5 each. New weight steps are
+  listed in `WSTEP` of launch_gv2t.py (recipe, control recipe, weights old / new); the launcher refuses any other difference from the control.
 - KIND `kneefixamp40kl3mom15` (gv2t_kneefix_amp40_kl3_mom15_r1, 2026-12-24) = kneefixamp40kl3 with reward weight human_moments 1.5 instead of 0.5. The
   launcher refuses any other difference from kneefix_amp40_kl3.
 - KIND `kneefixamp40mom15` (gv2t_kneefix_amp40_mom15_r1, 2026-12-24) = kneefix_amp40 with reward weight human_moments 1.5 instead of 0.5. The launcher
