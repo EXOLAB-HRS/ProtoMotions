@@ -326,7 +326,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
     _sp = [f".{c}.disc_local_obs.static_params{x}" for c in ("agent.reference_obs_components", "env.observation_components") for x in (".include_root_ang_vel", "{}")]
     _wt = [f".env.reward_components.{'knee_landing_focus' if KL3 and not KL3MOM15 else 'human_moments'}.static_params.weight"]
     if STEP: _wt = [f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]]
-    if STEP and {t: (_y[k], _x[k]) for t, k in zip(WSTEP[STEP][1], _wt)} != WSTEP[STEP][1]: raise SystemExit(f"REFUSED: weights {[(_y[k], _x[k]) for k in _wt]} for {NAME}, expected {WSTEP[STEP][1]}")
+    if STEP and {t: (float(_y[k]), float(_x[k])) for t, k in zip(WSTEP[STEP][1], _wt)} != WSTEP[STEP][1]: raise SystemExit(f"REFUSED: weights {[(_y[k], _x[k]) for k in _wt]} for {NAME}, expected {WSTEP[STEP][1]}")
     if _dif != sorted(_sp if NOANG else _wt if KL3 or MOM15 else [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:20]}")
     if KL3 or MOM15: print("reward weights changed:", {k.split(".")[3]: (_y[k], _x[k]) for k in _wt}, "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     elif NOANG: print("discriminator without the pelvis angular velocity:", f"{len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)
