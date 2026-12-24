@@ -2,6 +2,7 @@
 # gv2t follow-up fine-tunes (2026-12-21; human-plant-v2 output/261221/e02_teacher_v54_gv2_targets): job body, portable. Submit with
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
 # site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
+# 2026-12-24 KIND kneefixamp40mom15 (gv2t_kneefix_amp40_mom15_r1 = kneefixamp40 with human_moments 1.5 instead of 0.5).
 # 2026-12-24 KIND kneefixamp40nav (gv2t_kneefix_amp40_noangvel_r1 = kneefixamp40 whose discriminator does not see the pelvis angular velocity, input 73).
 # 2026-12-23 KIND kneefixamp40wd (gv2t_kneefix_amp40_walkdisc_r1 = kneefixamp40 whose discriminator sees walking only: no agent / replay sample under a
 #   standing command, expert samples at >= 0.3 m/s).
@@ -53,10 +54,10 @@ PORT0=$(( 20000 + (J % 500) * 64 + RANDOM % 32 ))                          # fal
 free_port() {   # $1 index: a port the OS reports free now (node-independent), else the fallback PORT0 + index
   local p; p=$($PY -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])" 2>/dev/null); echo ${p:-$(( PORT0 + $1 ))}; }
 res() { free -h | head -3; swapon --show --noheadings; [[ -n ${SLURM_JOB_ID:-} ]] && nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader; true; }
-recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;; lsgan|lsganlocal|lsganlocalnv) echo ${r}_all_$1_r1;; focus2chainamp) echo ${r}_focus2_chainamp_r1;; focus2chainampnoarm) echo ${r}_focus2_chainamp_noarm_r1;; focus2chainampnoarmgp20) echo ${r}_focus2_chainamp_noarm_gp20_r1;; focus2noamp) echo ${r}_focus2_noamp_r1;; focus3) echo ${r}_focus3_r1;; focus3ampbal) echo ${r}_focus3_ampbal_r1;; kneefix) echo ${r}_kneefix_r1;; kneefixamp20) echo ${r}_kneefix_amp20_r1;; kneefixamp40) echo ${r}_kneefix_amp40_r1;; kneefixamp40kl3) echo ${r}_kneefix_amp40_kl3_r1;; kneefixamp40wd) echo ${r}_kneefix_amp40_walkdisc_r1;; kneefixamp40nav) echo ${r}_kneefix_amp40_noangvel_r1;;
+recipe_of() { local r=mlp_human_model_v5_tc_walk33_v54_ft_gv2t; case $1 in all|allnoamp|allnotwist) echo ${r}_$1_r1;; lsgan|lsganlocal|lsganlocalnv) echo ${r}_all_$1_r1;; focus2chainamp) echo ${r}_focus2_chainamp_r1;; focus2chainampnoarm) echo ${r}_focus2_chainamp_noarm_r1;; focus2chainampnoarmgp20) echo ${r}_focus2_chainamp_noarm_gp20_r1;; focus2noamp) echo ${r}_focus2_noamp_r1;; focus3) echo ${r}_focus3_r1;; focus3ampbal) echo ${r}_focus3_ampbal_r1;; kneefix) echo ${r}_kneefix_r1;; kneefixamp20) echo ${r}_kneefix_amp20_r1;; kneefixamp40) echo ${r}_kneefix_amp40_r1;; kneefixamp40kl3) echo ${r}_kneefix_amp40_kl3_r1;; kneefixamp40wd) echo ${r}_kneefix_amp40_walkdisc_r1;; kneefixamp40nav) echo ${r}_kneefix_amp40_noangvel_r1;; kneefixamp40mom15) echo ${r}_kneefix_amp40_mom15_r1;;
   focus|focusns) r=${r}_focus; [[ $1 == focusns ]] && r=${r}_noshift; [[ $2 == amass ]] && r=${r}_amass; echo ${r}_r1;; *) echo "BAD_KIND_$1";; esac; }
-pack_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv|focus2chainamp|focus2chainampnoarm|focus2chainampnoarmgp20|focus3|focus3ampbal|kneefix|kneefixamp20|kneefixamp40|kneefixamp40kl3|kneefixamp40wd|kneefixamp40nav) echo amass;; focus2noamp) echo ws;; *) echo $2;; esac; }
-tag_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv|focus2chainamp|focus2chainampnoarm|focus2chainampnoarmgp20|focus2noamp|focus3|focus3ampbal|kneefix|kneefixamp20|kneefixamp40|kneefixamp40kl3|kneefixamp40wd|kneefixamp40nav) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
+pack_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv|focus2chainamp|focus2chainampnoarm|focus2chainampnoarmgp20|focus3|focus3ampbal|kneefix|kneefixamp20|kneefixamp40|kneefixamp40kl3|kneefixamp40wd|kneefixamp40nav|kneefixamp40mom15) echo amass;; focus2noamp) echo ws;; *) echo $2;; esac; }
+tag_of() { case $1 in all|allnoamp|allnotwist|lsgan|lsganlocal|lsganlocalnv|focus2chainamp|focus2chainampnoarm|focus2chainampnoarmgp20|focus2noamp|focus3|focus3ampbal|kneefix|kneefixamp20|kneefixamp40|kneefixamp40kl3|kneefixamp40wd|kneefixamp40nav|kneefixamp40mom15) echo gv2t$1;; focus|focusns) echo gv2t$1$([[ $2 == amass ]] && echo amass);; esac; }
 
 isolate() {   # $1 = run dir, $2 = process index: private caches and port so concurrent processes do not collide
   local RT=$1/runtime; mkdir -p $RT/xdg_cache $RT/inductor $RT/triton $RT/cuda_cache $RT/tmp $1/logs
@@ -72,7 +73,7 @@ check_one() {   # $1 kind, $2 pack, $3 run name, $4 log dir [, $5 seed] -> CPU c
     CUDA_VISIBLE_DEVICES= $PY $K/launch_gv2t.py check --recipe $RECIPE --seed ${5:-$SEED} --experiment ${3%-s*} --parent-run $PR --parent-ckpt $INIT_CKPT --steps $STEPS --json $4/check_$3.json > $4/check_$3.log 2>&1 \
       || { tail -5 $4/check_$3.log; die "CPU check $1 $2"; }
     echo "pm ${HEAD:0:7} $1 $2 check $RECIPE $(date -u +%FT%TZ)"
-    grep -vE "Overriding|GLFW|warnings.warn" $4/check_$3.log | grep -E "focus terms|focus3 terms|advantage stream balance|walk-only discriminator|knee passive subtraction|F5 linear|discriminator loss|disc_local_obs|AMP pack|arm / head|disc bodies" | cut -c1-600 )
+    grep -vE "Overriding|GLFW|warnings.warn" $4/check_$3.log | grep -E "focus terms|focus3 terms|advantage stream balance|walk-only discriminator|one reward weight|discriminator without|knee passive subtraction|F5 linear|discriminator loss|disc_local_obs|AMP pack|arm / head|disc bodies" | cut -c1-600 )
 }
 
 train_one() {   # $1 kind, $2 pack, $3 run name, $4 out dir, $5 seed, $6 steps, $7 envs, $8 batch, $9 log file, ${10} process index
@@ -124,7 +125,7 @@ COMBOS=("all amass" "allnoamp amass" "allnotwist amass" "lsgan amass" "lsganloca
 # focus3 kinds keep the parent's 97-input discriminator, so they are checked only on a parent that has one (the launcher refuses others);
 # CHECK_KINDS="kind ..." checks only those kinds.
 if [[ -n ${CHECK_KINDS:-} ]]; then COMBOS=(); for k in $CHECK_KINDS; do COMBOS+=("$k $(pack_of $k ws)"); done
-elif [[ $PR == *chainampnoarm* || $PR == *gv2tfocus3* || $PR == *gv2tkneefix-* ]]; then COMBOS+=("focus3 amass" "focus3ampbal amass" "kneefix amass" "kneefixamp20 amass" "kneefixamp40 amass" "kneefixamp40kl3 amass" "kneefixamp40wd amass" "kneefixamp40nav amass"); else echo "focus3 / focus3ampbal / kneefix / kneefixamp20 not checked: parent run without the 97-input discriminator"; fi
+elif [[ $PR == *chainampnoarm* || $PR == *gv2tfocus3* || $PR == *gv2tkneefix-* ]]; then COMBOS+=("focus3 amass" "focus3ampbal amass" "kneefix amass" "kneefixamp20 amass" "kneefixamp40 amass" "kneefixamp40kl3 amass" "kneefixamp40wd amass" "kneefixamp40nav amass" "kneefixamp40mom15 amass"); else echo "focus3 / focus3ampbal / kneefix / kneefixamp20 not checked: parent run without the 97-input discriminator"; fi
 if [[ $MODE == check || $MODE == smoke ]]; then
   for kv in "${COMBOS[@]}"; do set -- $kv; check_one $1 $2 ft-$PT-to-$(tag_of $1 $2)-r1-s$SEED $V || exit 3; done
   if [[ $MODE == smoke ]]; then

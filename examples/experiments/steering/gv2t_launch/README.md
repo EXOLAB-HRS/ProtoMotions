@@ -97,6 +97,8 @@ SITE_ENV=<env> MODE=multi RUNS="focus3 focus3ampbal" PTAG=<tag> INIT_CKPT=... IN
   Scalars `env/vic_kpass/*`. The impedance prior still sees the real k_pass.
 - KIND `kneefixamp20` (gv2t_kneefix_amp20_r1) = kneefix + balanced AMP with task 0.8 / AMP 0.2, `amp_parameters.advantage_mask_key` amp_walk_mask (no
   AMP advantage while the commanded speed is below cadence_min_speed; `adv_norm/amp_mask_mean`), fresh discriminator without the head (79 inputs).
+- KIND `kneefixamp40mom15` (gv2t_kneefix_amp40_mom15_r1, 2026-12-24) = kneefix_amp40 with reward weight human_moments 1.5 instead of 0.5. The launcher
+  refuses any other difference (the same comparison now also runs for `kneefixamp40kl3`, whose one change is knee_landing_focus 3.0).
 - KIND `kneefixamp40nav` (gv2t_kneefix_amp40_noangvel_r1, 2026-12-24) = kneefix_amp40 whose discriminator does not see the pelvis angular velocity
   (`include_root_ang_vel` False on the agent and the expert side, input 73 instead of 79). The launcher refuses any other difference.
 - KIND `kneefixamp40wd` (gv2t_kneefix_amp40_walkdisc_r1, 2026-12-23) = kneefix_amp40 (kneefixamp20 with task 0.6 / AMP 0.4) whose discriminator
