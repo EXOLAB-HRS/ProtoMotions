@@ -4,6 +4,7 @@
 3. names, MRO, log."""
 import glob
 import inspect
+import sys
 import types
 
 import numpy as np
@@ -108,12 +109,18 @@ def test_people_score_one_and_no_force_does_not(monkeypatch, capsys):
     L = {k: float(v) for k, v in s._log_cache.items() if "force" in k}
     assert "[v50_forcecurve] epoch 4" in capsys.readouterr().out and set(L) == {f"v50/forcecurve_{k}" for k in FC_LOG}
     assert L["v50/forcecurve_braking"] < -0.05 and L["v50/forcecurve_push"] > 0.05 and abs(L["v50/forcecurve_score"] - 1) < 1e-3
-    assert float(s._fc_acc.abs().sum()) == 0
+    assert float(s._fx_acc.abs().sum()) == 0
 
 
 def test_names_and_mro():
-    new = _assigned(human_target_force)
-    assert not (new & (_assigned(human_target_knee) | _assigned(human_target_focus3) | _assigned(human_target_steering))) - {"_log_cache"}
+    """No attribute a curve module assigns may be assigned by ANY other module of the full class chain (12-25: _fc_acc / _fc_last of
+    human_target_focus were overwritten; the first version of this test compared three modules only)."""
+    mods = {c.__module__: sys.modules[c.__module__] for c in ForceSteering.__mro__ if c is not object}
+    assert "protomotions.envs.control.human_target_focus" in mods and len(mods) > 8
+    for mine in (human_target_force, human_target_knee):
+        for name, m in mods.items():
+            if m is not mine:
+                assert not (_assigned(mine) & _assigned(m)) - {"_log_cache"}, (mine.__name__, name, _assigned(mine) & _assigned(m))
     assert ForceSteering.__mro__[1] is KneeSteering
     for meth in ("__init__", "compute_scores", "step", "epoch_log"):
         assert "super()." in inspect.getsource(ForceSteering.__dict__[meth])

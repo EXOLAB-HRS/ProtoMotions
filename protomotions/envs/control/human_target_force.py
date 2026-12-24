@@ -50,13 +50,13 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering(HumanTarg
         g = d["grf_mean"][i, :, FORE_AFT]
         if not (g[5:16].max() < 0 < g[45:56].min() and d["grf_tol"][:, FORE_AFT].min() > 0):
             raise RuntimeError("force curve targets: column 0 of grf_mean does not brake at 5-15 % and push at 45-55 % of the stride")
-        self._fc_T = {"force": t(d["grf_mean"][..., FORE_AFT]), "tol": t(d["grf_tol"][:, FORE_AFT])}
-        self._fc_acc = torch.zeros(1 + 2 * len(FC_LOG), device=dev, dtype=torch.float64)
-        self._fc_last = None
+        self._fx_T = {"force": t(d["grf_mean"][..., FORE_AFT]), "tol": t(d["grf_tol"][:, FORE_AFT])}
+        self._fx_acc = torch.zeros(1 + 2 * len(FC_LOG), device=dev, dtype=torch.float64)
+        self._fx_last = None
 
     def force_curve_z(self):
         """z of each leg's fore-aft force, [N, 2]."""
-        T, sp, v = self._fc_T, self._kc_T["speed"], self._tar_speed
+        T, sp, v = self._fx_T, self._kc_T["speed"], self._tar_speed
         x = v.clamp(max(float(sp[0]), LOW_SPEED_FLOOR), float(sp[-1]))
         i = (torch.bucketize(x, sp, right=True) - 1).clamp(0, len(sp) - 2)
         a = (x - sp[i]) / (sp[i + 1] - sp[i])
@@ -74,24 +74,24 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering(HumanTarg
         x = upper_score(z, c.force_curve_linear_mix, c.force_curve_span)
         s["force_curve"] = self.gate(x, self._valid)
         f = self._frc[..., FORE_AFT].clone()
-        self._fc_last = torch.stack([x, z.abs(), f, f], -1)
+        self._fx_last = torch.stack([x, z.abs(), f, f], -1)
         return s
 
     def step(self):
         super().step()
-        if self._fc_last is None:
+        if self._fx_last is None:
             return
         walk = (self._tar_speed >= self.config.cadence_min_speed) & (self.env.progress_buf.float() * self.env.dt >= self.walk_stats_warmup_s)
         ok = (walk[:, None] & self._valid).double()                                       # [N, 2] legs
         w = torch.stack([ok, ok] + [ok * ((self._pct >= lo) & (self._pct <= hi)) for lo, hi in FC_WINDOWS], -1)
-        x = torch.nan_to_num(self._fc_last.double(), nan=0.0, posinf=0.0, neginf=0.0)
-        self._fc_acc[0] += ok.sum()
-        self._fc_acc[1:] += torch.cat([(x * w).sum((0, 1)), w.sum((0, 1))])
+        x = torch.nan_to_num(self._fx_last.double(), nan=0.0, posinf=0.0, neginf=0.0)
+        self._fx_acc[0] += ok.sum()
+        self._fx_acc[1:] += torch.cat([(x * w).sum((0, 1)), w.sum((0, 1))])
 
     def epoch_log(self, epoch: int):
         super().epoch_log(epoch)
-        a = self._fc_acc.tolist()
-        self._fc_acc.zero_()
+        a = self._fx_acc.tolist()
+        self._fx_acc.zero_()
         if a[0] < 1:
             print(f"[v50_forcecurve] epoch {epoch} no steady walking samples", flush=True)
             return

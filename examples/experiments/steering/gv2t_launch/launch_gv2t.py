@@ -136,7 +136,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -171,7 +171,8 @@ diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
 WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),                       # 12-24 weight steps on M2: recipe -> (control, {reward term: (control's weight, new)})
          "m2_po45_ang30_up30": ("m2_po45", {"human_angles": (1.5, 3.0), "upper3_focus": (1.5, 3.0)}),
-         "m2_kc4": ("kl3_mom15", {}), "m2_po45_kc4": ("m2_po45", {}), "m2_kc4_fx4": ("m2_kc4", {}), "m2_po45_kc4_fx4": ("m2_po45_kc4", {})}
+         "m2_kc4": ("kl3_mom15", {}), "m2_po45_kc4": ("m2_po45", {}), "m2_kc4_fx4": ("m2_kc4", {}), "m2_po45_kc4_fx4": ("m2_po45_kc4", {}),
+         "m2_kc4_fx4_mom30_up30_th18": ("m2_kc4_fx4", {"human_moments": (1.5, 3.0), "thorax_focus": (0.6, 1.8), "upper3_focus": (1.5, 3.0)})}
 NEWTERM = {"m2_kc4": {"knee_curve": 4.0}, "m2_po45_kc4": {"knee_curve": 4.0}, "m2_kc4_fx4": {"force_curve": 4.0}, "m2_po45_kc4_fx4": {"force_curve": 4.0}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
 _ws = NAME.split("_gv2t_kneefix_amp40_")[-1][:-len("_r1")]; STEP = _ws if _ws in WSTEP else None
 SW, KCW, _k = {}, {}, STEP                                                                         # weights that differ from M2's, over the whole chain of steps
