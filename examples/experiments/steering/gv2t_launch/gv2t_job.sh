@@ -76,7 +76,7 @@ check_one() {   # $1 kind, $2 pack, $3 run name, $4 log dir [, $5 seed] -> CPU c
     CUDA_VISIBLE_DEVICES= $PY $K/launch_gv2t.py check --recipe $RECIPE --seed ${5:-$SEED} --experiment ${3%-s*} --parent-run $PR --parent-ckpt $INIT_CKPT --steps $STEPS --json $4/check_$3.json > $4/check_$3.log 2>&1 \
       || { tail -5 $4/check_$3.log; die "CPU check $1 $2"; }
     echo "pm ${HEAD:0:7} $1 $2 check $RECIPE $(date -u +%FT%TZ)"
-    grep -vE "Overriding|GLFW|warnings.warn" $4/check_$3.log | grep -E "focus terms|focus3 terms|advantage stream balance|walk-only discriminator|one reward weight|discriminator without|knee passive subtraction|F5 linear|discriminator loss|disc_local_obs|AMP pack|arm / head|disc bodies" | cut -c1-600 )
+    grep -vE "Overriding|GLFW|warnings.warn" $4/check_$3.log | grep -E "focus terms|focus3 terms|advantage stream balance|walk-only discriminator|reward weights changed|discriminator without|knee passive subtraction|F5 linear|discriminator loss|disc_local_obs|AMP pack|arm / head|disc bodies" | cut -c1-600 )
 }
 
 train_one() {   # $1 kind, $2 pack, $3 run name, $4 out dir, $5 seed, $6 steps, $7 envs, $8 batch, $9 log file, ${10} process index
