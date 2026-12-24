@@ -28,16 +28,20 @@ from tensorboard.backend.event_processing import event_accumulator as ea
 S, L = sys.argv[1:3]; G = sys.argv[3] if len(sys.argv) > 3 else None; log = open(L, errors="replace").read(); bad = []
 a = ea.EventAccumulator(sorted(glob.glob(S + "/**/events.out.tfevents*", recursive=True))[-1], size_guidance={ea.SCALARS: 0}); a.Reload(); T = a.Tags()["scalars"]; v = {t: np.array([x.value for x in a.Scalars(t)]) for t in T}
 F3SCORES = [f"v50/focus3_{k}" for k in ("pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape")]
+KCR = "_kc" in __import__("os").environ.get("RECIPE", "")                               # 12-24 recipes with the knee curve term
 nan = [t for t in T if not np.isfinite(v[t]).all()]
 if nan: bad.append(f"non-finite scalars {nan[:8]}")
 import os; RC = os.environ.get("RECIPE", ""); UPL, FRL, WSL = "upper" in RC or "upfr" in RC or "gv2t" in RC, "frontal" in RC or "upfr" in RC or "gv2t" in RC, "wsref" in RC or "ws344" in RC or "gv2t" in RC   # e01: ws344 = wsref r2 terms
 SAL = "gv2t" in RC; FOC, NOS = "focus" in RC or "gv2t_kneefix" in RC or "_gv2t_all" in RC, "noshift" in RC or "_gv2t_all" in RC; KNEE, A40 = "gv2t_kneefix" in RC, "gv2t_kneefix_amp40" in RC; A20 = "gv2t_kneefix_amp20" in RC or A40; FO3, BAL = "gv2t_focus3" in RC or KNEE, "gv2t_focus3_ampbal" in RC or A20   # kit: all / allnoamp = focus + shift ramp                                    # e02: sagittal; focus follow-ups
 for line in ("[v50_speed] epoch", "[v50_gait] epoch", "[v50_posture] epoch", "[v50_sphere] epoch", "[reward_curriculum] epoch") + (("[v50_upper] epoch",) if UPL else ()) + (("[v50_frontal] epoch",) if FRL else ()) + (("[v50_wspose] epoch", "[v50_wsgroup] epoch", "[v50_wsdof] epoch") if WSL else ()) + (("[v50_sagittal] epoch",) if SAL else ()) + (("[v50_focus] epoch",) if FOC else ()) + (("[v50_focus3] epoch",) if FO3 else ()):
     n = log.count(line); print(f"{line!r}: {n} lines; last: " + (re.findall(re.escape(line) + r".*", log) or ["-"])[-1][:420]); bad += [] if n else [f"missing {line}"]
+if KCR:
+    n = log.count("[v50_kneecurve] epoch"); print("[v50_kneecurve]:", (re.findall(r"\[v50_kneecurve\].*", log) or ["-"])[-1][:300]); bad += [] if n else ["missing [v50_kneecurve]"]
+    bad += [f"missing v50/kneecurve_{k}" for k in ("score", "absz_angle", "absz_moment", "loading_angle", "loading_moment") if not any(f"v50/kneecurve_{k}" in t for t in T)]
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
 need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else []) + (["upper2_focus", "pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape"] if FO3 else [])
-for n in need:
+for n in need + (["knee_curve"] if KCR else []):
     k = f"env/raw_r/{n}_mean"
     if k in v: print(f"  raw {n:24s} first {v[k][0]:.3f} last {v[k][-1]:.3f}")
     else: bad.append(f"missing {k}")

@@ -170,10 +170,13 @@ norm = lambda x: json.loads(json.dumps(x)); same_not = {"_target_", "max_stride_
 diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and v42[k] != norm(s[k])}
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
 WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),                       # 12-24 weight steps on M2: recipe -> (control, {reward term: (control's weight, new)})
-         "m2_po45_ang30_up30": ("m2_po45", {"human_angles": (1.5, 3.0), "upper3_focus": (1.5, 3.0)})}
+         "m2_po45_ang30_up30": ("m2_po45", {"human_angles": (1.5, 3.0), "upper3_focus": (1.5, 3.0)}),
+         "m2_kc4": ("kl3_mom15", {})}
+NEWTERM = {"m2_kc4": {"knee_curve": 4.0}}                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
 _ws = NAME.split("_gv2t_kneefix_amp40_")[-1][:-len("_r1")]; STEP = _ws if _ws in WSTEP else None
-SW, _k = {}, STEP                                                                         # weights that differ from M2's, over the whole chain of steps
-while _k in WSTEP: SW, _k = {**{t: n for t, (_, n) in WSTEP[_k][1].items()}, **SW}, WSTEP[_k][0]
+SW, KCW, _k = {}, {}, STEP                                                                         # weights that differ from M2's, over the whole chain of steps
+while _k in WSTEP: SW, KCW, _k = {**{t: n for t, (_, n) in WSTEP[_k][1].items()}, **SW}, {**NEWTERM.get(_k, {}), **KCW}, WSTEP[_k][0]
+KCW = {t: SW.get(t, x) for t, x in KCW.items()}
 AMPBAL_RECIPE = NAME.endswith("_gv2t_focus3_ampbal_r1"); KL3MOM15 = NAME.endswith("_gv2t_kneefix_amp40_kl3_mom15_r1") or STEP is not None; KL3 = NAME.endswith("_gv2t_kneefix_amp40_kl3_r1") or KL3MOM15; WALKDISC = NAME.endswith("_gv2t_kneefix_amp40_walkdisc_r1"); NOANG = NAME.endswith("_gv2t_kneefix_amp40_noangvel_r1"); MOM15 = NAME.endswith("_gv2t_kneefix_amp40_mom15_r1"); AMP40 = NAME.endswith("_gv2t_kneefix_amp40_r1") or KL3 or WALKDISC or NOANG or MOM15; AMP20 = NAME.endswith("_gv2t_kneefix_amp20_r1") or AMP40; KNEE_RECIPE = NAME.endswith("_gv2t_kneefix_r1") or AMP20; FOCUS3_RECIPE = NAME.endswith("_gv2t_focus3_r1") or AMPBAL_RECIPE or KNEE_RECIPE                       # 12-22 focus3
 VIC_NAMES.update({f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering" for v in ("focus3", "focus3_ampbal", "kneefix", "kneefix_amp20", "kneefix_amp40", "kneefix_amp40_kl3", "kneefix_amp40_walkdisc", "kneefix_amp40_noangvel", "kneefix_amp40_mom15", "kneefix_amp40_kl3_mom15", *(f"kneefix_amp40_{x}" for x in WSTEP))})
 NOARM_GP20 = NAME.endswith("_gv2t_focus2_chainamp_noarm_gp20_r1") or FOCUS3_RECIPE; NOARM_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_noarm_r1") or NOARM_GP20; CHAIN_RECIPE = NAME.endswith("_gv2t_focus2_chainamp_r1") or NOARM_RECIPE; NOAMP_RECIPE = NAME.endswith("_gv2t_focus2_noamp_r1"); FOCUS2_RECIPE = CHAIN_RECIPE or NOAMP_RECIPE   # 12-22
@@ -181,7 +184,8 @@ LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or (LSGAN_RECIPE and not CHAIN_RECIPE); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
-STEER_MOD = "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
+if KCW: VIC_NAMES[NAME] = "HumanTargetWsGroupUpperFrontalSagittalFocus3KneeVicSteering"      # 12-24 knee curve term
+STEER_MOD = "human_target_knee." if KCW else "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
 if NAME not in VIC_NAMES: raise SystemExit(f"REFUSED: this VIC launcher runs {sorted(VIC_NAMES)} only")
 from protomotions.envs.control.vic_steering import VicSteeringConfig as _VC
 from protomotions.envs.control.human_target_steering import HumanTargetSteeringConfig as _HC
@@ -301,6 +305,11 @@ if FOCUS3_RECIPE:
     from protomotions.envs.control.human_target_focus3 import FOCUS3 as _F3T
     print("focus3 terms", F3W, "| features", {k: v[1] for k, v in _F3T.items()}, "| targets", E["HC_FOCUS3_TARGETS_SHA"][:16])
 elif set(F3W) & set(w) or "focus3_span" in s: raise SystemExit("REFUSED: focus3 terms outside the focus3 recipes")
+if KCW:                                                                                   # 12-24 knee curve term
+    if {k: w.get(k) for k in KCW} != KCW or not set(KCW) <= set(cur["protected_terms"]) or set(KCW) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: knee curve term {w}")
+    if (s["knee_curve_span"], s["knee_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["knee_curve"].dynamic_vars["value"].name != "ht_knee_curve": raise SystemExit("REFUSED: knee curve span / mix / value")
+    print("knee curve term", KCW, "| 0.5 K(z) + 0.5 clamp(1 - |z| / 8), knee flexion and net moment against people's curve now | targets", E["HC_V50_TARGETS_SHA"][:16])
+elif "knee_curve" in w or "knee_curve_span" in s: raise SystemExit("REFUSED: knee curve term outside its recipes")
 if (ag.amp_parameters.advantage_stream_balance, ag.amp_parameters.advantage_balance_max_gain) != (AMPBAL_RECIPE or AMP20, 200.0): raise SystemExit(f"REFUSED: advantage_stream_balance {ag.amp_parameters.advantage_stream_balance} (max gain {ag.amp_parameters.advantage_balance_max_gain}) for {NAME}")
 _mk = ag.amp_parameters.advantage_mask_key                                              # 12-22 amp20: no AMP advantage while standing
 if _mk != ("amp_walk_mask" if AMP20 else None) or ("amp_walk_mask" in env.observation_components) != AMP20 or ("amp_walk_mask" in ag.model.in_keys) != AMP20: raise SystemExit(f"REFUSED: advantage_mask_key {_mk} / observation / model.in_keys for {NAME}")
@@ -319,16 +328,24 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
     _m40 = importlib.import_module("examples.experiments.steering." + (NAME.replace(f"_{STEP}_r1", f"_{WSTEP[STEP][0]}_r1") if STEP else NAME.replace("_walkdisc_r1", "_r1").replace("_noangvel_r1", "_r1").replace("_kl3_r1", "_r1").replace("_mom15_r1", "_r1")))
     _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
-    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP")}
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN")}
     _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
     _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
     _cc = ".agent.reference_obs_components.cadence_cond.static_params"
     _sp = [f".{c}.disc_local_obs.static_params{x}" for c in ("agent.reference_obs_components", "env.observation_components") for x in (".include_root_ang_vel", "{}")]
     _wt = [f".env.reward_components.{'knee_landing_focus' if KL3 and not KL3MOM15 else 'human_moments'}.static_params.weight"]
+    if STEP in NEWTERM:                                                                   # a new term: its component, its steering class / options and its protection, nothing else
+        _st, _pt = ".env.control_components.steering", ".env.reward_curriculum.protected_terms"; _n = len(_c40["env"].reward_curriculum.protected_terms)
+        _new = {_st + "()", _st + "{}", _st + "._target_", ".env.reward_components{}", _pt + "[]", *(f"{_pt}.{_n + i}" for i in range(len(NEWTERM[STEP])))}
+        _add = [k for k in _dif if k.startswith(tuple(f".env.reward_components.{t}" for t in NEWTERM[STEP]) + (_st + ".knee_curve_",))]
+        if [k for k in _dif if k in _y and k not in _new] or [k for k in _dif if k not in _new and k not in _add] or [k for k in _add if k in _y]: raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:30]}")
+        print("reward term added:", NEWTERM[STEP], f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     if STEP: _wt = [f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]]
     if STEP and {t: (float(_y[k]), float(_x[k])) for t, k in zip(WSTEP[STEP][1], _wt)} != WSTEP[STEP][1]: raise SystemExit(f"REFUSED: weights {[(_y[k], _x[k]) for k in _wt]} for {NAME}, expected {WSTEP[STEP][1]}")
-    if _dif != sorted(_sp if NOANG else _wt if KL3 or MOM15 else [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:20]}")
-    if KL3 or MOM15: print("reward weights changed:", {k.split(".")[3]: (_y[k], _x[k]) for k in _wt}, "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
+    if STEP in NEWTERM: pass
+    elif _dif != sorted(_sp if NOANG else _wt if KL3 or MOM15 else [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:20]}")
+    if STEP in NEWTERM: pass
+    elif KL3 or MOM15: print("reward weights changed:", {k.split(".")[3]: (_y[k], _x[k]) for k in _wt}, "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     elif NOANG: print("discriminator without the pelvis angular velocity:", f"{len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)
     else: print("walk-only discriminator: mask", WD[0], "| expert min speed (m/s)", WD[1], f"| {len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)
 KPM = (dict(s["v4_kpass_min_angle_deg"]), s["v4_kpass_min_angle_ramp_steps"])            # 12-22 kneefix
