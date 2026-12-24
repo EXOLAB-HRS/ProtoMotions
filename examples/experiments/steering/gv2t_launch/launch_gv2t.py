@@ -136,7 +136,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -171,8 +171,8 @@ diff = {k: (v42[k], norm(s[k])) for k in s if k in v42 and k not in same_not and
 VIC_NAMES = {f"mlp_human_model_v5_tc_walk33_v54_ft_gv2t_{v}_r1": "HumanTargetWsGroupUpperFrontalSagittalFocusVicSteering" for v in ("focus", "focus_amass", "focus_noshift", "focus_noshift_amass", "all", "allnoamp", "allnotwist", "all_lsgan", "all_lsganlocal", "all_lsganlocalnv", "focus2_chainamp", "focus2_chainamp_noarm", "focus2_chainamp_noarm_gp20", "focus2_noamp")}   # portable launcher: follow-ups only
 WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),                       # 12-24 weight steps on M2: recipe -> (control, {reward term: (control's weight, new)})
          "m2_po45_ang30_up30": ("m2_po45", {"human_angles": (1.5, 3.0), "upper3_focus": (1.5, 3.0)}),
-         "m2_kc4": ("kl3_mom15", {})}
-NEWTERM = {"m2_kc4": {"knee_curve": 4.0}}                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
+         "m2_kc4": ("kl3_mom15", {}), "m2_po45_kc4": ("m2_po45", {}), "m2_kc4_fx4": ("m2_kc4", {}), "m2_po45_kc4_fx4": ("m2_po45_kc4", {})}
+NEWTERM = {"m2_kc4": {"knee_curve": 4.0}, "m2_po45_kc4": {"knee_curve": 4.0}, "m2_kc4_fx4": {"force_curve": 4.0}, "m2_po45_kc4_fx4": {"force_curve": 4.0}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
 _ws = NAME.split("_gv2t_kneefix_amp40_")[-1][:-len("_r1")]; STEP = _ws if _ws in WSTEP else None
 SW, KCW, _k = {}, {}, STEP                                                                         # weights that differ from M2's, over the whole chain of steps
 while _k in WSTEP: SW, KCW, _k = {**{t: n for t, (_, n) in WSTEP[_k][1].items()}, **SW}, {**NEWTERM.get(_k, {}), **KCW}, WSTEP[_k][0]
@@ -184,8 +184,8 @@ LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or (LSGAN_RECIPE and not CHAIN_RECIPE); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
-if KCW: VIC_NAMES[NAME] = "HumanTargetWsGroupUpperFrontalSagittalFocus3KneeVicSteering"      # 12-24 knee curve term
-STEER_MOD = "human_target_knee." if KCW else "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
+if KCW: VIC_NAMES[NAME] = f"HumanTargetWsGroupUpperFrontalSagittalFocus3Knee{'Force' if 'force_curve' in KCW else ''}VicSteering"      # 12-24 knee curve term, 12-25 + force curve term
+STEER_MOD = "human_target_force." if "force_curve" in KCW else "human_target_knee." if KCW else "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
 if NAME not in VIC_NAMES: raise SystemExit(f"REFUSED: this VIC launcher runs {sorted(VIC_NAMES)} only")
 from protomotions.envs.control.vic_steering import VicSteeringConfig as _VC
 from protomotions.envs.control.human_target_steering import HumanTargetSteeringConfig as _HC
@@ -308,8 +308,10 @@ elif set(F3W) & set(w) or "focus3_span" in s: raise SystemExit("REFUSED: focus3 
 if KCW:                                                                                   # 12-24 knee curve term
     if {k: w.get(k) for k in KCW} != KCW or not set(KCW) <= set(cur["protected_terms"]) or set(KCW) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: knee curve term {w}")
     if (s["knee_curve_span"], s["knee_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["knee_curve"].dynamic_vars["value"].name != "ht_knee_curve": raise SystemExit("REFUSED: knee curve span / mix / value")
-    print("knee curve term", KCW, "| 0.5 K(z) + 0.5 clamp(1 - |z| / 8), knee flexion and net moment against people's curve now | targets", E["HC_V50_TARGETS_SHA"][:16])
+    if "force_curve" in KCW and ((s["force_curve_span"], s["force_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["force_curve"].dynamic_vars["value"].name != "ht_force_curve"): raise SystemExit("REFUSED: force curve span / mix / value")
+    print("curve terms", KCW, "| 0.5 K(z) + 0.5 clamp(1 - |z| / 8); knee_curve: knee flexion and net moment, force_curve: fore-aft ground force, against people's curve now | targets", E["HC_V50_TARGETS_SHA"][:16])
 elif "knee_curve" in w or "knee_curve_span" in s: raise SystemExit("REFUSED: knee curve term outside its recipes")
+if "force_curve" not in KCW and ("force_curve" in w or "force_curve_span" in s): raise SystemExit("REFUSED: force curve term outside its recipes")
 if (ag.amp_parameters.advantage_stream_balance, ag.amp_parameters.advantage_balance_max_gain) != (AMPBAL_RECIPE or AMP20, 200.0): raise SystemExit(f"REFUSED: advantage_stream_balance {ag.amp_parameters.advantage_stream_balance} (max gain {ag.amp_parameters.advantage_balance_max_gain}) for {NAME}")
 _mk = ag.amp_parameters.advantage_mask_key                                              # 12-22 amp20: no AMP advantage while standing
 if _mk != ("amp_walk_mask" if AMP20 else None) or ("amp_walk_mask" in env.observation_components) != AMP20 or ("amp_walk_mask" in ag.model.in_keys) != AMP20: raise SystemExit(f"REFUSED: advantage_mask_key {_mk} / observation / model.in_keys for {NAME}")
@@ -328,7 +330,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
     _m40 = importlib.import_module("examples.experiments.steering." + (NAME.replace(f"_{STEP}_r1", f"_{WSTEP[STEP][0]}_r1") if STEP else NAME.replace("_walkdisc_r1", "_r1").replace("_noangvel_r1", "_r1").replace("_kl3_r1", "_r1").replace("_mom15_r1", "_r1")))
     _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
-    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN")}
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN")}
     _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
     _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
     _cc = ".agent.reference_obs_components.cadence_cond.static_params"
@@ -337,7 +339,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
     if STEP in NEWTERM:                                                                   # a new term: its component, its steering class / options and its protection, nothing else
         _st, _pt = ".env.control_components.steering", ".env.reward_curriculum.protected_terms"; _n = len(_c40["env"].reward_curriculum.protected_terms)
         _new = {_st + "()", _st + "{}", _st + "._target_", ".env.reward_components{}", _pt + "[]", *(f"{_pt}.{_n + i}" for i in range(len(NEWTERM[STEP])))}
-        _add = [k for k in _dif if k.startswith(tuple(f".env.reward_components.{t}" for t in NEWTERM[STEP]) + (_st + ".knee_curve_",))]
+        _add = [k for k in _dif if k.startswith(tuple(f".env.reward_components.{t}" for t in NEWTERM[STEP]) + tuple(f"{_st}.{t}_" for t in NEWTERM[STEP]))]
         if [k for k in _dif if k in _y and k not in _new] or [k for k in _dif if k not in _new and k not in _add] or [k for k in _add if k in _y]: raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:30]}")
         print("reward term added:", NEWTERM[STEP], f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     if STEP: _wt = [f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]]
