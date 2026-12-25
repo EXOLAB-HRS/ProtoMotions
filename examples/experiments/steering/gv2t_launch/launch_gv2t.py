@@ -356,7 +356,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         print("reward term added:", NEWTERM[STEP], f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     if STEP: _wt = [f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]]
     if STEP and {t: (float(_y[k]), float(_x[k])) for t, k in zip(WSTEP[STEP][1], _wt)} != WSTEP[STEP][1]: raise SystemExit(f"REFUSED: weights {[(_y[k], _x[k]) for k in _wt]} for {NAME}, expected {WSTEP[STEP][1]}")
-    if STEP in NEWOPT and ({k: (_y.get(k), _x.get(k)) for k in _dif} != NEWOPT[STEP]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {[(k, _y.get(k), _x.get(k)) for k in _dif[:20]]}, expected {NEWOPT[STEP]}")
+    if STEP in NEWOPT and ({k: (_y.get(k), _x.get(k)) for k in _dif} != {k: tuple(map(repr, v)) for k, v in NEWOPT[STEP].items()}): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {[(k, _y.get(k), _x.get(k)) for k in _dif[:20]]}, expected {NEWOPT[STEP]}")
     if STEP in NEWTERM or STEP in NEWOPT: pass
     elif _dif != sorted(_sp if NOANG else _wt if KL3 or MOM15 else [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:20]}")
     if STEP in NEWOPT: print("start options changed:", NEWOPT[STEP], "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
