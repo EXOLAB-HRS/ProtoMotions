@@ -176,13 +176,13 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          "m2_kc4_fx4_mom30_up30_th18_tc4": ("m2_kc4_fx4_mom30_up30_th18", {}), "m2_kc4_fx4_mom30_up30_th18_ac4": ("m2_kc4_fx4_mom30_up30_th18", {}),
          "m2_kc4_fx4_mom30_up30_th18_tc4_ac4": ("m2_kc4_fx4_mom30_up30_th18_tc4", {}), "m2_kc4_fx4_mom30_up30_th18_tc2": ("m2_kc4_fx4_mom30_up30_th18", {}),
          "m2_kc4_fx4_mom30_up30_th18_hd": ("m2_kc4_fx4_mom30_up30_th18", {}), "m2_kc4_fx4_mom30_up30_th18_hd_ss20": ("m2_kc4_fx4_mom30_up30_th18_hd", {}), "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": ("m2_kc4_fx4_mom30_up30_th18_hd_ss20", {}),
-         **{f"m2_kc4_fx4_mom30_up30_th18_{x}_tsw": (f"m2_kc4_fx4_mom30_up30_th18_{x}", {"thorax_focus": (1.8, 0.0), "upper3_focus": (3.0, 1.5)}) for x in ("hd", "hd_ss20_sq")}}   # 12-26 round 6: thorax curve instead of the thorax range terms, same sum
+         **{f"m2_kc4_fx4_mom30_up30_th18_{x}_tsw": (f"m2_kc4_fx4_mom30_up30_th18_{x}", {"thorax_focus": (1.8, 0.1), "upper3_focus": (3.0, 1.5)}) for x in ("hd", "hd_ss20_sq")}}   # 12-26 round 6: thorax curve instead of the thorax range terms, same sum
 NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")},
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": {".env.control_components.steering.force_curve_stand_score": (False, True)}}
 NEWTERM = {"m2_kc4": {"knee_curve": 4.0}, "m2_po45_kc4": {"knee_curve": 4.0}, "m2_kc4_fx4": {"force_curve": 4.0}, "m2_po45_kc4_fx4": {"force_curve": 4.0}, "m2_kc4_fx4_mom30_up30_th18_tc4": {"thorax_curve": 4.0},
            "m2_kc4_fx4_mom30_up30_th18_ac4": {"ankle_curve": 4.0}, "m2_kc4_fx4_mom30_up30_th18_tc4_ac4": {"ankle_curve": 4.0},
-           "m2_kc4_fx4_mom30_up30_th18_tc2": {"thorax_curve": 2.0}, "m2_kc4_fx4_mom30_up30_th18_hd_tsw": {"thorax_curve": 3.3}, "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw": {"thorax_curve": 3.3}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
+           "m2_kc4_fx4_mom30_up30_th18_tc2": {"thorax_curve": 2.0}, "m2_kc4_fx4_mom30_up30_th18_hd_tsw": {"thorax_curve": 3.2}, "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw": {"thorax_curve": 3.2}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
 _ws = NAME.split("_gv2t_kneefix_amp40_")[-1][:-len("_r1")]; STEP = _ws if _ws in WSTEP else None
 SW, KCW, _k = {}, {}, STEP                                                                         # weights that differ from M2's, over the whole chain of steps
 while _k in WSTEP: SW, KCW, _k = {**{t: n for t, (_, n) in WSTEP[_k][1].items()}, **SW}, {**NEWTERM.get(_k, {}), **KCW}, WSTEP[_k][0]

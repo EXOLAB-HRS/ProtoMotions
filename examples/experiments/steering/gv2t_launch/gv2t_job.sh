@@ -2,7 +2,7 @@
 # gv2t follow-up fine-tunes (2026-12-21; human-plant-v2 output/261221/e02_teacher_v54_gv2_targets): job body, portable. Submit with
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
 # site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
-# 2026-12-26 KIND kneefixamp40m2kc4fx4mom30up30th18hdtsw | ...hdss20sqtsw (= ...hd | ...hdss20sq with thorax_curve 3.3 instead of thorax_focus 1.8 and half of upper3_focus; same weight sum)
+# 2026-12-26 KIND kneefixamp40m2kc4fx4mom30up30th18hdtsw | ...hdss20sqtsw (= ...hd | ...hdss20sq with thorax_curve 3.2 instead of thorax_focus (1.8 -> 0.1) and half of upper3_focus; same weight sum)
 # 2026-12-26 KIND kneefixamp40m2kc4fx4mom30up30th18hd (C2, start heading option) and ...hdss20 (+ 20 % quiet standing starts) and ...hdss20sq (+ force_curve scores quiet standing under a stand command)
 # 2026-12-25 KIND kneefixamp40m2kc4fx4mom30up30th18tc2 (= kneefixamp40m2kc4fx4mom30up30th18tc4 with thorax_curve weight 2.0 instead of 4.0).
 # 2026-12-25 KIND kneefixamp40m2kc4fx4mom30up30th18ac4 (= kneefixamp40m2kc4fx4mom30up30th18 + the new term ankle_curve, weight 4.0: ankle angle and net
