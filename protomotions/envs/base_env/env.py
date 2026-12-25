@@ -58,10 +58,12 @@ Key Features:
 """
 
 from functools import cached_property
+import math
 from typing import Any, Dict, Optional, TYPE_CHECKING, Tuple
 
 import torch
 from torch import Tensor
+from protomotions.utils import rotations
 from protomotions.utils.hydra_replacement import get_class
 
 from protomotions.simulator.base_simulator.simulator import Simulator
@@ -1238,6 +1240,10 @@ class BaseEnv:
             new_states[ref_indices] = ref_states
             new_object_states[ref_indices] = ref_object_states
 
+        stand = self._draw_stand_starts(env_ids)
+        if stand is not None:
+            self._apply_stand_start(new_states, stand)
+
         if self.robot_config.reset_noise is not None:
             apply_reset_noise(
                 reset_state=new_states,
@@ -1249,6 +1255,12 @@ class BaseEnv:
         self.simulator.reset_envs(new_states, new_object_states, env_ids)
 
         default_mask = ~torch.isin(env_ids, ref_env_ids)
+        if stand is not None:
+            # no motion clip behind a standing start: its history is the start state itself
+            default_mask = default_mask | stand
+            if len(ref_env_ids) > 0:
+                keep = ~torch.isin(ref_env_ids, env_ids[stand])
+                ref_env_ids, motion_ids, motion_times = ref_env_ids[keep], motion_ids[keep], motion_times[keep]
         if self.state_history is not None:
             self._reset_state_history(
                 env_ids, default_mask, ref_env_ids, motion_ids, motion_times
@@ -1299,6 +1311,59 @@ class BaseEnv:
             self.sensory_delay.reset(env_ids, self._observation_buffer)
 
         return self.get_obs(), {}
+
+    def _draw_stand_starts(self, env_ids) -> Optional[Tensor]:
+        """EnvConfig.stand_start_prob: mask [len(env_ids)] of the envs that start in quiet standing; None when the option is off.
+
+        _stand_start_steps [num_envs] = control steps the stand command lasts in the starting episode (0 = other start); read by
+        ContinuousSteering.reset."""
+        prob = float(getattr(self.config, "stand_start_prob", 0.0) or 0.0)     # absent in old pickled configs
+        if prob <= 0.0:
+            return None
+        if getattr(self, "_stand_start_steps", None) is None:
+            self._stand_start_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+            self._stand_pose = self._load_stand_pose()
+        n = len(env_ids)
+        stand = torch.rand(n, device=self.device) < prob
+        lo, hi = self.config.stand_start_hold_s
+        steps = ((lo + (hi - lo) * torch.rand(n, device=self.device)) / self.dt).round().long().clamp(min=1)
+        self._stand_start_steps[env_ids] = torch.where(stand, steps, torch.zeros_like(steps))
+        self._n_stand_prints = getattr(self, "_n_stand_prints", 0) + 1
+        if self._n_stand_prints <= 3:
+            print(f"[stand_start] reset of {n} envs: {int(stand.sum())} start standing (share {prob}), stand command {lo}-{hi} s")
+        return stand
+
+    def _load_stand_pose(self):
+        import json
+        from pathlib import Path
+
+        import protomotions
+
+        path = Path(self.config.stand_start_pose_file)
+        if not path.is_absolute():
+            path = Path(protomotions.__file__).resolve().parent / path
+        pose = json.loads(path.read_text())
+        names = list(self.robot_config.kinematic_info.dof_names)
+        if sorted(names) != sorted(pose["dof_pos"]):
+            raise ValueError(f"stand_start_pose_file {path}: joints differ from the robot's {len(names)} DOFs")
+        return dict(dof_pos=torch.tensor([pose["dof_pos"][x] for x in names], dtype=torch.float, device=self.device),
+                    root_pitch=float(pose["root_pitch"]), root_height=float(pose["root_height"]))
+
+    def _apply_stand_start(self, states: ResetState, stand: Tensor) -> None:
+        """Overwrite the drawn rows with the standing pose at rest: the sampled place and heading stay, a small whole-body velocity is added."""
+        i = stand.nonzero(as_tuple=True)[0]
+        if len(i) == 0:
+            return
+        p, k = self._stand_pose, float(self.config.stand_start_push)
+        half = 0.5 * rotations.calc_heading(states.root_rot[i], w_last=True)
+        sy, cy, sp, cp = half.sin(), half.cos(), math.sin(0.5 * p["root_pitch"]), math.cos(0.5 * p["root_pitch"])
+        states.root_rot[i] = torch.stack([-sy * sp, cy * sp, sy * cp, cy * cp], dim=-1).to(states.root_rot.dtype)     # Rz(yaw) Ry(pitch), xyzw
+        states.root_pos[i, 2] = self.terrain.get_ground_heights(states.root_pos[i, :2]).reshape(-1).to(states.root_pos.dtype) + p["root_height"]
+        states.dof_pos[i] = p["dof_pos"].to(states.dof_pos.dtype)
+        states.dof_vel[i] = 0.0
+        states.root_ang_vel[i] = 0.0
+        states.root_vel[i] = 0.0
+        states.root_vel[i, :2] = k * (2.0 * torch.rand(len(i), 2, device=self.device, dtype=states.root_vel.dtype) - 1.0)
 
     def _get_ref_reset_envs(
         self, env_ids, force_default_mask, disable_motion_resample=False

@@ -19,7 +19,7 @@ This module defines the configuration dataclasses for environment settings,
 rewards, terminations, and observation components.
 """
 
-from typing import Optional, Dict, Any, TYPE_CHECKING
+from typing import Optional, Dict, Any, Tuple, TYPE_CHECKING
 from dataclasses import dataclass, field
 
 from protomotions.envs.obs.scene_obs import SceneObsConfig
@@ -131,6 +131,17 @@ class EnvConfig:
                           "first, so after a timeout (or an evaluation) the steering timers start from the old step count "
                           "and commands almost never change in the episode. None = on for human_model_v5_0 only."}
     )
+
+    # 2026-12-25 gv2t round 5 (default 0 = off, no random number drawn): share of the resets that start in quiet standing at rest (the pose
+    # the gait validation starts from) with the command "stand" for stand_start_hold_s, instead of a frame of the motion pack.
+    stand_start_prob: float = field(
+        default=0.0, metadata={"help": "Share of the training resets that start in the quiet-standing pose with a stand command.", "min": 0.0, "max": 1.0})
+    stand_start_pose_file: Optional[str] = field(
+        default=None, metadata={"help": "JSON with dof_pos {name: rad}, root_pitch (rad), root_height (m); a relative path starts at the protomotions package."})
+    stand_start_hold_s: Tuple[float, float] = field(
+        default=(1.0, 4.0), metadata={"help": "The stand command lasts uniformly between these times (s)."})
+    stand_start_push: float = field(
+        default=0.1, metadata={"help": "Horizontal start velocity of the whole body, uniform in +- this value per axis (m/s).", "min": 0.0})
 
     reward_curriculum: Optional[RewardCurriculumConfig] = field(
         default=None,

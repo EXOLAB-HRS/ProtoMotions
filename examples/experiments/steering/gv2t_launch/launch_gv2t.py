@@ -136,7 +136,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -174,7 +174,10 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          "m2_kc4": ("kl3_mom15", {}), "m2_po45_kc4": ("m2_po45", {}), "m2_kc4_fx4": ("m2_kc4", {}), "m2_po45_kc4_fx4": ("m2_po45_kc4", {}),
          "m2_kc4_fx4_mom30_up30_th18": ("m2_kc4_fx4", {"human_moments": (1.5, 3.0), "thorax_focus": (0.6, 1.8), "upper3_focus": (1.5, 3.0)}),
          "m2_kc4_fx4_mom30_up30_th18_tc4": ("m2_kc4_fx4_mom30_up30_th18", {}), "m2_kc4_fx4_mom30_up30_th18_ac4": ("m2_kc4_fx4_mom30_up30_th18", {}),
-         "m2_kc4_fx4_mom30_up30_th18_tc4_ac4": ("m2_kc4_fx4_mom30_up30_th18_tc4", {}), "m2_kc4_fx4_mom30_up30_th18_tc2": ("m2_kc4_fx4_mom30_up30_th18", {})}
+         "m2_kc4_fx4_mom30_up30_th18_tc4_ac4": ("m2_kc4_fx4_mom30_up30_th18_tc4", {}), "m2_kc4_fx4_mom30_up30_th18_tc2": ("m2_kc4_fx4_mom30_up30_th18", {}),
+         "m2_kc4_fx4_mom30_up30_th18_hd": ("m2_kc4_fx4_mom30_up30_th18", {}), "m2_kc4_fx4_mom30_up30_th18_hd_ss20": ("m2_kc4_fx4_mom30_up30_th18_hd", {})}
+NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
+          "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")}}
 NEWTERM = {"m2_kc4": {"knee_curve": 4.0}, "m2_po45_kc4": {"knee_curve": 4.0}, "m2_kc4_fx4": {"force_curve": 4.0}, "m2_po45_kc4_fx4": {"force_curve": 4.0}, "m2_kc4_fx4_mom30_up30_th18_tc4": {"thorax_curve": 4.0},
            "m2_kc4_fx4_mom30_up30_th18_ac4": {"ankle_curve": 4.0}, "m2_kc4_fx4_mom30_up30_th18_tc4_ac4": {"ankle_curve": 4.0},
            "m2_kc4_fx4_mom30_up30_th18_tc2": {"thorax_curve": 2.0}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
@@ -339,7 +342,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
     _m40 = importlib.import_module("examples.experiments.steering." + (NAME.replace(f"_{STEP}_r1", f"_{WSTEP[STEP][0]}_r1") if STEP else NAME.replace("_walkdisc_r1", "_r1").replace("_noangvel_r1", "_r1").replace("_kl3_r1", "_r1").replace("_mom15_r1", "_r1")))
     _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
-    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN", "THORAX_CURVE_W", "THORAX_CURVE_MIX", "THORAX_CURVE_SPAN", "ANKLE_CURVE_W", "ANKLE_CURVE_MIX", "ANKLE_CURVE_SPAN")}
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN", "THORAX_CURVE_W", "THORAX_CURVE_MIX", "THORAX_CURVE_SPAN", "ANKLE_CURVE_W", "ANKLE_CURVE_MIX", "ANKLE_CURVE_SPAN", "STAND_START_PROB", "STAND_START_POSE")}
     _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
     _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
     _cc = ".agent.reference_obs_components.cadence_cond.static_params"
@@ -353,9 +356,11 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         print("reward term added:", NEWTERM[STEP], f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     if STEP: _wt = [f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]]
     if STEP and {t: (float(_y[k]), float(_x[k])) for t, k in zip(WSTEP[STEP][1], _wt)} != WSTEP[STEP][1]: raise SystemExit(f"REFUSED: weights {[(_y[k], _x[k]) for k in _wt]} for {NAME}, expected {WSTEP[STEP][1]}")
-    if STEP in NEWTERM: pass
+    if STEP in NEWOPT and ({k: (_y.get(k), _x.get(k)) for k in _dif} != NEWOPT[STEP]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {[(k, _y.get(k), _x.get(k)) for k in _dif[:20]]}, expected {NEWOPT[STEP]}")
+    if STEP in NEWTERM or STEP in NEWOPT: pass
     elif _dif != sorted(_sp if NOANG else _wt if KL3 or MOM15 else [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:20]}")
-    if STEP in NEWTERM: pass
+    if STEP in NEWOPT: print("start options changed:", NEWOPT[STEP], "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
+    elif STEP in NEWTERM: pass
     elif KL3 or MOM15: print("reward weights changed:", {k.split(".")[3]: (_y[k], _x[k]) for k in _wt}, "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     elif NOANG: print("discriminator without the pelvis angular velocity:", f"{len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)
     else: print("walk-only discriminator: mask", WD[0], "| expert min speed (m/s)", WD[1], f"| {len(_x)} config values compared with kneefix_amp40_r1, differences", _dif)

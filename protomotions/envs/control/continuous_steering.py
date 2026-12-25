@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import math
 import torch
 from protomotions.envs.control.steering_control import SteeringControl, SteeringControlConfig
+from protomotions.utils import rotations
 
 
 @dataclass
@@ -58,6 +59,10 @@ class ContinuousSteeringConfig(SteeringControlConfig):
     # speed instead of 1 m/s, so a moving AMASS spawn with a stop goal decelerates from its own speed (r25: ~10 % of
     # starts fell within 3 s of a reset). The fixed group (mode 0) keeps its constant command.
     reset_speed_from_spawn: bool = False
+    # 2026-12-25 gv2t round 5 (default off = unchanged): on reset, the commanded travel and facing direction start at the heading of the
+    # spawned body instead of the world x axis. The AMASS walking pack faces -x in 74 % of the sampled start frames, so with the fixed +x
+    # command most episodes began with a turn of about 180 deg. Groups 0 and 1 then keep that direction, group 2 turns relative to it.
+    reset_heading_from_spawn: bool = False
 
 
 class ContinuousSteering(SteeringControl):
@@ -140,6 +145,7 @@ class ContinuousSteering(SteeringControl):
         )
         self._goal_speed = torch.ones_like(self._tar_speed)
         self._goal_heading = torch.zeros_like(self._tar_dir_theta)
+        self._home_heading = torch.zeros_like(self._tar_dir_theta)   # direction of the groups that do not turn (0 = world x axis)
         self._acceleration = torch.ones_like(self._tar_speed) * config.acceleration_min
         self._mode = torch.zeros_like(self._heading_change_steps)
         self._independent_facing = torch.zeros_like(self._heading_change_steps, dtype=torch.bool)
@@ -163,6 +169,14 @@ class ContinuousSteering(SteeringControl):
         self._tar_speed[env_ids] = 1.
         self._tar_dir_theta[env_ids] = 0.
         self._tar_dir[env_ids] = torch.tensor([1., 0.], device=env_ids.device)
+        if getattr(self.config, "reset_heading_from_spawn", False):   # absent in old pickled configs
+            yaw = rotations.calc_heading(self.env.simulator.get_root_state().root_rot[env_ids], w_last=True)
+            self._home_heading[env_ids] = yaw
+            self._tar_dir_theta[env_ids] = yaw
+            self._tar_dir[env_ids] = torch.stack((yaw.cos(), yaw.sin()), dim=-1)
+            n = self._n_heading_prints = getattr(self, "_n_heading_prints", 0) + 1
+            if n <= 3:
+                print(f"[start_heading] reset of {len(env_ids)} envs: command = body heading; {float((yaw.abs() > math.pi / 2).float().mean()):.2f} of them face away from world +x")
         self._tar_face_dir[env_ids] = self._tar_dir[env_ids]
         self._transition_steps_left[env_ids] = 0
         self._speed_transition[env_ids] = False
@@ -175,6 +189,14 @@ class ContinuousSteering(SteeringControl):
             moving = env_ids[self._mode[env_ids] != 0]
             spawn = self.env.simulator.get_root_state().root_vel[moving, :2].norm(dim=-1)
             self._tar_speed[moving] = spawn.clamp(0., self.config.tar_speed_max)
+        hold = getattr(self.env, "_stand_start_steps", None)      # EnvConfig.stand_start_prob: envs that start in quiet standing
+        if hold is not None:
+            ids = env_ids[hold[env_ids] > 0]
+            self._mode[ids] = self._mode[ids].clamp(min=1)        # the fixed-speed group cannot start at rest: ramped command instead
+            self._goal_speed[ids] = 0.
+            self._tar_speed[ids] = 0.
+            self._goal_heading[ids] = self._tar_dir_theta[ids]
+            self._heading_change_steps[ids] = self.env.progress_buf[ids] + hold[ids]   # "stand" until then, afterwards the usual resampling
         self._speed_history[env_ids] = self._tar_speed[env_ids, None]
 
     def _resample_task(self, env_ids):
@@ -202,7 +224,7 @@ class ContinuousSteering(SteeringControl):
             heading = (2 * torch.rand(n, device=device) - 1) * math.pi
         else:
             heading = self._tar_dir_theta[env_ids] + (2*torch.rand(n, device=device)-1)*c.turn_angle_max
-        self._goal_heading[env_ids] = torch.where(self._mode[env_ids] == 2, heading, 0.)
+        self._goal_heading[env_ids] = torch.where(self._mode[env_ids] == 2, heading, self._home_heading[env_ids])
         self._goal_speed[env_ids] = speed
         self._acceleration[env_ids] = c.acceleration_min + torch.rand(n, device=device)*(c.acceleration_max-c.acceleration_min)
         if self._acceleration_anchors is not None:
