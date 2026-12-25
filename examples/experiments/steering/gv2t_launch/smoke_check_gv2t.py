@@ -47,7 +47,7 @@ for t in ("thorax", "ankle"):
     n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:300])
     if bool(n) != (t in CURVES): bad.append(f"[v50_{t}curve]: {n} lines, term in the recipe: {t in CURVES}")
     bad += [f"missing v50/{t}curve_{k}" for k in CURVES.get(t, ()) if not any(f"v50/{t}curve_{k}" in x for x in T)]
-for tag, line in (("_hd", "[start_heading] reset of"), ("_ss20", "[stand_start] reset of")):                                 # 12-26 round 5 start options
+for tag, line in (("_hd", "[start_heading] reset of"), ("_ss20", "[stand_start] reset of"), ("_sq", "[v50_stand] epoch")):                                 # 12-26 round 5 start options
     print(line, (re.findall(re.escape(line) + r".*", log) or ["-"])[0][:200]); bad += [] if (line in log) == (tag in RC) else [f"{line}: in log {line in log}, option in the recipe {tag in RC}"]
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition

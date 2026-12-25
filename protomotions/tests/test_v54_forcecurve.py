@@ -127,3 +127,37 @@ def test_names_and_mro():
     c = ForceConfig()
     assert c._target_ == f"{human_target_force.__name__}.{ForceSteering.__name__}"
     assert (c.force_curve_span, c.force_curve_linear_mix, c.knee_curve_span, c.knee_curve_linear_mix) == (8.0, 0.5, 8.0, 0.5)
+
+
+@pytest.mark.skipif(not f3.have, reason="target files not on this machine")
+def test_stand_score(monkeypatch, capsys):
+    """2026-12-26 force_curve_stand_score: only a zero command that has lasted STAND_GRACE_S is scored; walking values are unchanged."""
+    monkeypatch.setattr(Focus3Steering, "compute_scores", lambda self: {}, raising=False)
+    monkeypatch.setattr(Focus3Steering, "epoch_log", lambda self, epoch: None, raising=False)
+    monkeypatch.setattr(Focus3Steering, "reset", lambda self, ids: None, raising=False)
+    rng = np.random.default_rng(13)
+    v = np.r_[rng.uniform(0.32, 1.78, 60), 0.2, np.zeros(5)]                       # walking | slow ramp | standing
+    s, _ = _stub(v, rng); w = 60; n = len(v)
+    s._log_cache = {}; s._frc[..., 2] = 0.5
+    vel = torch.zeros(n, 3); dt = 1 / 30
+    s.env = types.SimpleNamespace(dt=dt, progress_buf=torch.full((n,), 200), simulator=types.SimpleNamespace(get_root_state=lambda: types.SimpleNamespace(root_vel=vel)))
+    s._walk = s._tar_speed >= s.config.cadence_min_speed
+    off = s.compute_scores()["force_curve"]
+    assert (off[w:] == 1).all() and s._st_acc.sum() == 0                                                     # default: constant 1, nothing counted
+    s.config.force_curve_stand_score = True
+    s._frc[w + 2] = 0.0; s._frc[w + 2, 0, 2] = 1.0                                                           # one foot in the air
+    vel[w + 3, 0] = 0.1; vel[w + 4, 1] = -2.0; s._frc[w + 5, 1, 2] = 0.2; vel[:w] = 1.2
+    on = s.compute_scores()["force_curve"]
+    assert torch.equal(on[:w], off[:w]) and on[w] == 1                                                        # walking and the ramp unchanged
+    want = [1.0, 0.5, 0.5 + 0.25 * np.exp(-1) + 0.25 * 0.8, 0.5, 0.5 * 0.5 + 0.5]
+    assert np.allclose(on[w + 1:].numpy(), want, atol=1e-5)
+    s.epoch_log(3); assert "[v50_stand] epoch 3" in capsys.readouterr().out and abs(float(s._log_cache["v50/stand_foot_off"]) - 0.2) < 1e-6
+    # a stop: neutral during the grace time, then scored; a reset at rest is scored at once
+    speed = s._tar_speed.clone(); s._tar_speed[w + 2] = 0.5; s._walk[w + 2] = True; s.compute_scores()
+    s._tar_speed[:] = speed; s._walk[w + 2] = False
+    grace = round(human_target_force.STAND_GRACE_S / dt)
+    for k in range(1, grace + 2):
+        s.env.progress_buf += 1
+        assert float(s.compute_scores()["force_curve"][w + 2]) == (1.0 if k <= grace else 0.5), k
+    s._command_step[w + 2] = float(s.env.progress_buf[0]); s.env.progress_buf[w + 2] = 0; ForceSteering.reset(s, torch.tensor([w + 2]))
+    assert float(s.compute_scores()["force_curve"][w + 2]) == 0.5

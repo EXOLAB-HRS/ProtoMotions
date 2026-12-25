@@ -13,6 +13,12 @@ at 9 % -0.81 N m/kg, people -0.50). The one reward that reads this curve, ground
 
 over the whole stride (swing: target about 0), each leg; gate, speed interpolation, tolerance factors and gait percent (validator's axis, force
 sample) as knee_curve. Targets: grf_mean[..., 0] / grf_tol[:, 0] of the table ground_force reads.
+
+2026-12-26 option force_curve_stand_score (default off = unchanged). Every gated term pays 1 while the commanded speed is below cadence_min_speed,
+whatever the body does, so nothing tells the policy to stop stepping: run C2 (seed 3203, epoch 850) steps in place about 2 times per second under the
+stand command. With the option this one term pays, once the command has been zero for STAND_GRACE_S,
+  0.5 clamp(lighter foot's vertical force / (STAND_LOAD body weights), 0, 1) + 0.5 [0.5 exp(-(v / STAND_V)^2) + 0.5 clamp(1 - v / STAND_V_SPAN, 0, 1)]
+v = horizontal speed of the pelvis (m/s). Under a walking command nothing changes and the weight sum stays the same.
 """
 from dataclasses import dataclass
 import math
@@ -28,6 +34,8 @@ from protomotions.envs.control.human_target_upper import upper_score
 FORE_AFT = 0                                          # column of the forward force in grf_* and in _frc
 FC_LOG = ("score", "absz", "braking", "push")
 FC_WINDOWS = ((0.05, 0.20), (0.45, 0.58))             # gait fractions of the logged mean forces
+STAND_GRACE_S, STAND_LOAD, STAND_V, STAND_V_SPAN = 1.0, 0.4, 0.1, 0.5     # design choices: s, body weights, m/s, m/s
+STAND_LOG = ("score", "load_score", "speed", "foot_off")
 
 
 @dataclass
@@ -35,6 +43,7 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteeringConfig(Hum
     _target_: str = "protomotions.envs.control.human_target_force.HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering"
     force_curve_linear_mix: float = 0.5
     force_curve_span: float = 8.0
+    force_curve_stand_score: bool = False
 
 
 class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering(HumanTargetWsGroupUpperFrontalSagittalFocus3KneeVicSteering):
@@ -53,6 +62,26 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering(HumanTarg
         self._fx_T = {"force": t(d["grf_mean"][..., FORE_AFT]), "tol": t(d["grf_tol"][:, FORE_AFT])}
         self._fx_acc = torch.zeros(1 + 2 * len(FC_LOG), device=dev, dtype=torch.float64)
         self._fx_last = None
+        self._command_step = torch.full_like(self._tar_speed, -1e6)                       # episode step of the last non-zero command; -1e6 = none yet
+        self._st_acc = torch.zeros(1 + len(STAND_LOG), device=dev, dtype=torch.float64)
+
+    def reset(self, env_ids):
+        super().reset(env_ids)
+        if len(env_ids):
+            self._command_step[env_ids] = -1e6                                             # an episode that starts at rest under "stand" has no stop to finish
+
+    def stand_score(self):
+        """[N] score of quiet standing; 1 while the command is not zero yet or was not zero in the last STAND_GRACE_S."""
+        now = self.env.progress_buf.float()
+        self._command_step[:] = torch.where(self._tar_speed > 1e-3, now, self._command_step)
+        on = (now - self._command_step) * self.env.dt > STAND_GRACE_S
+        load = self._frc[..., 2].amin(-1)
+        v = self.env.simulator.get_root_state().root_vel[:, :2].norm(dim=-1)
+        a = (load / STAND_LOAD).clamp(0, 1)
+        x = 0.5 * a + 0.25 * torch.exp(-(v / STAND_V) ** 2) + 0.25 * (1 - v / STAND_V_SPAN).clamp(0, 1)
+        w = on.double()
+        self._st_acc += torch.stack([w.sum(), (w * x).sum(), (w * a).sum(), (w * v).sum(), (w * (load < 0.05)).sum()])
+        return torch.where(on, x, torch.ones_like(x))
 
     def force_curve_z(self):
         """z of each leg's fore-aft force, [N, 2]."""
@@ -72,7 +101,8 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering(HumanTarg
         c = self.config
         z = self.force_curve_z()
         x = upper_score(z, c.force_curve_linear_mix, c.force_curve_span)
-        s["force_curve"] = self.gate(x, self._valid)
+        stand = self.stand_score() if getattr(c, "force_curve_stand_score", False) else None     # absent in old pickled configs
+        s["force_curve"] = self.gate(x, self._valid, stand)
         f = self._frc[..., FORE_AFT].clone()
         self._fx_last = torch.stack([x, z.abs(), f, f], -1)
         return s
@@ -90,6 +120,14 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering(HumanTarg
 
     def epoch_log(self, epoch: int):
         super().epoch_log(epoch)
+        b = self._st_acc.tolist()
+        self._st_acc.zero_()
+        if b[0] >= 1:
+            m = {k: x / b[0] for k, x in zip(STAND_LOG, b[1:])}
+            for k, x in m.items():
+                self._log_cache[f"v50/stand_{k}"] = torch.tensor(x, device=self._tar_speed.device)
+            print(f"[v50_stand] epoch {epoch} score {m['score']:.3f} | lighter foot load score {m['load_score']:.3f} | pelvis speed {m['speed']:.3f} m/s | "
+                  f"share of time with a foot below 0.05 BW {m['foot_off']:.2f}", flush=True)
         a = self._fx_acc.tolist()
         self._fx_acc.zero_()
         if a[0] < 1:
