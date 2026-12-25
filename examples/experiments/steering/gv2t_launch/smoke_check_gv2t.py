@@ -42,10 +42,15 @@ if FXR:
     n = log.count("[v50_forcecurve] epoch"); print("[v50_forcecurve]:", (re.findall(r"\[v50_forcecurve\].*", log) or ["-"])[-1][:300]); bad += [] if n else ["missing [v50_forcecurve]"]
     bad += [f"missing v50/forcecurve_{k}" for k in ("score", "absz", "braking", "push") if not any(f"v50/forcecurve_{k}" in t for t in T)]
 elif "[v50_forcecurve]" in log: bad.append("[v50_forcecurve] lines in a recipe without the term")
+CURVES = {t: ks for t, tag, ks in (("thorax", "_tc4", ("score", "absz_rot", "absz_tilt")), ("ankle", "_ac4", ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle"))) if tag in RC}   # 12-25
+for t in ("thorax", "ankle"):
+    n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:300])
+    if bool(n) != (t in CURVES): bad.append(f"[v50_{t}curve]: {n} lines, term in the recipe: {t in CURVES}")
+    bad += [f"missing v50/{t}curve_{k}" for k in CURVES.get(t, ()) if not any(f"v50/{t}curve_{k}" in x for x in T)]
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
 need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else []) + (["upper2_focus", "pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape"] if FO3 else [])
-for n in need + (["knee_curve"] if KCR else []) + (["force_curve"] if FXR else []):
+for n in need + (["knee_curve"] if KCR else []) + (["force_curve"] if FXR else []) + [f"{t}_curve" for t in CURVES]:
     k = f"env/raw_r/{n}_mean"
     if k in v: print(f"  raw {n:24s} first {v[k][0]:.3f} last {v[k][-1]:.3f}")
     else: bad.append(f"missing {k}")
