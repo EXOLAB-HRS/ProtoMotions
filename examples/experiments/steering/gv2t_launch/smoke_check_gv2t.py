@@ -42,7 +42,7 @@ if FXR:
     n = log.count("[v50_forcecurve] epoch"); print("[v50_forcecurve]:", (re.findall(r"\[v50_forcecurve\].*", log) or ["-"])[-1][:300]); bad += [] if n else ["missing [v50_forcecurve]"]
     bad += [f"missing v50/forcecurve_{k}" for k in ("score", "absz", "braking", "push") if not any(f"v50/forcecurve_{k}" in t for t in T)]
 elif "[v50_forcecurve]" in log: bad.append("[v50_forcecurve] lines in a recipe without the term")
-CURVES = {t: ks for t, tag, ks in (("thorax", "_tc4", ("score", "absz_rot", "absz_tilt")), ("ankle", "_ac4", ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle"))) if tag in RC}   # 12-25
+CURVES = {t: ks for t, tag, ks in (("thorax", ("_tc4", "_tc2"), ("score", "absz_rot", "absz_tilt")), ("ankle", ("_ac4",), ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle"))) if any(g in RC for g in tag)}   # 12-25
 for t in ("thorax", "ankle"):
     n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:300])
     if bool(n) != (t in CURVES): bad.append(f"[v50_{t}curve]: {n} lines, term in the recipe: {t in CURVES}")

@@ -1,6 +1,6 @@
 """CPU tests of the thorax curve term (human_target_thorax.py, 2026-12-25). Same pieces as test_v54_forcecurve.py:
 1. recorded rollouts: thorax-pelvis rotation (sign: ipsi shoulder forward) and thorax tilt read now against the validator's curves of the same
-   stride at the percent the term uses, and the same rotation of the validator's human tables against the target curve's sign convention;
+   stride at the percent the term uses;
 2. scores = independent recomputation (numpy); the parents' knee_curve / force_curve are unchanged; people's curve scores 1, twice the
    rotation, no rotation and the mirrored rotation do not;
 3. names, MRO, log."""
