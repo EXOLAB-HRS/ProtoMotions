@@ -74,6 +74,22 @@ SITE_ENV=~/gv2t_site.env MODE=main KIND=lsganlocal PTAG=<tag> INIT_CKPT=... INIT
 SITE_ENV=~/gv2t_site.env MODE=multi RUNS="lsgan lsganlocal lsganlocalnv" PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
 ```
 
+## Residual continuation (2026-12-26, human-plant-v2 output/261226/e08_teacher_v54_gv2t_resid_kneeankle; candidate)
+
+- KIND `kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8` = `...tswsx20tr` with knee_curve 8.0 (4.0) and knee_landing_focus 1.0 (3.0). Two run options, off by default:
+- `KEEP_STATE=1` (`--keep-state`): continue the parent's training state. A normal fork drops the optimizer moments and the advantage EMA (it restarts at 0 / 1: 99 % of the
+  advantages clamped, 7 of 8 actor minibatches skipped at first in the A3 run), the motion weights and, for these recipes, the discriminator. With the option all of these are the
+  parent's; epoch and transitions still start at 0. Refused unless the parent's recipe is this recipe's control, its resolved configs differ only in the recipe step, AMP pack
+  and discriminator input are the same, and its knee ramp (3200 control steps) is finished. VIC alpha 1 / beta 0, the ramp counter and curriculum stage 2 come from the parent's env state in both cases.
+- `RESID=kneeankle` (needs `KEEP_STATE=1`): policy mean = parent + w (trainable - parent), parent = the frozen INIT_CKPT. w = 1 on knee and ankle flexion, 0.3 on hip flexion (joint target,
+  stiffness and feed-forward torque of both legs), 0 on all other outputs (`resid_spec.py`: names -> indices from the parent's resolved configs; the launcher derives them again from
+  its own config and refuses a difference). Run name `...resid`; recorded in `manifest.json` and `models/<model>/hc_residual.json`.
+- A checkpoint of such a run is NOT a policy by itself. It is marked in its state_dict and refuses to load without the same `HC_RESID_*` and base file (older code refuses the unknown keys). For a
+  rollout export the `env` line of `hc_residual.json`. Tools that read only `_actor.mu.*` from the file do not see the marks.
+```
+SITE_ENV=<env> MODE=main KIND=kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8 RESID=kneeankle KEEP_STATE=1 PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
+```
+
 ## focus3 (2026-12-22, human-plant-v2 output/261223/e01_teacher_v54_gv2t_focus3; candidate)
 
 - KIND `focus3` (gv2t_focus3_r1) = focus2_chainamp_noarm_gp20_r1 + pushoff_focus 1.5, upper3_focus 1.5, impedance_focus 1.0, frontal_shape 1.0

@@ -1,3 +1,5 @@
+# 2026-12-26 KEEP_STATE=1 (environment, as in gv2t_job.sh) -> the knee ramp blend is 1 from the first epoch on; RESID=<spec> -> [hc_resid] line, hc_residual.json, and the
+# checkpoint is marked, the marks equal hc_residual.json and every trained output row moved; a checkpoint with marks in a run without RESID is refused.
 # 2026-12-24 noangvel: RECIPE *noangvel* -> discriminator input 73 (= amp40 without the pelvis angular velocity of both frames).
 # 2026-12-23 walkdisc: RECIPE *walkdisc* -> [amp_expert_speed] line at 0.3 m/s + discriminator/agent_{acc,logit}_{walk,stand}, agent_reward_walk (the other recipes
 # must not have them).
@@ -92,6 +94,8 @@ if KNEE:
     for t in sorted(KB): print(f"  {t} first {v[t][0]:.4g} last {v[t][-1]:.4g}")
     b_ = next((v[t] for t in KB if t.split("vic_kpass/")[1].startswith("blend")), None)
     if len(KB) < 5 or b_ is None: bad.append(f"vic_kpass scalars {KB}")
+    elif os.environ.get("KEEP_STATE") == "1":
+        if not (b_ == 1.0).all(): bad.append(f"knee ramp blend not 1 throughout although the parent's state is kept: {b_[0]} .. {b_[-1]}")
     elif not (b_[0] < 0.1 and b_[-1] > b_[0] and b_[-1] <= 1.0 and (np.diff(b_) >= -1e-6).all()): bad.append(f"knee ramp blend not rising from 0: {b_[0]} .. {b_[-1]}")
 elif KB: bad.append("vic_kpass scalars in a recipe without the option")
 sh = [float(x) for x in re.findall(r"\[ws344_shift\] calls \d+ env-steps \d+ arm-shift multiplier ([\d.]+)", log)]   # e02 focus follow-ups
@@ -125,6 +129,18 @@ if ck:
     no = st["_actor.mu.mlp.4.weight"].shape[0]; ls = st["_actor.logstd"]
     print(f"  checkpoint actor outputs {no}, log std 59-68 {sorted(set(ls[59:69].tolist()))} 69-78 {sorted(set(ls[69:79].tolist()))}, |w| rows 59-78 {float(st['_actor.mu.mlp.4.weight'][59:].abs().max()):.3g}")
     if no != 79: bad.append(f"actor outputs {no}")
+    if os.environ.get("KEEP_STATE") == "1":
+        for k in ("adv_norm/std_ema", "adv_norm/clamp_frac", "actor/update_skipped", "actor/clip_frac"):
+            if k in v: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+    rs = os.environ.get("RESID", ""); mk = "_actor.hc_resid_w_e6" in st; hl = re.findall(r"\[hc_resid\] base.*", log)
+    if bool(rs) != mk or bool(rs) != bool(hl): bad.append(f"residual {rs or 'off'}: checkpoint marks {mk}, [hc_resid] lines {len(hl)}")
+    elif rs:
+        sc = json.load(open(glob.glob(S + "/models/*/hc_residual.json")[0])); print(" ", hl[0][:400])
+        w_ = {i: x / 1e6 for i, x in enumerate(st["_actor.hc_resid_w_e6"].tolist()) if x}
+        if w_ != {i: x for i, _, x in sc["weights"]} or bytes(st["_actor.hc_resid_base_sha"].tolist()).hex() != sc["base_sha256"]: bad.append(f"residual marks {w_} differ from hc_residual.json")
+        bs = torch.load(sc["base"], map_location="cpu", weights_only=False)["model"]; d_ = (st["_actor.mu.mlp.4.weight"] - bs["_actor.mu.mlp.4.weight"]).abs().amax(1)
+        print(f"  residual checkpoint: weights {w_}; largest change of the last layer, trained rows {float(d_[list(w_)].min()):.3g}..{float(d_[list(w_)].max()):.3g}")
+        if not (d_[list(w_)] > 0).all(): bad.append("a trained output row did not change")
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
         want_di = 537 if "notwist" in RC else 73 if "noangvel" in RC else 79 if A20 else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"

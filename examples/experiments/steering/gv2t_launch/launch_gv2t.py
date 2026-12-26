@@ -1,4 +1,9 @@
-"""2026-12-24 (same file): weight steps on M2 (= kl3_mom15): WSTEP names every such recipe, its control recipe and the reward weights it changes
+"""2026-12-26 (same file): recipe ..._tsw_sx20_tr_kc8_r1 (WSTEP: knee_curve 8.0, knee_landing_focus 1.0) and two run options, both off by default:
+--keep-state = continue the parent's training state instead of a fork that restarts it: the parent's own discriminator, all four optimizers, the advantage
+  EMA (a fork starts it at 0 / 1: 99 % of the advantages clamped, ~100 epochs until it settles) and the motion weights are kept; epoch / transitions still start at 0. Needs the same AMP
+  pack, the same discriminator input, a parent whose recipe is this recipe's control, a finished knee ramp; the parent's resolved configs may differ only in the recipe step.
+--resid SPEC (resid_spec.py; needs --keep-state) = residual on the frozen --parent-ckpt: HC_RESID_* of the environment must be exactly the spec's; recorded in manifest.json and hc_residual.json.
+2026-12-24 (same file): weight steps on M2 (= kl3_mom15): WSTEP names every such recipe, its control recipe and the reward weights it changes
 (old, new). They count as KL3MOM15 in every other check; their whole config is compared with the control's and may differ in those weights only.
 2026-12-24 (same file): gv2t_kneefix_amp40_kl3_mom15_r1 (KL3MOM15) = kl3 with human_moments 1.5 instead of 0.5; counts as KL3 and AMP40 elsewhere, but its
 whole config is compared with kl3's (not amp40's).
@@ -127,6 +132,7 @@ import argparse, copy, dataclasses, hashlib, json, os, pathlib, subprocess, sys,
 p = argparse.ArgumentParser(); p.add_argument("mode", choices=["check", "init", "train"]); p.add_argument("--envs", type=int, default=2048); p.add_argument("--batch", type=int, default=8192)
 p.add_argument("--steps", type=int, default=300_000_000); p.add_argument("--seed", type=int, required=True); p.add_argument("--output", type=pathlib.Path); p.add_argument("--json", type=pathlib.Path); p.add_argument("--ckpt-frac", type=float, default=0.1)
 p.add_argument("--recipe", required=True); p.add_argument("--experiment", required=True); p.add_argument("--parent-run", type=pathlib.Path); p.add_argument("--parent-ckpt", type=pathlib.Path); p.add_argument("--ckpt-every", type=int, default=50)
+p.add_argument("--keep-state", action="store_true"); p.add_argument("--resid")   # 2026-12-26
 a = p.parse_args(); E = os.environ; PM = pathlib.Path(E["V50_PM"]); NAME = a.recipe; EXP = a.experiment
 sys.path.insert(0, str(PM)); sha = lambda f: hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()
 A = PM / "protomotions/robot_configs/human_model/human_model_v5_3/assets"
@@ -136,7 +142,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_kc6_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -158,7 +164,12 @@ if a.parent_run:                                                        # parent
     print(f"parent actor outputs {_pm['_actor.mu.mlp.4.weight'].shape[0]}, env vic_schedule {_vs}, curriculum {_ev.get('reward_curriculum', {}).get('stage')}")
     if _pm["_actor.mu.mlp.4.weight"].shape[0] != 79 or (_vs.get("alpha"), _vs.get("beta")) != (1.0, 0.0): raise SystemExit("REFUSED: parent is not a finished VIC run (79 outputs, alpha 1, beta 0)")
     PARENT_DISC_IN = int(_pm["_discriminator.models.0.mlp.0.weight"].shape[1]); print("parent discriminator input", PARENT_DISC_IN)
+    if any(k.startswith("_actor.hc_resid_") for k in _pm): raise SystemExit("REFUSED: the parent checkpoint is a residual checkpoint (its actor alone is not its policy)")   # 2026-12-26
+    PARENT_KPASS = _vs.get("kpass_min_angle_steps")
     del _pm, _ev
+if (a.keep_state or a.resid) and not (a.parent_run and a.parent_ckpt): raise SystemExit("REFUSED: --keep-state / --resid need --parent-run and --parent-ckpt")
+if a.resid and not a.keep_state: raise SystemExit("REFUSED: --resid needs --keep-state")
+if not a.resid and any(k.startswith("HC_RESID") for k in E): raise SystemExit("REFUSED: HC_RESID_* is set without --resid")
 import importlib, torch
 from protomotions.utils.config_builder import build_standard_configs
 m = importlib.import_module("examples.experiments.steering." + NAME)
@@ -178,7 +189,8 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          "m2_kc4_fx4_mom30_up30_th18_hd": ("m2_kc4_fx4_mom30_up30_th18", {}), "m2_kc4_fx4_mom30_up30_th18_hd_ss20": ("m2_kc4_fx4_mom30_up30_th18_hd", {}), "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": ("m2_kc4_fx4_mom30_up30_th18_hd_ss20", {}),
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw": (f"m2_kc4_fx4_mom30_up30_th18{x}", {"thorax_focus": (1.8, 0.1), "upper3_focus": (3.0, 1.5)}) for x in ("", "_hd", "_hd_ss20_sq")},   # 12-26 round 6: thorax curve instead of the thorax range terms, same sum
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw_kc6": (f"m2_kc4_fx4_mom30_up30_th18{x}_tsw", {"knee_curve": (4.0, 6.0), "knee_landing_focus": (3.0, 1.0)}) for x in ("", "_hd")},   # 12-26 round 6: knee curve instead of the knee numbers per stride, same sum
-         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20": ("m2_kc4_fx4_mom30_up30_th18_tsw", {}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20", {})}   # 12-26 round 7
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20": ("m2_kc4_fx4_mom30_up30_th18_tsw", {}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20", {}),   # 12-26 round 7
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0)})}   # 12-26 knee / ankle residual
 NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")},
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": {".env.control_components.steering.force_curve_stand_score": (False, True)},
@@ -408,7 +420,7 @@ if list(rob.kinematic_info.dof_names) != _wa.load_map(_map)["new_dof_names"]: ra
 print("parent checkpoint", pck, (pman.get("checkpoint_sha256") or "")[:16])
 ci = rob.control.control_info; bodies = list(rob.kinematic_info.body_names)
 NOTWIST = NAME.endswith("_gv2t_allnotwist_r1")                                     # D: trunk / girdle bodies out of the discriminator
-DISC_IN_PARENT = 97 if FOCUS3_RECIPE else (15 * 26 - 2) * 2 + 1                       # e02: parent ws344 = whole body (777) too; focus3: a noarm run (97)
+DISC_IN_PARENT = 79 if a.keep_state and AMP20 and not NOANG else 97 if FOCUS3_RECIPE else (15 * 26 - 2) * 2 + 1                       # e02: parent ws344 = whole body (777) too; focus3: a noarm run (97)
 if LOCAL_RECIPE:                                                                    # 12-21: compact 2-frame local observation
     from protomotions.envs.obs import amp_local as _al
     _eo, _ro = env.observation_components["disc_local_obs"], ag.reference_obs_components["disc_local_obs"]
@@ -436,12 +448,39 @@ else:
     assert list(disc) == DISC_WANT and len(bodies) == 26 and disc == ag.reference_obs_components["disc_coords_obs"].static_params["body_ids"], (disc, DISC_WANT)
     DISC_IN = (15 * len(disc) - 2) * 2 + 1
 FRESH_DISC = pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name or bool(getattr(m, "FRESH_DISCRIMINATOR", False))   # pack differs or recipe asks
-if AMP20 and (not FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN_PARENT): raise SystemExit(f"REFUSED: kneefix_amp20 starts a fresh discriminator from a parent run with {DISC_IN_PARENT} inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
+if a.keep_state:                                                                     # 2026-12-26: same discriminator problem as the parent's, so its trained discriminator goes on
+    if FRESH_DISC and pathlib.Path(E["V50_MOTION"]).name != pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name: raise SystemExit("REFUSED: --keep-state with another AMP pack than the parent's")
+    if (pman.get("pins") or {}).get("motion", ["", ""])[1] != E["V50_MOTION_SHA"] or not AMP20 or PARENT_DISC_IN != DISC_IN: raise SystemExit(f"REFUSED: --keep-state needs the parent's AMP pack and discriminator input {DISC_IN} (parent {PARENT_DISC_IN})")
+    if PARENT_KPASS is None or PARENT_KPASS < KPM[1]: raise SystemExit(f"REFUSED: --keep-state: the parent's knee ramp is not finished ({PARENT_KPASS} of {KPM[1]} control steps)")
+    _pexp = next((pathlib.Path(y).stem for x, y in zip(pman["command"], pman["command"][1:]) if x == "--experiment-path"), None)
+    if STEP is None or _pexp != _m40.__name__.split(".")[-1]: raise SystemExit(f"REFUSED: --keep-state: parent recipe {_pexp} is not this recipe's control {_m40.__name__.split('.')[-1]}")
+    _pc = torch.load(pmodel / "resolved_configs.pt", map_location="cpu", weights_only=False)      # the run itself, with its command line, not only its recipe
+    _cc_ = {k: cfg[k] for k in ("robot", "terrain", "scene_lib", "motion_lib", "env", "agent")}; _x, _y = dict(_leaves(_cc_)), dict(_leaves({k: _pc[k] for k in _cc_}))
+    _over = {".robot.simulation_params.isaaclab.fps": "240", ".robot.simulation_params.isaaclab.decimation": "8"}; _x.update({k: v for k, v in _over.items() if k in _x})            # the training command's overrides (cmd below)
+    _x, _y = ({k: v for k, v in z.items() if not k.endswith("._device_ready")} for z in (_x, _y))            # set at run time, not a setting
+    _strip = lambda v: v.split("examples/experiments/", 1)[-1].split("protomotions/", 1)[-1] if isinstance(v, str) else v       # same file in another worktree
+    _dif = {k: (_y.get(k), _x.get(k)) for k in sorted(_x.keys() | _y.keys()) if _strip(_x.get(k)) != _strip(_y.get(k))}
+    _ok = {f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]} | {".agent.batch_size", ".agent.training_max_steps", ".agent.save_epoch_checkpoint_every"}       # run size: launcher arguments
+    print("parent run's resolved configs (parent, here):", len(_y), "values, differences", _dif)
+    if set(_dif) - _ok: raise SystemExit(f"REFUSED: --keep-state: the parent run differs in {sorted(set(_dif) - _ok)[:20]}")
+    FRESH_DISC = False
+if AMP20 and not a.keep_state and (not FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN_PARENT): raise SystemExit(f"REFUSED: kneefix_amp20 starts a fresh discriminator from a parent run with {DISC_IN_PARENT} inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
 if FOCUS3_RECIPE and not AMP20 and (FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN): raise SystemExit(f"REFUSED: focus3 keeps the parent's discriminator: needs a parent run on the same AMP pack with {DISC_IN} discriminator inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
 print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
 out = dict(experiment=EXP, recipe=NAME, parent_run=str(a.parent_run) if a.parent_run else None, parent_ckpt=str(pck) if a.parent_ckpt else None, parent_checkpoint_sha256=pman.get("checkpoint_sha256"), pm_commit=subprocess.check_output(["git", "-C", str(PM), "rev-parse", "HEAD"], text=True).strip(), k10=k10, weights=w, stage2=cur["stage2_terms"], curriculum=cur, steering=s, task_reward_w=ag.task_reward_w, amp=dataclasses.asdict(ag.amp_parameters), desync=ag.desync_initial_timeouts,
            discriminator_bodies=[bodies[i] for i in disc], discriminator_input=DISC_IN, discriminator_loss=DLOSS, discriminator_obs="disc_local_obs" if LOCAL_RECIPE else "disc_coords_obs", disc_local_include_dof_vel=LOCAL_DOF_VEL if LOCAL_RECIPE else None, ws_weight_share=_ws_share, actor_outputs=ag.model.actor.num_out, actor_logstd=ag.model.actor.actor_logstd, actor_logstd_slices=ag.model.actor.logstd_slices, vic_rewards=VW, vic_diff_from_v42=vdiff, steering_class=type(st_cfg).__name__, pins={k: [str(f), h] for k, (f, h) in pins.items()}, ws344=dict(adapter=_adapt, map=str(_map), map_sha256=sha(_map)), human_weight_share=_h_share, motion_tag=m.MOTION_TAG, focus_weights={k: w.get(k) for k in FW} if FOCUS_RECIPE else None, arm_shift_schedule=SHIFT_SCHED, f5=F5, f3=F3, fresh_discriminator=None, thorax_x=[ci["L_Thorax_x"].stiffness, ci["L_Thorax_x"].damping], envs=a.envs, batch=a.batch, steps=a.steps, seed=a.seed, physics_hz=240, solver_iterations=4)
 out["fresh_discriminator"] = FRESH_DISC
+RESID = None
+if a.resid:                                                                          # 2026-12-26: residual on the frozen parent checkpoint; the environment must say exactly what the spec says for THIS config
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import resid_spec as _rs
+    if a.resid not in _rs.SPECS: raise SystemExit(f"REFUSED: --resid {a.resid}, known {sorted(_rs.SPECS)}")
+    _rows = _rs.table(env, rob, a.resid, ag.model.actor.num_out); _want = dict(HC_RESID_BASE=str(pck), HC_RESID_BASE_SHA256=pman["checkpoint_sha256"], HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows))
+    _have = {k: v for k, v in E.items() if k.startswith("HC_RESID")}
+    if dict(_have, HC_RESID_BASE=str(pathlib.Path(_have.get("HC_RESID_BASE", "")).resolve())) != _want: raise SystemExit(f"REFUSED: HC_RESID_* {_have}, expected {_want}")
+    RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, env=" ".join(f"{k}={v}" for k, v in _want.items()))
+    print("residual", a.resid, "on", pck, pman["checkpoint_sha256"][:16], "| index name weight:", "; ".join(f"{i} {n} {x:g}" for i, n, x in _rows), "| every other output = the parent's")
+print("parent training state", "KEPT (discriminator, optimizers, advantage EMA, motion weights)" if a.keep_state else "restarted (optimizers, advantage EMA)")
+out["resid"], out["keep_state"] = RESID, a.keep_state
 out["upper2_focus"] = {k: w.get(k) for k in U2} if FOCUS2_RECIPE else None                       # 12-22
 if FOCUS3_RECIPE: out["focus3_weights"], out["advantage_stream_balance"] = {k: w.get(k) for k in F3W}, ag.amp_parameters.advantage_stream_balance   # 12-22
 if KNEE_RECIPE: out["kpass_min_angle"], out["advantage_mask_key"] = KPM, _mk
@@ -457,8 +496,13 @@ if a.parent_run:                                                        # teache
     if not init.exists():
         st = copy.deepcopy(torch.load(pck, map_location="cpu", weights_only=False))
         st.update(epoch=0, step_count=0, run_start_time=time.time(), best_evaluated_score=None)
-        for k in ("actor_optimizer", "critic_optimizer", "discriminator_optimizer", "disc_critic_optimizer"): st[k]["state"] = {}
-        for k in ("adaptive_lr", "adv_mean_ema", "adv_std_ema"): st.pop(k, None)
+        if a.keep_state:                                                  # 2026-12-26
+            _miss = [k for k in ("adv_mean_ema", "adv_std_ema", "running_reward_norm", "running_amp_reward_norm", "amp_region_mean", "amp_advantage_gain_ema") if st.get(k) is None] + [k for k in ("actor_optimizer", "critic_optimizer", "discriminator_optimizer", "disc_critic_optimizer") if not st[k]["state"]]
+            if _miss: raise SystemExit(f"REFUSED: --keep-state: the parent checkpoint has no {_miss}")
+            print("training state kept: advantage EMA", float(st["adv_mean_ema"]), float(st["adv_std_ema"]), "| AMP gain", st["amp_advantage_gain_ema"], "| actor lr", [g["lr"] for g in st["actor_optimizer"]["param_groups"]])
+        else:
+            for k in ("actor_optimizer", "critic_optimizer", "discriminator_optimizer", "disc_critic_optimizer"): st[k]["state"] = {}
+            for k in ("adaptive_lr", "adv_mean_ema", "adv_std_ema"): st.pop(k, None)
         md = st["model"]
         if md["_discriminator.models.0.mlp.0.weight"].shape[1] != DISC_IN_PARENT or (DISC_IN != DISC_IN_PARENT and not FRESH_DISC): raise SystemExit(f"REFUSED: discriminator input parent {md['_discriminator.models.0.mlp.0.weight'].shape[1]} / recipe {DISC_IN}, expected {DISC_IN_PARENT}")
         if FRESH_DISC:                                                        # e02 gv2t_amass: same input, other real data -> fresh discriminator
@@ -490,9 +534,13 @@ if a.parent_run:                                                        # teache
     if (vs.get("alpha"), vs.get("beta")) != (1.0, 0.0): raise SystemExit(f"REFUSED: parent VIC schedule not ended: {vs}")
     ev["reward_curriculum"] = dict(rc0, stage=2, switch_epoch=-1, streak=0, last_epoch=0)    # scale 1 from epoch 0 (ramp 0)
     env_name = f"env_{pathlib.Path(E['V50_MOTION']).name}.ckpt"            # e13: env state file name = env_<motion file name>.ckpt (base_env.get_task_id); the parent's is the AMASS pack's
-    ev["motion_manager"] = {}                                                # e13: the parent's motion weights belong to the 175-clip AMASS pack (MotionManager.load_state_dict loads nothing from an empty dict)
+    if a.keep_state:                                                      # same pack, SHA checked: the weights stay, under this run's file name
+        if ev["motion_manager"].get("motion_weights") is None: raise SystemExit("REFUSED: --keep-state: no motion weights in the parent's env state")
+        ev["motion_manager"]["motion_file_name"] = E["V50_MOTION"]
+    else: ev["motion_manager"] = {}                                                # e13: the parent's motion weights belong to the 175-clip AMASS pack (MotionManager.load_state_dict loads nothing from an empty dict)
     if not (model / env_name).exists(): torch.save(ev, model / env_name)
-    extra = ["--checkpoint", str(init)]; pinfo = dict(parent_run=str(a.parent_run), parent_checkpoint=str(pck), parent_checkpoint_sha256=pman.get("checkpoint_sha256"), initialization=str(init), initialization_sha256=sha(init), fresh_discriminator=FRESH_DISC)
+    extra = ["--checkpoint", str(init)]; pinfo = dict(parent_run=str(a.parent_run), parent_checkpoint=str(pck), parent_checkpoint_sha256=pman.get("checkpoint_sha256"), initialization=str(init), initialization_sha256=sha(init), fresh_discriminator=FRESH_DISC, keep_state=a.keep_state, resid=RESID)
+    if RESID: (model / "hc_residual.json").write_text(json.dumps(RESID, indent=1) + "\n")   # read by the evaluation scripts
 if a.mode == "init": print("init checkpoint", init, sha(init)); raise SystemExit(0)            # 12-22: fork only, no training
 cmd = [sys.executable, "-u", str(PM / "protomotions/train_agent.py"), "--robot-name", "human_model_v5_4", "--simulator", "isaaclab", "--experiment-path", str(PM / f"examples/experiments/steering/{NAME}.py"), "--experiment-name", str(model), "--motion-file", E["V50_MOTION"], "--num-envs", str(a.envs), "--batch-size", str(a.batch), "--seed", str(a.seed), "--training-max-steps", str(a.steps), *extra,
        "--overrides", "simulator.sim.fps=240", "simulator.sim.decimation=8", "simulator.sim.physx.num_position_iterations=4", "simulator.sim.physx.num_velocity_iterations=4", f"agent.save_epoch_checkpoint_every={a.ckpt_every}"]
