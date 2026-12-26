@@ -33,31 +33,67 @@ from protomotions.agents.ppo.config import PPOActorConfig, PPOModelConfig
 from protomotions.agents.base_agent.model import BaseModel
 
 
+def _hc_resid_spec(num_out: int):
+    """Residual settings from the environment, None when HC_RESID_BASE is not set (= no residual, nothing changes).
+    Weight per action index, later ones win: HC_RESID_W everywhere (default 0), 1 on HC_RESID_IDX ("i,j"), w on HC_RESID_WIDX
+    ("i:w,j:w", 2026-12-26), 0 on HC_RESID_ZERO_IDX. HC_RESID_BASE_SHA256 (optional): refuse another base file."""
+    import hashlib
+    import os
+    path = os.environ.get("HC_RESID_BASE")
+    if not path:
+        return None
+
+    def ints(key):
+        return [int(i) for i in os.environ.get(key, "").split(",") if i.strip()]
+
+    widx = [(int(i), float(x)) for i, x in (p.split(":") for p in os.environ.get("HC_RESID_WIDX", "").split(",") if p.strip())]
+    if len({i for i, _ in widx}) != len(widx) or any(not (0 <= i < num_out and 0.0 <= x <= 1.0) for i, x in widx):
+        raise ValueError(f"HC_RESID_WIDX {widx}: indices must be unique and in 0..{num_out - 1}, weights in 0..1")
+    other, idx = float(os.environ.get("HC_RESID_W", "0")), ints("HC_RESID_IDX")
+    w = torch.full((num_out,), other)
+    w[idx] = 1.0
+    for i, x in widx:
+        w[i] = x
+    w[ints("HC_RESID_ZERO_IDX")] = 0.0   # 2026-11-13: locked outputs
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 22), b""):
+            h.update(block)
+    want = os.environ.get("HC_RESID_BASE_SHA256")
+    if want and want != h.hexdigest():
+        raise RuntimeError(f"HC_RESID_BASE {path} has SHA256 {h.hexdigest()}, HC_RESID_BASE_SHA256 says {want}")
+    return dict(path=path, w=w, sha=h.hexdigest(), idx=idx, widx=widx, other=other)
+
+
+def _hc_resid_base_mu(path):
+    """Actor mean weights of the base checkpoint, keys without the "_actor.mu." prefix."""
+    sd = torch.load(path, map_location="cpu", weights_only=False)["model"]
+    if any(k.startswith("_actor.hc_resid_") for k in sd):
+        raise RuntimeError(f"HC_RESID_BASE {path} is itself a residual checkpoint: its actor mean alone is not its policy")
+    return {k[len("_actor.mu."):]: v for k, v in sd.items() if k.startswith("_actor.mu.")}
+
+
 def _hc_residual(actor, tensordict, mu):
     """Residual teacher (2026-11-12, human-controller arm fix on teacher 344, off unless HC_RESID_BASE is set).
     mu_out = mu_base + w * (mu - mu_base): mu_base is a frozen copy of the actor mean loaded from HC_RESID_BASE (the
     parent checkpoint), mu the trainable actor (initialised from the same parent, so the residual starts at 0).
-    w = 1 on HC_RESID_IDX (comma list of action indices, e.g. the arm joints), HC_RESID_W elsewhere (default 0: those
-    outputs stay exactly the parent's). The frozen copy is kept out of the module tree (not in state_dict / optimiser)."""
-    import os
-    path = os.environ.get("HC_RESID_BASE")
-    if not path:
+    w per action index: _hc_resid_spec (default 0: those outputs stay exactly the parent's). The frozen copy is kept out of the
+    module tree (not in state_dict / optimiser); w and the SHA256 of the base are in the state_dict (PPOActor)."""
+    spec = actor.__dict__.get("_hc_resid_cfg")
+    if spec is None:
         return mu
     st = actor.__dict__.get("_hc_resid")
     if st is None:
         import copy
-        sd = torch.load(path, map_location="cpu", weights_only=False)["model"]
-        base = copy.deepcopy(actor.mu)
-        base.load_state_dict({k[len("_actor.mu."):]: v for k, v in sd.items() if k.startswith("_actor.mu.")})
+        shared = {id(m.fabric): m.fabric for m in actor.mu.modules() if getattr(m, "fabric", None) is not None}   # not copied
+        base = copy.deepcopy(actor.mu, shared)
+        base.load_state_dict(_hc_resid_base_mu(spec["path"]))
         base = base.to(mu.device).eval()
         for p_ in base.parameters():
             p_.requires_grad_(False)
-        w = torch.full((mu.shape[-1],), float(os.environ.get("HC_RESID_W", "0")), device=mu.device)
-        idx = [int(i) for i in os.environ.get("HC_RESID_IDX", "").split(",") if i.strip()]
-        w[idx] = 1.0
-        w[[int(i) for i in os.environ.get("HC_RESID_ZERO_IDX", "").split(",") if i.strip()]] = 0.0   # 2026-11-13: locked outputs
-        st = actor.__dict__["_hc_resid"] = dict(base=base, w=w)
-        print(f"[hc_resid] base {path} trainable idx {idx} other w {float(os.environ.get('HC_RESID_W', '0'))}", flush=True)
+        st = actor.__dict__["_hc_resid"] = dict(base=base, w=spec["w"].to(mu.device))
+        print(f"[hc_resid] base {spec['path']} sha {spec['sha'][:16]} trainable idx {spec['idx']} per-index w {spec['widx']} "
+              f"other w {spec['other']}", flush=True)
     with torch.no_grad():
         mb = st["base"](tensordict.clone(False))[actor.config.mu_key]
     return mb + st["w"] * (mu - mb)
@@ -89,12 +125,44 @@ class PPOActor(TensorDictModuleBase):
         MuClass = get_class(self.config.mu_model._target_)
         self.mu: TensorDictModuleBase = MuClass(config=self.config.mu_model)
 
+        # Residual teacher (off unless HC_RESID_BASE is set). The integer buffers mark every checkpoint of a residual run, so that it
+        # cannot be loaded as an ordinary policy (_load_from_state_dict below; older code refuses the unknown keys).
+        spec = _hc_resid_spec(self.config.num_out)
+        if spec is not None:
+            self.__dict__["_hc_resid_cfg"] = spec
+            self.register_buffer("hc_resid_w_e6", (spec["w"].double() * 1e6).round().long())
+            self.register_buffer("hc_resid_base_sha", torch.tensor(list(bytes.fromhex(spec["sha"])), dtype=torch.uint8))
+
         self.in_keys = self.config.in_keys
         self.out_keys = self.config.out_keys
         for key in ["action", "mean_action", "neglogp"]:
             assert (
                 key in self.out_keys
             ), f"PPOActor output key {key} not in out_keys {self.out_keys}"
+
+    def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs):
+        """Refuse a residual checkpoint without its own residual settings (it would silently be another policy), and vice versa."""
+        spec = self.__dict__.get("_hc_resid_cfg")
+        kw, ks = prefix + "hc_resid_w_e6", prefix + "hc_resid_base_sha"
+        if kw in state_dict or ks in state_dict:
+            sha = bytes(state_dict[ks].cpu().tolist()).hex()
+            widx = ",".join(f"{i}:{x / 1e6:g}" for i, x in enumerate(state_dict[kw].cpu().tolist()) if x)
+            if spec is None:
+                raise RuntimeError(f"residual checkpoint loaded without HC_RESID_*: set HC_RESID_BASE to the file with SHA256 {sha} and "
+                                   f"HC_RESID_WIDX={widx} (hc_residual.json in the run's model folder has both)")
+            if sha != spec["sha"] or not torch.equal(state_dict[kw].cpu(), self.hc_resid_w_e6.cpu()):
+                raise RuntimeError(f"residual checkpoint of base {sha} with weights {widx}, but HC_RESID_* gives base {spec['sha']} with "
+                                   f"weights {[(i, round(x, 6)) for i, x in enumerate(spec['w'].tolist()) if x]}")
+        elif spec is not None:
+            if spec["widx"]:      # an ordinary checkpoint is only accepted as the start of the run, i.e. when it is the base itself
+                for k, v in _hc_resid_base_mu(spec["path"]).items():
+                    if not torch.equal(v.cpu(), state_dict[prefix + "mu." + k].cpu()):
+                        raise RuntimeError(f"HC_RESID_WIDX is set, but this checkpoint is neither marked as a residual checkpoint nor the base ({k})")
+            else:
+                print("[hc_resid] checkpoint without residual marks (written before 2026-12-26, or the base itself): not checked", flush=True)
+        super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs)
+        if spec is not None and kw not in state_dict:
+            missing_keys[:] = [k for k in missing_keys if k not in (kw, ks)]
 
     def forward(self, tensordict: TensorDict) -> TensorDict:
         """Forward pass: compute mu/std, sample action, compute neglogp.
