@@ -190,7 +190,7 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw": (f"m2_kc4_fx4_mom30_up30_th18{x}", {"thorax_focus": (1.8, 0.1), "upper3_focus": (3.0, 1.5)}) for x in ("", "_hd", "_hd_ss20_sq")},   # 12-26 round 6: thorax curve instead of the thorax range terms, same sum
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw_kc6": (f"m2_kc4_fx4_mom30_up30_th18{x}_tsw", {"knee_curve": (4.0, 6.0), "knee_landing_focus": (3.0, 1.0)}) for x in ("", "_hd")},   # 12-26 round 6: knee curve instead of the knee numbers per stride, same sum
          "m2_kc4_fx4_mom30_up30_th18_tsw_sx20": ("m2_kc4_fx4_mom30_up30_th18_tsw", {}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20", {}),   # 12-26 round 7
-         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0)})}   # 12-26 knee / ankle residual
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0), "pushoff_focus": (1.5, 4.5)})}   # 12-26 knee / ankle residual
 NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")},
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": {".env.control_components.steering.force_curve_stand_score": (False, True)},

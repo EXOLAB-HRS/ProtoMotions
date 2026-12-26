@@ -76,7 +76,7 @@ SITE_ENV=~/gv2t_site.env MODE=multi RUNS="lsgan lsganlocal lsganlocalnv" PTAG=<t
 
 ## Residual continuation (2026-12-26, human-plant-v2 output/261226/e08_teacher_v54_gv2t_resid_kneeankle; candidate)
 
-- KIND `kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8` = `...tswsx20tr` with knee_curve 8.0 (4.0) and knee_landing_focus 1.0 (3.0). Two run options, off by default:
+- KIND `kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8` = `...tswsx20tr` with knee_curve 8.0 (4.0), knee_landing_focus 1.0 (3.0) and pushoff_focus 4.5 (1.5). Two run options, off by default:
 - `KEEP_STATE=1` (`--keep-state`): continue the parent's training state. A normal fork drops the optimizer moments and the advantage EMA (it restarts at 0 / 1: 99 % of the
   advantages clamped, 7 of 8 actor minibatches skipped at first in the A3 run), the motion weights and, for these recipes, the discriminator. With the option all of these are the
   parent's; epoch and transitions still start at 0. Refused unless the parent's recipe is this recipe's control, its resolved configs differ only in the recipe step, AMP pack
