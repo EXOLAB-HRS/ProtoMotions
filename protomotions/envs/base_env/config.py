@@ -140,6 +140,9 @@ class EnvConfig:
         default=None, metadata={"help": "JSON with dof_pos {name: rad}, root_pitch (rad), root_height (m); a relative path starts at the protomotions package."})
     stand_start_hold_s: Tuple[float, float] = field(
         default=(1.0, 4.0), metadata={"help": "The stand command lasts uniformly between these times (s)."})
+    stand_start_face_x: bool = field(
+        default=False, metadata={"help": "2026-12-26 gv2t round 7: standing starts face world +x (the command direction at reset and the start heading of the gait validation) "
+                                         "instead of the heading of the drawn motion frame; the other starts are untouched."})
     stand_start_push: float = field(
         default=0.1, metadata={"help": "Horizontal start velocity of the whole body, uniform in +- this value per axis (m/s).", "min": 0.0})
 

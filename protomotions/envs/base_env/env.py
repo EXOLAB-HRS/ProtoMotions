@@ -1350,12 +1350,14 @@ class BaseEnv:
                     root_pitch=float(pose["root_pitch"]), root_height=float(pose["root_height"]))
 
     def _apply_stand_start(self, states: ResetState, stand: Tensor) -> None:
-        """Overwrite the drawn rows with the standing pose at rest: the sampled place and heading stay, a small whole-body velocity is added."""
+        """Overwrite the drawn rows with the standing pose at rest: the sampled place and heading stay (heading 0 = +x with stand_start_face_x), a small whole-body velocity is added."""
         i = stand.nonzero(as_tuple=True)[0]
         if len(i) == 0:
             return
         p, k = self._stand_pose, float(self.config.stand_start_push)
         half = 0.5 * rotations.calc_heading(states.root_rot[i], w_last=True)
+        if getattr(self.config, "stand_start_face_x", False):     # absent in old pickled configs
+            half = torch.zeros_like(half)
         sy, cy, sp, cp = half.sin(), half.cos(), math.sin(0.5 * p["root_pitch"]), math.cos(0.5 * p["root_pitch"])
         states.root_rot[i] = torch.stack([-sy * sp, cy * sp, sy * cp, cy * cp], dim=-1).to(states.root_rot.dtype)     # Rz(yaw) Ry(pitch), xyzw
         states.root_pos[i, 2] = self.terrain.get_ground_heights(states.root_pos[i, :2]).reshape(-1).to(states.root_pos.dtype) + p["root_height"]

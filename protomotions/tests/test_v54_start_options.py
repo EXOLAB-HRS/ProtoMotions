@@ -24,9 +24,9 @@ NAMES = list(REF["dof_pos"])[::-1]                     # another order than the 
 class StubEnv(BaseEnv):
     context = None
 
-    def __init__(self, prob=0.0, heading=False, hold=(1.0, 4.0), push=0.1):
+    def __init__(self, prob=0.0, heading=False, hold=(1.0, 4.0), push=0.1, face_x=False):
         self.num_envs, self.device, self.dt, self.max_episode_length = N, "cpu", DT, 300
-        self.config = NS(reset_progress_before_controls=True, stand_start_prob=prob, stand_start_pose_file=POSE, stand_start_hold_s=hold, stand_start_push=push)
+        self.config = NS(reset_progress_before_controls=True, stand_start_prob=prob, stand_start_pose_file=POSE, stand_start_hold_s=hold, stand_start_push=push, stand_start_face_x=face_x)
         self.robot_config = NS(reset_noise=None, human_model_profile=None, kinematic_info=NS(dof_names=NAMES))
         self.yaw = torch.linspace(-math.pi + .01, math.pi - .01, N)
         self.applied, self.masks = None, None
@@ -83,7 +83,7 @@ def run(env, steps):
 
 def test_defaults_are_off():
     c = EnvConfig.__dataclass_fields__
-    assert c["stand_start_prob"].default == 0.0 and c["stand_start_pose_file"].default is None
+    assert c["stand_start_prob"].default == 0.0 and c["stand_start_pose_file"].default is None and c["stand_start_face_x"].default is False
     assert ContinuousSteeringConfig().reset_heading_from_spawn is False
 
 
@@ -122,6 +122,23 @@ def test_stand_start(prob):
     speed, theta = run(env, 299); held = torch.arange(1, 300)[:, None] < env._stand_start_steps[None]
     assert (speed[:, st][held[:, st]] == 0).all() and wrapped(theta - env.yaw)[:, st][held[:, st]].abs().max() < 1e-4
     assert (speed[-1, st] > 0).float().mean() > .4                                               # they walk afterwards (stop probability 0.3)
+
+
+def test_stand_start_faces_the_command():
+    """stand_start_face_x: only the standing starts turn to +x = the command direction at reset; the drawn frames and every random number stay"""
+    out = []
+    for face in (False, True):
+        torch.manual_seed(5); env = StubEnv(prob=0.2, face_x=face); env.reset(); out.append((env, env.applied, env.control_manager._tar_speed.clone(), torch.get_rng_state()))
+    (e0, a0, v0, r0), (e1, a1, v1, r1) = out
+    st = e1._stand_start_steps > 0
+    assert 40 < int(st.sum()) < 120 and torch.equal(e0._stand_start_steps, e1._stand_start_steps) and torch.equal(r0, r1) and torch.equal(v0, v1)
+    want = Rotation.from_euler("y", REF["root_pitch"]).as_matrix()
+    assert np.abs(Rotation.from_quat(a1.root_rot[st].numpy()).as_matrix() - want).max() < 1e-5
+    assert torch.equal(a0.root_rot[~st], a1.root_rot[~st]) and torch.equal(a0.root_pos, a1.root_pos) and torch.equal(a0.dof_pos, a1.dof_pos) and torch.equal(a0.root_vel, a1.root_vel)
+    c = e1.control_manager
+    assert torch.equal(c._tar_dir, torch.tensor([[1., 0.]]).repeat(N, 1)) and (c._tar_speed[st] == 0).all()
+    _, theta = run(e1, 299); held = torch.arange(1, 300)[:, None] < e1._stand_start_steps[None]
+    assert (theta[:, st][held[:, st]] == 0).all()
 
 
 def test_second_reset_clears_the_standing_flag():

@@ -5,7 +5,10 @@
    rotation, no rotation and the mirrored rotation do not;
 3. names, MRO, log."""
 import glob
+import hashlib
 import inspect
+import json
+from pathlib import Path
 import sys
 import types
 
@@ -13,16 +16,21 @@ import numpy as np
 import pytest
 import torch
 
+import protomotions
 from protomotions.envs.control import human_target_force, human_target_knee, human_target_thorax
 from protomotions.envs.control.human_target_focus3 import HumanTargetWsGroupUpperFrontalSagittalFocus3VicSteering as Focus3Steering
 from protomotions.envs.control.human_target_force import HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceVicSteering as ForceSteering
 from protomotions.envs.control.human_target_knee import HumanTargetWsGroupUpperFrontalSagittalFocus3KneeVicSteering as KneeSteering
 from protomotions.envs.control.human_target_thorax import (HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxVicSteering as ThoraxSteering,
                                                            HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxVicSteeringConfig as ThoraxConfig,
-                                                           TC_LEAN_MEAN, TC_LOG, TC_ROT, TC_TILT)
+                                                           TC_LAB, TC_LAB_LOG, TC_LEAN_MEAN, TC_LOG, TC_ROT, TC_TILT)
 from protomotions.tests import test_v54_focus3 as f3
 from protomotions.tests import test_v54_forcecurve as fc
 from protomotions.tests.test_v54_sagittal import HT, _assigned, _gv2, have_gv2
+
+LAB = "robot_configs/human_model/human_model_v5_4/thorax_rotation_targets.json"
+LAB_RAW = (Path(protomotions.__file__).resolve().parent / LAB).read_bytes()
+LAB_SHA, LAB_D = hashlib.sha256(LAB_RAW).hexdigest(), json.loads(LAB_RAW)
 
 
 @pytest.mark.skipif(not (have_gv2 and f3.have), reason="data not on this machine")
@@ -144,11 +152,111 @@ def test_names_and_mro():
         for name, m in mods.items():
             if m is not mine:
                 assert not (_assigned(mine) & _assigned(m)) - {"_log_cache"}, (mine.__name__, name, _assigned(mine) & _assigned(m))
-    defined = {k for k in ThoraxSteering.__dict__ if not k.startswith(("__", "_abc_"))} - {"compute_scores", "step", "epoch_log"}
+    defined = {k for k in ThoraxSteering.__dict__ if not k.startswith(("__", "_abc_"))} - {"compute_scores", "step", "epoch_log", "reset", "update_gait"}
     assert not [k for k in defined if any(k in c.__dict__ for c in ThoraxSteering.__mro__[1:])]                       # new method names shadow nothing
     assert ThoraxSteering.__mro__[1] is ForceSteering
-    for meth in ("__init__", "compute_scores", "step", "epoch_log"):
+    for meth in ("__init__", "compute_scores", "step", "epoch_log", "reset", "update_gait"):
         assert "super()." in inspect.getsource(ThoraxSteering.__dict__[meth])
     c = ThoraxConfig()
     assert c._target_ == f"{human_target_thorax.__name__}.{ThoraxSteering.__name__}"
     assert (c.thorax_curve_span, c.thorax_curve_linear_mix, c.force_curve_span, c.knee_curve_span) == (8.0, 0.5, 8.0, 8.0)
+    assert c.thorax_curve_lab_file is None and c.thorax_curve_lab_sha256 is None
+
+
+@pytest.mark.skipif(not (have_gv2 and f3.have), reason="data not on this machine")
+@pytest.mark.parametrize("tag", ["kaT1_last_ss_s7_v10", "kaT2_last_ss_s7_v14"])
+def test_lab_rotation_matches_validator(tag, monkeypatch):
+    """thorax rotation about its last whole-stride mean, read online, against the validator's thorax_rotation curve of the same stride (its own mean removed)"""
+    if not glob.glob(f"{f3.ROLLOUTS}/{tag}/chunk_*.pt"):
+        pytest.skip("rollout not on this machine")
+    ro = _gv2()[3].load_rollout(f"{f3.ROLLOUTS}/{tag}")
+    by_leg, got = {}, {"L": [], "R": []}
+    for (e, side, a), v in f3._validator(ro).items():
+        by_leg.setdefault((e, side), []).append((a, v[1]["thorax_rotation"]))
+
+    def on_step(s, t):
+        if not hasattr(s, "_tx_lab"):
+            s._tx_side = torch.tensor([-1.0, 1.0])
+            ThoraxSteering._load_thorax_lab(s, LAB, LAB_SHA, torch.device("cpu"))
+            s.thorax_lab_now = types.MethodType(ThoraxSteering.thorax_lab_now, s)
+        ThoraxSteering._thorax_lab_accumulate(s, s._landed_now, s._landed_now & (s._leg_strides >= 2))
+        if t < 330 or t % 5:
+            return
+        s._pct = (t - s._leg_onset) / s._leg_stride.clamp_min(1.0)
+        ps, _ = KneeSteering.knee_curve_index(s)
+        x = s.thorax_lab_now() - s._tx_lab_mean
+        for e in range(0, ro.n_env, 4):
+            for l, side in enumerate("LR"):
+                r = next((v for a, v in by_leg.get((e, side), ()) if abs(a - float(s._sg_tc[e, l])) < 0.05), None)
+                if r is not None and float(s._pct[e, l]) <= 0.97 and bool(s._tx_lab_ok[e, l]):
+                    got[side].append((float(x[e, l]), r[int(ps[e, l])] - r[:100].mean()))
+
+    f3._online(ro, monkeypatch, on_step)
+    for side, x in got.items():
+        x = np.array(x); d = np.abs(x[:, 0] - x[:, 1]); r = np.corrcoef(x[:, 0], x[:, 1])[0, 1]
+        print(f"  {tag} {side} n {len(x)} r {r:+.3f} |diff| median {np.median(d):.3f} p95 {np.percentile(d, 95):.3f} deg, range online {np.ptp(x[:, 0]):.1f} deg")
+        assert len(x) > 200 and r > 0.9 and np.median(d) < 1.0, side
+
+
+@pytest.mark.skipif(not f3.have, reason="target files not on this machine")
+def test_lab_scores_equal_recomputation(monkeypatch, capsys):
+    monkeypatch.setattr(Focus3Steering, "compute_scores", lambda self: {}, raising=False)
+    monkeypatch.setattr(Focus3Steering, "step", lambda self: None, raising=False)
+    monkeypatch.setattr(Focus3Steering, "epoch_log", lambda self, epoch: None, raising=False)
+    rng = np.random.default_rng(23)
+    (s, _), d = _stub(rng.uniform(0.32, 1.78, 256), rng), np.load(HT)
+    off_scores = s.compute_scores()
+    s._load_thorax_lab(LAB, LAB_SHA, torch.device("cpu"))
+    s._sg_head, yaw = 5, torch.tensor(rng.normal(0, 6, (256, 1)), dtype=torch.float32)
+    s._f3_ring = torch.zeros(256, human_target_thorax.SG_RING, 2, len(human_target_thorax.F3_CH)); s._f3_ring[:, 5, :, TC_LAB] = yaw
+    s._tx_lab_mean[:] = torch.tensor(rng.normal(0, 3, (256, 2)), dtype=torch.float32); s._tx_lab_ok[:] = torch.tensor(rng.random((256, 2)) > 0.1)
+    out = s.compute_scores()
+    assert all(torch.equal(out[k], off_scores[k]) for k in ("knee_curve", "force_curve")) and not torch.equal(out["thorax_curve"], off_scores["thorax_curve"])
+    U = lambda z: 0.5 / (1 + z ** 2 / 2) + 0.5 * np.clip(1 - abs(z) / 8, 0, 1)
+    off = 0
+    for e in range(256):
+        v, leg = float(s._tar_speed[e]), []
+        fac = (1 + 2 * abs(float(s.target_ratio()[e]) - 1)) * (1.5 if v < 0.85 else 1.0)
+        M, S = (np.array([np.interp(np.clip(v, 0.8, 1.4), LAB_D["speed"], [c[p] for c in LAB_D[k]]) for p in range(101)]) for k in ("mean", "sd"))
+        for l, sg in ((0, -1.0), (1, 1.0)):
+            T = float(s._leg_stride[e, l]); t = float(s._leg_onset[e, l]) - float(s._sg_tc[e, l]) + float(s._pct[e, l]) * T + 1
+            p = int(np.floor(np.clip(t / T, 0, 1) * 100 + 0.5))
+            zr = (sg * float(s._u_now[e, l, 2]) - d["trunk_shape"][p, 2]) / (np.hypot(d["trunk_tol_shape"][p, 2], d["trunk_tol_offset"][2]) * fac)
+            zt = (float(s._u_now[e, l, 0]) - float(s._u_feat[e, l, 0]) - d["trunk_shape"][p, 3]) / (d["trunk_tol_shape"][p, 3] * fac)
+            zl = (sg * float(yaw[e, 0]) - float(s._tx_lab_mean[e, l]) - M[p]) / (S[p] * fac)
+            ok = s._valid[e, l] and s._u_ok[e, l] and s._tx_lab_ok[e, l]
+            leg.append((U(zr) + U(zt) + U(zl)) / 3 if ok else float(s._startup[e]))
+        want = np.mean(leg) * float(s._match[e]) * (not s._no_steps[e]) if s._walk[e] else 1.0
+        off += abs(float(out["thorax_curve"][e]) - want) > 1e-3
+    assert off == 0 and 0 < int(s._walk.sum()) < 256
+    s.env = types.SimpleNamespace(progress_buf=torch.full((256,), 300), dt=1 / 30)
+    s.walk_stats_warmup_s, s._log_cache = 3.0, {}
+    s.step(); s.epoch_log(4)
+    L = {k for k in s._log_cache if "thorax" in k}
+    assert L == {f"v50/thoraxcurve_{k}" for k in TC_LOG + TC_LAB_LOG} and "lab rotation" in capsys.readouterr().out
+
+
+def test_lab_curve_people_score_and_accumulation():
+    """a body that follows people's curve about any mean scores z = 0 after one whole stride; refused with a wrong SHA; reset clears"""
+    s = ThoraxSteering.__new__(ThoraxSteering)
+    n, T = 3, 40
+    s._tar_speed, s.config, s._tx_side = torch.tensor([0.8, 1.2, 1.4]), ThoraxConfig(), torch.tensor([-1.0, 1.0])
+    s._load_thorax_lab(LAB, LAB_SHA, torch.device("cpu"))
+    s._sg_head, s._f3_ring = 0, torch.zeros(n, human_target_thorax.SG_RING, 2, len(human_target_thorax.F3_CH))
+    s.target_ratio = lambda: torch.ones(n)
+    M = np.array(LAB_D["mean"]); want = np.stack([M[1], 0.5 * (M[1] + M[2]), M[2]]); off = np.array([3.0, -5.0, 0.0])
+    zs = []
+    for t in range(3 * T):                                                      # right leg lands every T steps; yaw = + right shoulder forward
+        pct = (t % T) / T
+        yaw = np.array([np.interp(100 * pct, np.arange(101), w) for w in want]) + off
+        s._f3_ring[:, 0, :, TC_LAB] = torch.tensor(yaw, dtype=torch.float32)[:, None]
+        landed = torch.zeros(n, 2, dtype=torch.bool); landed[:, 1] = t % T == 0
+        s._thorax_lab_accumulate(landed, landed & (t >= T))
+        s.knee_curve_index = lambda p=int(round(100 * pct)): (torch.full((n, 2), p), None)
+        if t >= T:
+            zs.append(s.thorax_lab_z()[:, 1])
+    z = torch.stack(zs)
+    assert s._tx_lab_ok[:, 1].all() and not s._tx_lab_ok[:, 0].any() and z.abs().max() < 0.25, z.abs().max()
+    assert np.allclose(s._tx_lab_mean[:, 1].numpy(), off, atol=0.1)
+    with pytest.raises(RuntimeError):
+        s._load_thorax_lab(LAB, "0" * 64, torch.device("cpu"))
