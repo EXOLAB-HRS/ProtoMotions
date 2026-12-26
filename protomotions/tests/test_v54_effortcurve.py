@@ -1,8 +1,10 @@
 """CPU tests of the effort curve term (human_target_effort.py, 2026-12-26).
-1. recorded rollouts: hip moment, hip power and ankle power read now, both legs, against the validator's curves (features.derived_curves) of the same stride;
+1. recorded rollouts: hip moment, hip power and ankle power read now, both legs, against the curves of the same stride (features.derived_curves): pairing "validator" against the
+   validator's own, pairing "step" against those with the state moved to the middle of the control step (where the step-mean moment is);
 2. scores = independent recomputation (numpy); knee_curve / force_curve / thorax_curve unchanged; people score 1, more hip extension work or a wrong sign less;
 3. left / right: swapping the legs swaps the leg scores; mirrored joint signs are the parent's (checked in 1. on both legs);
 4. target file, names, MRO, log."""
+import copy
 import glob
 import hashlib
 import inspect
@@ -31,23 +33,32 @@ DT = 1 / 30
 
 
 @pytest.mark.skipif(not (have_gv2 and f3.have), reason="data not on this machine")
+@pytest.mark.parametrize("pairing", ["validator", "step"])
 @pytest.mark.parametrize("tag", ["kaT4_last_ss_s7_v10", "kaT4_last_ss_s7_v14"])
-def test_recorded_rollout_matches_validator(tag, monkeypatch):
+def test_recorded_rollout_matches_validator(tag, pairing, monkeypatch):
     if not glob.glob(f"{f3.ROLLOUTS}/{tag}/chunk_*.pt"):
         pytest.skip("rollout not on this machine")
-    F, *_, RIO = _gv2()
+    F, S, _, RIO = _gv2()
+    from gait_val import convention as C
     ro = RIO.load_rollout(f"{f3.ROLLOUTS}/{tag}")
-    by_leg = {}
-    for (e, side, a), (_, curves, T) in f3._validator(ro).items():
+    ref = ro
+    if pairing == "step":
+        ref = copy.copy(ro); ref.dof_pos = np.asarray(ro.dof_pos, float).copy(); ref.dof_pos[:-1] = 0.5 * (ref.dof_pos[:-1] + ref.dof_pos[1:])
+    ang, tt, by_leg = {s: C.leg_angles_deg(ro.dof_pos, ro.dof_names, s, ro.body)["ankle_dorsiflexion"] for s in "LR"}, np.arange(ro.T) * ro.dt, {}
+    for (e, side, a), (_, curves, T) in f3._validator(ref).items():
         c = F.derived_curves(dict(curves=curves, T=T * ro.dt, side=side))
-        by_leg.setdefault((e, side), []).append((a, [c["mom_hip"], c["pow_hip"], c["pow_ankle"]]))
+        Ts, p_ank = T * ro.dt, c["pow_ankle"]
+        if pairing == "step":                                                     # ankle work: the angle read half a step later (no averaging of two samples, which would smooth it)
+            t0 = a * ro.dt + ro.dt / 2
+            p_ank = c["mom_ankle"] * np.gradient(np.radians(F.lowpass_periodic(S.resample(tt, ang[side][:, e], t0, t0 + Ts), Ts)), Ts / 100)
+        by_leg.setdefault((e, side), []).append((a, [c["mom_hip"], c["pow_hip"], c["pow_ankle"], float(np.trapz(np.clip(p_ank, 0, None)) * Ts / 100)]))
     got = {(k, s): [] for k in EF_CURVES for s in "LR"}
 
     def on_step(s, t):
         if t < 330 or t % 5:
             return
         s._pct = (t - s._leg_onset) / s._leg_stride.clamp_min(1.0)
-        s.config.effort_curve_pairing = "validator"
+        s.config.effort_curve_pairing = pairing
         x, (_, p) = EffortSteering.effort_now(s), EffortSteering.knee_curve_index(s)
         for e in range(0, ro.n_env, 4):
             for l, side in enumerate("LR"):
@@ -57,11 +68,29 @@ def test_recorded_rollout_matches_validator(tag, monkeypatch):
                 for i, k in enumerate(EF_CURVES):
                     got[(k, side)].append((float(x[e, l, i]), r[i][int(p[e, l])]))
 
-    f3._online(ro, monkeypatch, on_step)
+    landing, work = {}, []
+
+    def strides(s, t):                                                             # ankle work of each whole stride, as update_gait asks for it
+        now = torch.full((ro.n_env, 2), float(t))
+        if "tc" in landing and bool(s._landed_now.any()):
+            s.config.effort_curve_pairing = pairing
+            w = EffortSteering.ankle_stride_work(s, (now - landing["tc"]).clamp(0, SG_RING - 3), (now - s._sg_tc).clamp(0, 1))
+            for e, l in torch.nonzero(s._landed_now & (landing["n"] >= 1)).tolist():
+                c = next((v for a, v in by_leg.get((e, "LR"[l]), ()) if abs(a - float(landing["tc"][e, l])) < 0.05), None)
+                if c is not None:
+                    work.append((float(w[e, l]), c[3]))
+        landing.update(tc=s._sg_tc.clone(), n=s._leg_strides.clone())
+        on_step(s, t)
+
+    f3._online(ro, monkeypatch, strides)
+    work = np.array(work); d = np.abs(work[:, 0] - work[:, 1])
+    print(f"  {tag} {pairing} ankle work: {len(work)} strides, here {work[:, 0].mean():.4f} validator's functions {work[:, 1].mean():.4f} J/kg, |diff| max {d.max():.4f}")
+    assert len(work) > 100 and abs(work[:, 0].mean() / work[:, 1].mean() - 1) < 0.02 and np.percentile(d, 95) < 0.03 * work[:, 1].mean()
     for (k, side), x in got.items():
         x = np.array(x); d = np.abs(x[:, 0] - x[:, 1]); r = np.corrcoef(x[:, 0], x[:, 1])[0, 1]
-        print(f"  {tag} {k:12s} {side} n {len(x)} r {r:+.3f} |diff| median {np.median(d):.3f} p95 {np.percentile(d, 95):.3f} (SD of the curve {x[:, 1].std():.3f})")
-        assert r > (0.95 if k == "hip_moment" else 0.9) and np.median(d) < 0.15 * x[:, 1].std(), (k, side)          # percent uses the LAST stride's length, as in training
+        print(f"  {tag} {pairing} {k:12s} {side} n {len(x)} r {r:+.3f} |diff| median {np.median(d):.3f} p95 {np.percentile(d, 95):.3f} (SD of the curve {x[:, 1].std():.3f})")
+        lo, med = (0.95, 0.15) if k == "hip_moment" else (0.9, 0.15) if pairing == "validator" else (0.88, 0.2)     # "step": one-step difference, noisier than two; that noise is signal_rms in the tolerance
+        assert r > lo and np.median(d) < med * x[:, 1].std(), (k, side)          # percent uses the LAST stride's length, as in training
 
 
 def _stub(v, rng, pairing="validator"):
@@ -80,12 +109,13 @@ def _stub(v, rng, pairing="validator"):
     s._sg_head = 1                                                                 # the ring wraps around: 1, 0, 99
     s._sg_kin = torch.tensor(rng.normal(0, 3, (n, SG_RING, 2, 3)), dtype=torch.float32)
     s._valid = torch.tensor(rng.random((n, 2)) > 0.2)
-    s._sg_ok = torch.tensor(rng.random((n, 2)) > 0.1)
     s._walk = s._tar_speed >= s.config.cadence_min_speed
     s._startup = torch.tensor(rng.random(n) > 0.7) & s._walk
     s._match = torch.tensor(rng.uniform(0.5, 1.0, n), dtype=torch.float32)
     s._no_steps = torch.tensor(rng.random(n) > 0.9)
     s._load_effort_curve(torch.device("cpu"))
+    s._ef_work[:] = torch.tensor(rng.uniform(0, 0.5, (n, 2)), dtype=torch.float32)
+    s._ef_work_ok[:] = torch.tensor(rng.random((n, 2)) > 0.1)
     return s
 
 
@@ -110,8 +140,10 @@ def test_scores_equal_recomputation(monkeypatch, pairing):
             w = np.radians(q[0] - q[2]) / (2 * DT) if pairing == "validator" else np.radians(q[0] - q[1]) / DT
             m = s._sig[e, l, 7:10].numpy(); x = (m[0], m[0] * w[0], m[2] * w[2])
             k = (1 + 2 * abs(float(s.target_ratio()[e]) - 1)) * (1.5 if v < 0.65 else 1.0)
-            y = np.mean([U((x[i] - np.interp(v, D["speed"], mean[:, i, p])) / (np.interp(v, D["speed"], tol[:, i, p]) * k)) for i in range(3)])
-            leg.append(y if s._valid[e, l] and s._sg_ok[e, l] else float(s._startup[e]))
+            y = [U((x[i] - np.interp(v, D["speed"], mean[:, i, p])) / (np.interp(v, D["speed"], tol[:, i, p]) * k)) for i in range(3)]
+            zw = (float(s._ef_work[e, l]) - np.interp(v, D["speed"], D["ankle_work"]["mean"])) / (np.interp(v, D["speed"], D["ankle_work"]["sd"]) * k)
+            y = (y[0] + y[1] + (y[2] + U(zw)) / 2) / 3
+            leg.append(y if s._valid[e, l] and s._ef_work_ok[e, l] else float(s._startup[e]))
         want = np.mean(leg) * float(s._match[e]) * (not s._no_steps[e]) if s._walk[e] else 1.0
         off += abs(out[e] - want) > 1e-3
     assert off == 0 and 0 < int(s._walk.sum()) < 256
@@ -120,7 +152,7 @@ def test_scores_equal_recomputation(monkeypatch, pairing):
 def _people(s, speed):
     """state that produces people's mean curve exactly at each leg's percent; returns the curve values [N, 2, 3]"""
     s.target_ratio = lambda: torch.ones(len(s._tar_speed))
-    s._valid[:] = s._sg_ok[:] = True; s._match[:] = 1; s._no_steps[:] = False
+    s._valid[:] = s._ef_work_ok[:] = True; s._match[:] = 1; s._no_steps[:] = False; s._ef_work[:] = D["ankle_work"]["mean"][D["speed"].index(speed)]
     _, p = s.knee_curve_index()
     y = torch.tensor(D["mean"][D["speed"].index(speed)], dtype=torch.float32)[:, p].permute(1, 2, 0)
     return y
@@ -152,10 +184,16 @@ def test_people_score_one_signs_and_sides(monkeypatch, capsys):
     s._pct = torch.full((200, 2), 0.55)                                                         # push-off: too little ankle power scores less
     y = _people(s, 1.0)
     assert (y[..., 2] > 1).all() and one([1.0, 1.0, 0.3]) < one([1.0, 1.0, 1.0]) - 0.05
+    base, w = one([1.0, 1.0, 1.0]), D["ankle_work"]["mean"][1]                                  # ankle work of the last stride: too little and too much score less
+    for f in (0.6, 1.4):
+        s._ef_work[:] = f * w
+        assert float(s.compute_scores()["effort_curve"].mean()) < base - 0.02
+    s._ef_work_ok[:, 0] = False; s._startup[:] = False                                          # no whole stride yet: that leg scores as in the parent's gate
+    assert float(s.compute_scores()["effort_curve"].max()) <= 0.51
     # left / right: different legs, then the same values with the legs exchanged
-    rng = np.random.default_rng(9); s = _stub(np.full(64, 1.2), rng); s._valid[:] = s._sg_ok[:] = True
+    rng = np.random.default_rng(9); s = _stub(np.full(64, 1.2), rng); s._valid[:] = s._ef_work_ok[:] = True
     z = s.effort_curve_z(s.effort_now()); a = s.compute_scores()["effort_curve"]
-    for k in ("_sig", "_pct", "_leg_stride", "_leg_onset", "_sg_tc"):
+    for k in ("_sig", "_pct", "_leg_stride", "_leg_onset", "_sg_tc", "_ef_work"):
         setattr(s, k, getattr(s, k).flip(1))
     s._sg_kin = s._sg_kin.flip(2)
     assert torch.equal(s.effort_curve_z(s.effort_now()), z.flip(1)) and torch.allclose(s.compute_scores()["effort_curve"], a, atol=1e-6)
@@ -166,6 +204,34 @@ def test_people_score_one_signs_and_sides(monkeypatch, capsys):
     assert abs(L["v50/effortcurve_hip_positive_power"] - float(x[..., 1].clamp_min(0).mean())) < 1e-5
     w = (s._pct >= 0.1) & (s._pct <= 0.3)
     assert abs(L["v50/effortcurve_hip_moment_10_30"] - float(x[..., 0][w].mean())) < 1e-5 and float(s._ef_acc.abs().sum()) == 0
+
+
+@pytest.mark.parametrize("pairing", ["validator", "step"])
+def test_ankle_work_update_and_reset(monkeypatch, pairing):
+    """a leg's work changes only when it lands after a whole stride that fits the ring; reset clears it"""
+    s = _stub(np.full(6, 1.0), np.random.default_rng(3), pairing)
+    t = torch.arange(SG_RING, dtype=torch.float32)
+    s._sg_head = 0                                                                 # entry -k is k steps old: ankle angle 5 sin(phase) deg, moment 1 N m/kg
+    ph = 2 * np.pi * (-t) / 30; s._sg_kin[:, (-torch.arange(SG_RING)) % SG_RING, :, 2] = (5 * torch.sin(ph))[None, :, None].expand(6, -1, 2)
+    s._sg_frc = torch.zeros(6, SG_RING, 2, 6); s._sg_frc[..., 2] = 1.0
+    s.env.progress_buf[:] = 300
+    s._leg_strides = torch.tensor([[3, 3], [0, 3], [3, 3], [3, 3], [3, 3], [3, 3]])
+    s._sg_tc = torch.full((6, 2), 269.5); s._sg_tc[2, 0] = 300.0 - SG_RING          # leg (2, 0): stride longer than the ring
+    s._ef_work[:] = -1.0; s._ef_work_ok[:] = False
+    land = torch.tensor([[1, 0], [1, 1], [1, 0], [0, 0], [1, 1], [0, 1]], dtype=torch.bool)
+
+    def parent(self):
+        self._leg_strides += land.long(); self._sg_tc = torch.where(land, torch.full_like(self._sg_tc, 299.5), self._sg_tc)
+    monkeypatch.setattr(ThoraxSteering, "update_gait", parent, raising=False)
+    monkeypatch.setattr(ThoraxSteering, "reset", lambda self, env_ids: None, raising=False)
+    s.update_gait()
+    want = torch.tensor([[1, 0], [0, 1], [0, 0], [0, 0], [1, 1], [0, 1]], dtype=torch.bool)
+    assert torch.equal(s._ef_work_ok, want) and (s._ef_work[~want] == -1).all()
+    x = 2 * np.radians(5)                                                           # moment 1, angle +-5 deg: positive work of one period = peak to peak angle (rad), less the 10 Hz filter's share
+    assert torch.allclose(s._ef_work[want], torch.full((int(want.sum()),), x), rtol=0.02), s._ef_work[want]
+    s.reset(torch.tensor([0, 4]))
+    assert not s._ef_work_ok[[0, 4]].any() and (s._ef_work[[0, 4]] == 0).all() and s._ef_work_ok[1, 1] and s._ef_work_ok[5, 1]
+    s.reset(torch.tensor([], dtype=torch.long))
 
 
 def test_file_names_and_mro():
@@ -180,6 +246,6 @@ def test_file_names_and_mro():
     for m in (human_target_focus3, human_target_steering, human_target_knee, human_target_force, human_target_thorax):
         assert not (new & _assigned(m)) - {"_log_cache"}
     assert EffortSteering.__mro__[1] is ThoraxSteering
-    for meth in ("__init__", "compute_scores", "step", "epoch_log"):
+    for meth in ("reset", "update_gait", "__init__", "compute_scores", "step", "epoch_log"):
         assert "super()." in inspect.getsource(EffortSteering.__dict__[meth])
     assert EffortConfig()._target_ == f"{human_target_effort.__name__}.{EffortSteering.__name__}"

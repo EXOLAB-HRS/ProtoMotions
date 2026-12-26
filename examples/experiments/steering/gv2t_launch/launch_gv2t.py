@@ -199,7 +199,7 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw_kc6": (f"m2_kc4_fx4_mom30_up30_th18{x}_tsw", {"knee_curve": (4.0, 6.0), "knee_landing_focus": (3.0, 1.0)}) for x in ("", "_hd")},   # 12-26 round 6: knee curve instead of the knee numbers per stride, same sum
          "m2_kc4_fx4_mom30_up30_th18_tsw_sx20": ("m2_kc4_fx4_mom30_up30_th18_tsw", {}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20", {}),   # 12-26 round 7
          "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0), "pushoff_focus": (1.5, 4.5)}),   # 12-26 knee / ankle residual
-         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8", {})}   # 12-26 hip / ankle effort
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8", {"pushoff_focus": (4.5, 1.5)})}   # 12-26 hip / ankle effort; pushoff_focus as in A3
 NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")},
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": {".env.control_components.steering.force_curve_stand_score": (False, True)},
@@ -347,9 +347,9 @@ if KCW:                                                                         
     if "thorax_curve" in KCW and ((s["thorax_curve_span"], s["thorax_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["thorax_curve"].dynamic_vars["value"].name != "ht_thorax_curve"): raise SystemExit("REFUSED: thorax curve span / mix / value")
     if "ankle_curve" in KCW and ((s["ankle_curve_span"], s["ankle_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["ankle_curve"].dynamic_vars["value"].name != "ht_ankle_curve"): raise SystemExit("REFUSED: ankle curve span / mix / value")
     if "effort_curve" in KCW:                                                              # 12-26: hip moment, hip power, ankle power
-        if (s["effort_curve_span"], s["effort_curve_linear_mix"], s["effort_curve_pairing"]) != (8.0, 0.5, m.EFFORT_CURVE_PAIRING) or env.reward_components["effort_curve"].dynamic_vars["value"].name != "ht_effort_curve": raise SystemExit("REFUSED: effort curve span / mix / pairing / value")
+        if (s["effort_curve_span"], s["effort_curve_linear_mix"], s["effort_curve_pairing"]) != (8.0, 0.5, "step") or env.reward_components["effort_curve"].dynamic_vars["value"].name != "ht_effort_curve": raise SystemExit("REFUSED: effort curve span / mix / pairing / value")
         if sha(PM / "protomotions" / s["effort_curve_file"]) != s["effort_curve_sha256"]: raise SystemExit("REFUSED: effort curve file SHA")
-        print("effort curve: hip moment, hip power, ankle power against people's curves now | moment and velocity paired as:", s["effort_curve_pairing"], "| targets", s["effort_curve_sha256"][:16])
+        print("effort curve: hip moment, hip power, ankle power against people's curves now, ankle work of the last stride | moment and velocity paired as:", s["effort_curve_pairing"], "| targets", s["effort_curve_sha256"][:16])
     print("curve terms", KCW, "| 0.5 K(z) + 0.5 clamp(1 - |z| / 8); knee_curve: knee flexion and net moment, force_curve: fore-aft ground force, thorax_curve: thorax-pelvis rotation and thorax tilt, ankle_curve: ankle angle and net moment, against people's curve now | targets", E["HC_V50_TARGETS_SHA"][:16])
 elif "knee_curve" in w or "knee_curve_span" in s: raise SystemExit("REFUSED: knee curve term outside its recipes")
 if "force_curve" not in KCW and ("force_curve" in w or "force_curve_span" in s): raise SystemExit("REFUSED: force curve term outside its recipes")
@@ -481,7 +481,9 @@ if a.keep_state:                                                                
     for _t in {t for x in _chain for t in WSTEP[x][1]} - _nt:                                # weights: first old and last new value of the steps
         _p, _v = f".env.reward_components.{_t}.static_params.weight", [WSTEP[x][1][_t] for x in _chain[::-1] if _t in WSTEP[x][1]]
         if (float(_y[_p]), float(_x[_p])) != (_v[0][0], _v[-1][1]): raise SystemExit(f"REFUSED: --keep-state: weight {_t} {_y[_p]} -> {_x[_p]}, the steps say {_v}")
-        _ok.add(_p)
+        if any(x[1] != y[0] for x, y in zip(_v, _v[1:])): raise SystemExit(f"REFUSED: --keep-state: the steps of {_t} do not follow each other {_v}")
+        _ok.add(_p) if _v[0][0] != _v[-1][1] else None                                       # there and back again (pushoff_focus from A3): must be equal
+        print("weight step from the parent:", _t, float(_y[_p]), "->", float(_x[_p]), "| steps", _v)
     if _nt:                                                                               # new terms: component, steering class / options, protection (each step was compared with its control above)
         _st, _pt, _n = ".env.control_components.steering", ".env.reward_curriculum.protected_terms", len(_pc["env"].reward_curriculum.protected_terms)
         _ok |= {_st + "()", _st + "{}", _st + "._target_", ".env.reward_components{}", _pt + "[]", *(f"{_pt}.{_n + i}" for i in range(len(_nt)))}
