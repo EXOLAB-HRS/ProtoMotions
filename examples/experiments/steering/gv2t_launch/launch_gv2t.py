@@ -1,4 +1,7 @@
-"""2026-12-26 (same file): recipe ..._tsw_sx20_tr_kc8_r1 (WSTEP: knee_curve 8.0, knee_landing_focus 1.0) and two run options, both off by default:
+"""2026-12-26 round 2 (same file): recipe ..._tr_kc8_ef8_r1 (NEWTERM: effort_curve 8.0, class ...ThoraxEffortVicSteering). --keep-state also accepts a parent several recipe steps back
+(A3 = control of the control): every step between is a weight step or a new term, and the parent's configs may differ in exactly those. --resid also accepts a parent that is itself a
+residual checkpoint: HC_RESID_ROOT = the file it stands on, from the parent's hc_residual.json (model.py: the frozen base is then the parent's whole policy).
+2026-12-26 (same file): recipe ..._tsw_sx20_tr_kc8_r1 (WSTEP: knee_curve 8.0, knee_landing_focus 1.0) and two run options, both off by default:
 --keep-state = continue the parent's training state instead of a fork that restarts it: the parent's own discriminator, all four optimizers, the advantage
   EMA (a fork starts it at 0 / 1: 99 % of the advantages clamped, ~100 epochs until it settles) and the motion weights are kept; epoch / transitions still start at 0. Needs the same AMP
   pack, the same discriminator input, a parent whose recipe is this recipe's control, a finished knee ramp; the parent's resolved configs may differ only in the recipe step.
@@ -142,7 +145,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -164,7 +167,12 @@ if a.parent_run:                                                        # parent
     print(f"parent actor outputs {_pm['_actor.mu.mlp.4.weight'].shape[0]}, env vic_schedule {_vs}, curriculum {_ev.get('reward_curriculum', {}).get('stage')}")
     if _pm["_actor.mu.mlp.4.weight"].shape[0] != 79 or (_vs.get("alpha"), _vs.get("beta")) != (1.0, 0.0): raise SystemExit("REFUSED: parent is not a finished VIC run (79 outputs, alpha 1, beta 0)")
     PARENT_DISC_IN = int(_pm["_discriminator.models.0.mlp.0.weight"].shape[1]); print("parent discriminator input", PARENT_DISC_IN)
-    if any(k.startswith("_actor.hc_resid_") for k in _pm): raise SystemExit("REFUSED: the parent checkpoint is a residual checkpoint (its actor alone is not its policy)")   # 2026-12-26
+    PARENT_RESID = None                                                     # 2026-12-26: a residual parent needs --resid, and the file it stands on
+    if any(k.startswith("_actor.hc_resid_") for k in _pm):
+        if not a.resid: raise SystemExit("REFUSED: the parent checkpoint is a residual checkpoint (its actor alone is not its policy): only with --resid")
+        PARENT_RESID = json.loads((pck.parent / "hc_residual.json").read_text())
+        if PARENT_RESID.get("root"): raise SystemExit("REFUSED: the parent is a residual on a residual: a third level is not supported")
+        if bytes(_pm["_actor.hc_resid_base_sha"].tolist()).hex() != PARENT_RESID["base_sha256"] or sha(PARENT_RESID["base"]) != PARENT_RESID["base_sha256"] or {i: x / 1e6 for i, x in enumerate(_pm["_actor.hc_resid_w_e6"].tolist()) if x} != {i: x for i, _, x in PARENT_RESID["weights"]}: raise SystemExit("REFUSED: the parent checkpoint's residual marks, its hc_residual.json and the base file do not agree")
     PARENT_KPASS = _vs.get("kpass_min_angle_steps")
     del _pm, _ev
 if (a.keep_state or a.resid) and not (a.parent_run and a.parent_ckpt): raise SystemExit("REFUSED: --keep-state / --resid need --parent-run and --parent-ckpt")
@@ -190,7 +198,8 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw": (f"m2_kc4_fx4_mom30_up30_th18{x}", {"thorax_focus": (1.8, 0.1), "upper3_focus": (3.0, 1.5)}) for x in ("", "_hd", "_hd_ss20_sq")},   # 12-26 round 6: thorax curve instead of the thorax range terms, same sum
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw_kc6": (f"m2_kc4_fx4_mom30_up30_th18{x}_tsw", {"knee_curve": (4.0, 6.0), "knee_landing_focus": (3.0, 1.0)}) for x in ("", "_hd")},   # 12-26 round 6: knee curve instead of the knee numbers per stride, same sum
          "m2_kc4_fx4_mom30_up30_th18_tsw_sx20": ("m2_kc4_fx4_mom30_up30_th18_tsw", {}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20", {}),   # 12-26 round 7
-         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0), "pushoff_focus": (1.5, 4.5)})}   # 12-26 knee / ankle residual
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0), "pushoff_focus": (1.5, 4.5)}),   # 12-26 knee / ankle residual
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8", {})}   # 12-26 hip / ankle effort
 NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")},
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": {".env.control_components.steering.force_curve_stand_score": (False, True)},
@@ -198,7 +207,7 @@ NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.re
           "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": {".env.control_components.steering.thorax_curve_lab_file": (None, "robot_configs/human_model/human_model_v5_4/thorax_rotation_targets.json"), ".env.control_components.steering.thorax_curve_lab_sha256": (None, "67d44147d53e9e41fa9fa95cd0f21f3bc7fec7b74ffc740986eb84c38e0ccf89")}}
 NEWTERM = {"m2_kc4": {"knee_curve": 4.0}, "m2_po45_kc4": {"knee_curve": 4.0}, "m2_kc4_fx4": {"force_curve": 4.0}, "m2_po45_kc4_fx4": {"force_curve": 4.0}, "m2_kc4_fx4_mom30_up30_th18_tc4": {"thorax_curve": 4.0},
            "m2_kc4_fx4_mom30_up30_th18_ac4": {"ankle_curve": 4.0}, "m2_kc4_fx4_mom30_up30_th18_tc4_ac4": {"ankle_curve": 4.0},
-           "m2_kc4_fx4_mom30_up30_th18_tc2": {"thorax_curve": 2.0}, "m2_kc4_fx4_mom30_up30_th18_hd_tsw": {"thorax_curve": 3.2}, "m2_kc4_fx4_mom30_up30_th18_tsw": {"thorax_curve": 3.2}, "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw": {"thorax_curve": 3.2}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
+           "m2_kc4_fx4_mom30_up30_th18_tc2": {"thorax_curve": 2.0}, "m2_kc4_fx4_mom30_up30_th18_hd_tsw": {"thorax_curve": 3.2}, "m2_kc4_fx4_mom30_up30_th18_tsw": {"thorax_curve": 3.2}, "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw": {"thorax_curve": 3.2}, "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8": {"effort_curve": 8.0}}  # 12-25 round 2                                                 # 12-24 steps that add a reward term to their control: recipe -> {term: weight}
 _ws = NAME.split("_gv2t_kneefix_amp40_")[-1][:-len("_r1")]; STEP = _ws if _ws in WSTEP else None
 SW, KCW, _k = {}, {}, STEP                                                                         # weights that differ from M2's, over the whole chain of steps
 while _k in WSTEP: SW, KCW, _k = {**{t: n for t, (_, n) in WSTEP[_k][1].items()}, **SW}, {**NEWTERM.get(_k, {}), **KCW}, WSTEP[_k][0]
@@ -210,8 +219,8 @@ LSGAN_RECIPE = NAME.endswith(("_gv2t_all_lsgan_r1", "_gv2t_all_lsganlocal_r1", "
 LOCAL_DOF_VEL = not (NAME.endswith("_gv2t_all_lsganlocalnv_r1") or CHAIN_RECIPE)   # review 12-21: nv = no joint velocities
 ALL_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnoamp_r1", "_gv2t_allnotwist_r1")) or (LSGAN_RECIPE and not CHAIN_RECIPE); AMPFIX_RECIPE = NAME.endswith(("_gv2t_all_r1", "_gv2t_allnotwist_r1"))
 FOCUS_RECIPE = True; SHIFT_SCHED = 15_000_000 if ("_noshift" in NAME or ALL_RECIPE) else None
-if KCW: VIC_NAMES[NAME] = f"HumanTargetWsGroupUpperFrontalSagittalFocus3Knee{'Force' if 'force_curve' in KCW else ''}{'Thorax' if 'thorax_curve' in KCW else ''}{'Ankle' if 'ankle_curve' in KCW else ''}VicSteering"      # 12-24 knee curve term, 12-25 + force curve term
-STEER_MOD = "human_target_ankle." if "ankle_curve" in KCW else "human_target_thorax." if "thorax_curve" in KCW else "human_target_force." if "force_curve" in KCW else "human_target_knee." if KCW else "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
+if KCW: VIC_NAMES[NAME] = f"HumanTargetWsGroupUpperFrontalSagittalFocus3Knee{'Force' if 'force_curve' in KCW else ''}{'Thorax' if 'thorax_curve' in KCW else ''}{'Ankle' if 'ankle_curve' in KCW else ''}{'Effort' if 'effort_curve' in KCW else ''}VicSteering"      # 12-24 knee curve term, 12-25 + force curve term
+STEER_MOD = "human_target_effort." if "effort_curve" in KCW else "human_target_ankle." if "ankle_curve" in KCW else "human_target_thorax." if "thorax_curve" in KCW else "human_target_force." if "force_curve" in KCW else "human_target_knee." if KCW else "human_target_focus3." if FOCUS3_RECIPE else "human_target_focus." if FOCUS_RECIPE else "human_target_sagittal."   # e02   # e01 ws344       # e13 r2 only       # e13: workshop-reference continuations only
 if NAME not in VIC_NAMES: raise SystemExit(f"REFUSED: this VIC launcher runs {sorted(VIC_NAMES)} only")
 from protomotions.envs.control.vic_steering import VicSteeringConfig as _VC
 from protomotions.envs.control.human_target_steering import HumanTargetSteeringConfig as _HC
@@ -337,11 +346,16 @@ if KCW:                                                                         
     if "force_curve" in KCW and ((s["force_curve_span"], s["force_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["force_curve"].dynamic_vars["value"].name != "ht_force_curve"): raise SystemExit("REFUSED: force curve span / mix / value")
     if "thorax_curve" in KCW and ((s["thorax_curve_span"], s["thorax_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["thorax_curve"].dynamic_vars["value"].name != "ht_thorax_curve"): raise SystemExit("REFUSED: thorax curve span / mix / value")
     if "ankle_curve" in KCW and ((s["ankle_curve_span"], s["ankle_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["ankle_curve"].dynamic_vars["value"].name != "ht_ankle_curve"): raise SystemExit("REFUSED: ankle curve span / mix / value")
+    if "effort_curve" in KCW:                                                              # 12-26: hip moment, hip power, ankle power
+        if (s["effort_curve_span"], s["effort_curve_linear_mix"], s["effort_curve_pairing"]) != (8.0, 0.5, m.EFFORT_CURVE_PAIRING) or env.reward_components["effort_curve"].dynamic_vars["value"].name != "ht_effort_curve": raise SystemExit("REFUSED: effort curve span / mix / pairing / value")
+        if sha(PM / "protomotions" / s["effort_curve_file"]) != s["effort_curve_sha256"]: raise SystemExit("REFUSED: effort curve file SHA")
+        print("effort curve: hip moment, hip power, ankle power against people's curves now | moment and velocity paired as:", s["effort_curve_pairing"], "| targets", s["effort_curve_sha256"][:16])
     print("curve terms", KCW, "| 0.5 K(z) + 0.5 clamp(1 - |z| / 8); knee_curve: knee flexion and net moment, force_curve: fore-aft ground force, thorax_curve: thorax-pelvis rotation and thorax tilt, ankle_curve: ankle angle and net moment, against people's curve now | targets", E["HC_V50_TARGETS_SHA"][:16])
 elif "knee_curve" in w or "knee_curve_span" in s: raise SystemExit("REFUSED: knee curve term outside its recipes")
 if "force_curve" not in KCW and ("force_curve" in w or "force_curve_span" in s): raise SystemExit("REFUSED: force curve term outside its recipes")
 if "thorax_curve" not in KCW and ("thorax_curve" in w or "thorax_curve_span" in s): raise SystemExit("REFUSED: thorax curve term outside its recipes")
 if "ankle_curve" not in KCW and ("ankle_curve" in w or "ankle_curve_span" in s): raise SystemExit("REFUSED: ankle curve term outside its recipes")
+if "effort_curve" not in KCW and ("effort_curve" in w or "effort_curve_span" in s): raise SystemExit("REFUSED: effort curve term outside its recipes")
 if (ag.amp_parameters.advantage_stream_balance, ag.amp_parameters.advantage_balance_max_gain) != (AMPBAL_RECIPE or AMP20, 200.0): raise SystemExit(f"REFUSED: advantage_stream_balance {ag.amp_parameters.advantage_stream_balance} (max gain {ag.amp_parameters.advantage_balance_max_gain}) for {NAME}")
 _mk = ag.amp_parameters.advantage_mask_key                                              # 12-22 amp20: no AMP advantage while standing
 if _mk != ("amp_walk_mask" if AMP20 else None) or ("amp_walk_mask" in env.observation_components) != AMP20 or ("amp_walk_mask" in ag.model.in_keys) != AMP20: raise SystemExit(f"REFUSED: advantage_mask_key {_mk} / observation / model.in_keys for {NAME}")
@@ -360,7 +374,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
     _m40 = importlib.import_module("examples.experiments.steering." + (NAME.replace(f"_{STEP}_r1", f"_{WSTEP[STEP][0]}_r1") if STEP else NAME.replace("_walkdisc_r1", "_r1").replace("_noangvel_r1", "_r1").replace("_kl3_r1", "_r1").replace("_mom15_r1", "_r1")))
     _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
-    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN", "THORAX_CURVE_W", "THORAX_CURVE_MIX", "THORAX_CURVE_SPAN", "ANKLE_CURVE_W", "ANKLE_CURVE_MIX", "ANKLE_CURVE_SPAN", "STAND_START_PROB", "STAND_START_POSE", "THORAX_LAB_FILE", "THORAX_LAB_SHA")}
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN", "THORAX_CURVE_W", "THORAX_CURVE_MIX", "THORAX_CURVE_SPAN", "ANKLE_CURVE_W", "ANKLE_CURVE_MIX", "ANKLE_CURVE_SPAN", "EFFORT_CURVE_W", "EFFORT_CURVE_MIX", "EFFORT_CURVE_SPAN", "EFFORT_CURVE_PAIRING", "EFFORT_CURVE_FILE", "EFFORT_CURVE_SHA", "STAND_START_PROB", "STAND_START_POSE", "THORAX_LAB_FILE", "THORAX_LAB_SHA")}
     _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
     _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
     _cc = ".agent.reference_obs_components.cadence_cond.static_params"
@@ -453,14 +467,26 @@ if a.keep_state:                                                                
     if (pman.get("pins") or {}).get("motion", ["", ""])[1] != E["V50_MOTION_SHA"] or not AMP20 or PARENT_DISC_IN != DISC_IN: raise SystemExit(f"REFUSED: --keep-state needs the parent's AMP pack and discriminator input {DISC_IN} (parent {PARENT_DISC_IN})")
     if PARENT_KPASS is None or PARENT_KPASS < KPM[1]: raise SystemExit(f"REFUSED: --keep-state: the parent's knee ramp is not finished ({PARENT_KPASS} of {KPM[1]} control steps)")
     _pexp = next((pathlib.Path(y).stem for x, y in zip(pman["command"], pman["command"][1:]) if x == "--experiment-path"), None)
-    if STEP is None or _pexp != _m40.__name__.split(".")[-1]: raise SystemExit(f"REFUSED: --keep-state: parent recipe {_pexp} is not this recipe's control {_m40.__name__.split('.')[-1]}")
+    _rec = lambda k: NAME.replace(f"_{STEP}_r1", f"_{k}_r1"); _chain, _k = [], STEP          # recipe steps from the parent's recipe to this one
+    while _k in WSTEP and _rec(_k) != _pexp: _chain, _k = [*_chain, _k], WSTEP[_k][0]
+    if not _chain or _rec(_k) != _pexp or any(x in NEWOPT for x in _chain): raise SystemExit(f"REFUSED: --keep-state: parent recipe {_pexp} is not a control of {NAME} through weight steps and new terms only (steps {_chain})")
+    print("recipe steps from the parent:", _chain[::-1])
     _pc = torch.load(pmodel / "resolved_configs.pt", map_location="cpu", weights_only=False)      # the run itself, with its command line, not only its recipe
     _cc_ = {k: cfg[k] for k in ("robot", "terrain", "scene_lib", "motion_lib", "env", "agent")}; _x, _y = dict(_leaves(_cc_)), dict(_leaves({k: _pc[k] for k in _cc_}))
     _over = {".robot.simulation_params.isaaclab.fps": "240", ".robot.simulation_params.isaaclab.decimation": "8"}; _x.update({k: v for k, v in _over.items() if k in _x})            # the training command's overrides (cmd below)
     _x, _y = ({k: v for k, v in z.items() if not k.endswith("._device_ready")} for z in (_x, _y))            # set at run time, not a setting
     _strip = lambda v: v.split("examples/experiments/", 1)[-1].split("protomotions/", 1)[-1] if isinstance(v, str) else v       # same file in another worktree
     _dif = {k: (_y.get(k), _x.get(k)) for k in sorted(_x.keys() | _y.keys()) if _strip(_x.get(k)) != _strip(_y.get(k))}
-    _ok = {f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]} | {".agent.batch_size", ".agent.training_max_steps", ".agent.save_epoch_checkpoint_every"}       # run size: launcher arguments
+    _ok, _nt = {".agent.batch_size", ".agent.training_max_steps", ".agent.save_epoch_checkpoint_every"}, {t for x in _chain for t in NEWTERM.get(x, {})}       # run size: launcher arguments; terms new since the parent
+    for _t in {t for x in _chain for t in WSTEP[x][1]} - _nt:                                # weights: first old and last new value of the steps
+        _p, _v = f".env.reward_components.{_t}.static_params.weight", [WSTEP[x][1][_t] for x in _chain[::-1] if _t in WSTEP[x][1]]
+        if (float(_y[_p]), float(_x[_p])) != (_v[0][0], _v[-1][1]): raise SystemExit(f"REFUSED: --keep-state: weight {_t} {_y[_p]} -> {_x[_p]}, the steps say {_v}")
+        _ok.add(_p)
+    if _nt:                                                                               # new terms: component, steering class / options, protection (each step was compared with its control above)
+        _st, _pt, _n = ".env.control_components.steering", ".env.reward_curriculum.protected_terms", len(_pc["env"].reward_curriculum.protected_terms)
+        _ok |= {_st + "()", _st + "{}", _st + "._target_", ".env.reward_components{}", _pt + "[]", *(f"{_pt}.{_n + i}" for i in range(len(_nt)))}
+        _ok |= {k for k in _dif if k not in _y and k.startswith(tuple(f".env.reward_components.{t}" for t in _nt) + tuple(f"{_st}.{t}_" for t in _nt))}
+        if tuple(_pc["env"].reward_curriculum.protected_terms) != tuple(cur["protected_terms"])[:_n] or set(cur["protected_terms"][_n:]) != _nt: raise SystemExit("REFUSED: --keep-state: protected terms")
     if ".agent.batch_size" in _dif: _ok.add(".agent.amp_parameters.discriminator_batch_size")       # follows the batch size (smoke: 2048); at the parent's batch size it must be equal
     print("parent run's resolved configs (parent, here):", len(_y), "values, differences", _dif)
     if set(_dif) - _ok: raise SystemExit(f"REFUSED: --keep-state: the parent run differs in {sorted(set(_dif) - _ok)[:20]}")
@@ -475,11 +501,11 @@ RESID = None
 if a.resid:                                                                          # 2026-12-26: residual on the frozen parent checkpoint; the environment must say exactly what the spec says for THIS config
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import resid_spec as _rs
     if a.resid not in _rs.SPECS: raise SystemExit(f"REFUSED: --resid {a.resid}, known {sorted(_rs.SPECS)}")
-    _rows = _rs.table(env, rob, a.resid, ag.model.actor.num_out); _want = dict(HC_RESID_BASE=str(pck), HC_RESID_BASE_SHA256=pman["checkpoint_sha256"], HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows))
+    _rows = _rs.table(env, rob, a.resid, ag.model.actor.num_out); _want = dict(HC_RESID_BASE=str(pck), HC_RESID_BASE_SHA256=pman["checkpoint_sha256"], HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows), **(dict(HC_RESID_ROOT=PARENT_RESID["base"]) if PARENT_RESID else {}))
     _have = {k: v for k, v in E.items() if k.startswith("HC_RESID")}
     if dict(_have, HC_RESID_BASE=str(pathlib.Path(_have.get("HC_RESID_BASE", "")).resolve())) != _want: raise SystemExit(f"REFUSED: HC_RESID_* {_have}, expected {_want}")
-    RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, env=" ".join(f"{k}={v}" for k, v in _want.items()))
-    print("residual", a.resid, "on", pck, pman["checkpoint_sha256"][:16], "| index name weight:", "; ".join(f"{i} {n} {x:g}" for i, n, x in _rows), "| every other output = the parent's")
+    RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, **(dict(root=PARENT_RESID["base"], root_sha256=PARENT_RESID["base_sha256"], root_spec=PARENT_RESID["spec"], root_weights=PARENT_RESID["weights"]) if PARENT_RESID else {}), env=" ".join(f"{k}={v}" for k, v in _want.items()))
+    print("residual", a.resid, "on", pck, pman["checkpoint_sha256"][:16], "| index name weight:", "; ".join(f"{i} {n} {x:g}" for i, n, x in _rows), "| every other output = the parent's", *(["| the parent is itself a residual", PARENT_RESID["spec"], "on", PARENT_RESID["base"], PARENT_RESID["base_sha256"][:16]] if PARENT_RESID else []))
 print("parent training state", "KEPT (discriminator, optimizers, advantage EMA, motion weights)" if a.keep_state else "restarted (optimizers, advantage EMA)")
 out["resid"], out["keep_state"] = RESID, a.keep_state
 out["upper2_focus"] = {k: w.get(k) for k in U2} if FOCUS2_RECIPE else None                       # 12-22

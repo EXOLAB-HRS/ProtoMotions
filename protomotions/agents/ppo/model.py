@@ -36,7 +36,8 @@ from protomotions.agents.base_agent.model import BaseModel
 def _hc_resid_spec(num_out: int):
     """Residual settings from the environment, None when HC_RESID_BASE is not set (= no residual, nothing changes).
     Weight per action index, later ones win: HC_RESID_W everywhere (default 0), 1 on HC_RESID_IDX ("i,j"), w on HC_RESID_WIDX
-    ("i:w,j:w", 2026-12-26), 0 on HC_RESID_ZERO_IDX. HC_RESID_BASE_SHA256 (optional): refuse another base file."""
+    ("i:w,j:w", 2026-12-26), 0 on HC_RESID_ZERO_IDX. HC_RESID_BASE_SHA256 (optional): refuse another base file.
+    HC_RESID_ROOT: only when HC_RESID_BASE is itself a residual checkpoint: the file ITS residual stands on (checked against its mark)."""
     import hashlib
     import os
     path = os.environ.get("HC_RESID_BASE")
@@ -62,15 +63,29 @@ def _hc_resid_spec(num_out: int):
     want = os.environ.get("HC_RESID_BASE_SHA256")
     if want and want != h.hexdigest():
         raise RuntimeError(f"HC_RESID_BASE {path} has SHA256 {h.hexdigest()}, HC_RESID_BASE_SHA256 says {want}")
-    return dict(path=path, w=w, sha=h.hexdigest(), idx=idx, widx=widx, other=other)
+    return dict(path=path, w=w, sha=h.hexdigest(), idx=idx, widx=widx, other=other, root=os.environ.get("HC_RESID_ROOT") or None)
 
 
-def _hc_resid_base_mu(path):
-    """Actor mean weights of the base checkpoint, keys without the "_actor.mu." prefix."""
+def _hc_resid_base_mu(path, root=None):
+    """(actor mean weights of the base checkpoint, None), keys without the "_actor.mu." prefix. A base that is itself a residual
+    checkpoint (2026-12-26) needs root = the file it stands on, and gives (its mean weights, dict(mu=root's mean weights, w_e6, sha))."""
+    import hashlib
     sd = torch.load(path, map_location="cpu", weights_only=False)["model"]
-    if any(k.startswith("_actor.hc_resid_") for k in sd):
-        raise RuntimeError(f"HC_RESID_BASE {path} is itself a residual checkpoint: its actor mean alone is not its policy")
-    return {k[len("_actor.mu."):]: v for k, v in sd.items() if k.startswith("_actor.mu.")}
+    mu = {k[len("_actor.mu."):]: v for k, v in sd.items() if k.startswith("_actor.mu.")}
+    marked = any(k.startswith("_actor.hc_resid_") for k in sd)
+    if marked != bool(root):
+        raise RuntimeError(f"HC_RESID_BASE {path} is itself a residual checkpoint: its actor mean alone is not its policy, set HC_RESID_ROOT" if marked
+                           else f"HC_RESID_ROOT is set, but HC_RESID_BASE {path} is not a residual checkpoint")
+    if not marked:
+        return mu, None
+    sha = bytes(sd["_actor.hc_resid_base_sha"].cpu().tolist()).hex()
+    h = hashlib.sha256()
+    with open(root, "rb") as f:
+        for block in iter(lambda: f.read(1 << 22), b""):
+            h.update(block)
+    if h.hexdigest() != sha:
+        raise RuntimeError(f"HC_RESID_ROOT {root} has SHA256 {h.hexdigest()}, HC_RESID_BASE stands on {sha}")
+    return mu, dict(mu=_hc_resid_base_mu(root)[0], w_e6=sd["_actor.hc_resid_w_e6"].cpu(), sha=sha)      # root itself residual: refused
 
 
 def _hc_residual(actor, tensordict, mu):
@@ -78,7 +93,10 @@ def _hc_residual(actor, tensordict, mu):
     mu_out = mu_base + w * (mu - mu_base): mu_base is a frozen copy of the actor mean loaded from HC_RESID_BASE (the
     parent checkpoint), mu the trainable actor (initialised from the same parent, so the residual starts at 0).
     w per action index: _hc_resid_spec (default 0: those outputs stay exactly the parent's). The frozen copy is kept out of the
-    module tree (not in state_dict / optimiser); w and the SHA256 of the base are in the state_dict (PPOActor)."""
+    module tree (not in state_dict / optimiser); w and the SHA256 of the base are in the state_dict (PPOActor).
+    Base that is itself a residual policy on root (HC_RESID_ROOT, 2026-12-26), all of it frozen:
+      mu_out = [mu_root + w_base * (mu_base - mu_root)] + w * (mu - mu_base): starts as the base's policy for ANY w, and with
+    w = 1 where the base had 0.3 the new run can move that output fully."""
     spec = actor.__dict__.get("_hc_resid_cfg")
     if spec is None:
         return mu
@@ -86,17 +104,30 @@ def _hc_residual(actor, tensordict, mu):
     if st is None:
         import copy
         shared = {id(m.fabric): m.fabric for m in actor.mu.modules() if getattr(m, "fabric", None) is not None}   # not copied
-        base = copy.deepcopy(actor.mu, shared)
-        base.load_state_dict(_hc_resid_base_mu(spec["path"]))
-        base = base.to(mu.device).eval()
-        for p_ in base.parameters():
-            p_.requires_grad_(False)
-        st = actor.__dict__["_hc_resid"] = dict(base=base, w=spec["w"].to(mu.device))
+
+        def frozen(weights):
+            net = copy.deepcopy(actor.mu, dict(shared))      # deepcopy writes into the memo: a new one per copy
+            net.load_state_dict(weights)
+            net = net.to(mu.device).eval()
+            for p_ in net.parameters():
+                p_.requires_grad_(False)
+            return net
+
+        weights, below = _hc_resid_base_mu(spec["path"], spec["root"])
+        st = actor.__dict__["_hc_resid"] = dict(base=frozen(weights), w=spec["w"].to(mu.device), root=None)
+        if below is not None:
+            st["root"], st["root_w"] = frozen(below["mu"]), (below["w_e6"].double() / 1e6).float().to(mu.device)
+            print(f"[hc_resid] base is itself a residual on {spec['root']} sha {below['sha'][:16]}, frozen with it", flush=True)
         print(f"[hc_resid] base {spec['path']} sha {spec['sha'][:16]} trainable idx {spec['idx']} per-index w {spec['widx']} "
               f"other w {spec['other']}", flush=True)
     with torch.no_grad():
         mb = st["base"](tensordict.clone(False))[actor.config.mu_key]
-    return mb + st["w"] * (mu - mb)
+        if st["root"] is None:
+            start = mb
+        else:
+            m0 = st["root"](tensordict.clone(False))[actor.config.mu_key]
+            start = m0 + st["root_w"] * (mb - m0)
+    return start + st["w"] * (mu - mb)
 
 
 class PPOActor(TensorDictModuleBase):
@@ -144,6 +175,13 @@ class PPOActor(TensorDictModuleBase):
         """Refuse a residual checkpoint without its own residual settings (it would silently be another policy), and vice versa."""
         spec = self.__dict__.get("_hc_resid_cfg")
         kw, ks = prefix + "hc_resid_w_e6", prefix + "hc_resid_base_sha"
+        if spec is not None and spec["root"] and kw in state_dict and bytes(state_dict[ks].cpu().tolist()).hex() != spec["sha"]:
+            # start of a run whose base is itself a residual checkpoint: accepted only when it is that base; from now on this run's marks
+            base, below = _hc_resid_base_mu(spec["path"], spec["root"])
+            same = torch.equal(state_dict[kw].cpu(), below["w_e6"]) and bytes(state_dict[ks].cpu().tolist()).hex() == below["sha"]
+            if not same or any(not torch.equal(v.cpu(), state_dict[prefix + "mu." + k].cpu()) for k, v in base.items()):
+                raise RuntimeError("residual checkpoint of another run: neither a checkpoint of this residual (HC_RESID_*) nor its base")
+            state_dict[kw], state_dict[ks] = self.hc_resid_w_e6.clone(), self.hc_resid_base_sha.clone()
         if kw in state_dict or ks in state_dict:
             sha = bytes(state_dict[ks].cpu().tolist()).hex()
             widx = ",".join(f"{i}:{x / 1e6:g}" for i, x in enumerate(state_dict[kw].cpu().tolist()) if x)
@@ -155,7 +193,7 @@ class PPOActor(TensorDictModuleBase):
                                    f"weights {[(i, round(x, 6)) for i, x in enumerate(spec['w'].tolist()) if x]}")
         elif spec is not None:
             if spec["widx"]:      # an ordinary checkpoint is only accepted as the start of the run, i.e. when it is the base itself
-                for k, v in _hc_resid_base_mu(spec["path"]).items():
+                for k, v in _hc_resid_base_mu(spec["path"], spec["root"])[0].items():
                     if not torch.equal(v.cpu(), state_dict[prefix + "mu." + k].cpu()):
                         raise RuntimeError(f"HC_RESID_WIDX is set, but this checkpoint is neither marked as a residual checkpoint nor the base ({k})")
             else:

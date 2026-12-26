@@ -1,3 +1,4 @@
+# 2026-12-26 RECIPE *_ef* -> [v50_effortcurve] line, effort_curve term, v50/effortcurve_* scalars (refused in the others); residual parent -> [hc_resid] line of its root.
 # 2026-12-26 KEEP_STATE=1 (environment, as in gv2t_job.sh) -> the knee ramp blend is 1 from the first epoch on; RESID=<spec> -> [hc_resid] line, hc_residual.json, and the
 # checkpoint is marked, the marks equal hc_residual.json and every trained output row moved; a checkpoint with marks in a run without RESID is refused.
 # 2026-12-24 noangvel: RECIPE *noangvel* -> discriminator input 73 (= amp40 without the pelvis angular velocity of both frames).
@@ -44,9 +45,9 @@ if FXR:
     n = log.count("[v50_forcecurve] epoch"); print("[v50_forcecurve]:", (re.findall(r"\[v50_forcecurve\].*", log) or ["-"])[-1][:300]); bad += [] if n else ["missing [v50_forcecurve]"]
     bad += [f"missing v50/forcecurve_{k}" for k in ("score", "absz", "braking", "push") if not any(f"v50/forcecurve_{k}" in t for t in T)]
 elif "[v50_forcecurve]" in log: bad.append("[v50_forcecurve] lines in a recipe without the term")
-CURVES = {t: ks for t, tag, ks in (("thorax", ("_tc4", "_tc2", "_tsw"), ("score", "absz_rot", "absz_tilt")), ("ankle", ("_ac4",), ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle"))) if any(g in RC for g in tag)}   # 12-25
-for t in ("thorax", "ankle"):
-    n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:300])
+CURVES = {t: ks for t, tag, ks in (("thorax", ("_tc4", "_tc2", "_tsw"), ("score", "absz_rot", "absz_tilt")), ("ankle", ("_ac4",), ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle")), ("effort", ("_ef",), ("score", "score_hip_moment", "score_hip_power", "score_ankle_power", "hip_positive_power", "ankle_positive_power", "hip_moment_10_30"))) if any(g in RC for g in tag)}   # 12-25
+for t in ("thorax", "ankle", "effort"):
+    n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:400])
     if bool(n) != (t in CURVES): bad.append(f"[v50_{t}curve]: {n} lines, term in the recipe: {t in CURVES}")
     bad += [f"missing v50/{t}curve_{k}" for k in CURVES.get(t, ()) if not any(f"v50/{t}curve_{k}" in x for x in T)]
 for tag, line in (("_hd", "[start_heading] reset of"), (("_ss20", "_sx20"), "[stand_start] reset of"), ("_sq", "[v50_stand] epoch")):                                 # 12-26 round 5 start options
@@ -136,6 +137,7 @@ if ck:
     if bool(rs) != mk or bool(rs) != bool(hl): bad.append(f"residual {rs or 'off'}: checkpoint marks {mk}, [hc_resid] lines {len(hl)}")
     elif rs:
         sc = json.load(open(glob.glob(S + "/models/*/hc_residual.json")[0])); print(" ", hl[0][:400])
+        if bool(sc.get("root")) != ("base is itself a residual on" in log): bad.append("the parent's own residual: log and hc_residual.json differ")
         w_ = {i: x / 1e6 for i, x in enumerate(st["_actor.hc_resid_w_e6"].tolist()) if x}
         if w_ != {i: x for i, _, x in sc["weights"]} or bytes(st["_actor.hc_resid_base_sha"].tolist()).hex() != sc["base_sha256"]: bad.append(f"residual marks {w_} differ from hc_residual.json")
         bs = torch.load(sc["base"], map_location="cpu", weights_only=False)["model"]; d_ = (st["_actor.mu.mlp.4.weight"] - bs["_actor.mu.mlp.4.weight"]).abs().amax(1)

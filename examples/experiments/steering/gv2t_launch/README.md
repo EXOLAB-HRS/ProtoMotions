@@ -90,6 +90,14 @@ SITE_ENV=~/gv2t_site.env MODE=multi RUNS="lsgan lsganlocal lsganlocalnv" PTAG=<t
 SITE_ENV=<env> MODE=main KIND=kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8 RESID=kneeankle KEEP_STATE=1 PTAG=<tag> INIT_CKPT=... INIT_SHA=... bash submit_gv2t.sh
 ```
 
+### Round 2: hip and ankle effort (2026-12-26, human-plant-v2 output/261226/e10_teacher_v54_gv2t_resid_effort; candidate)
+
+- KIND `...trkc8ef8` = `...trkc8` + the new term effort_curve 8.0 (`human_target_effort.py`: hip moment, hip power, ankle power against people's curves now). `RESID=hipkneeankle` = weight 1 on
+  hip, knee and ankle flexion. `KEEP_STATE=1` accepts a parent several recipe steps back when every step in between is a weight step or a new term; its configs may differ in exactly those.
+- INIT_CKPT may be a residual checkpoint itself (one level only). The frozen base is then its whole policy, root + w_parent (parent - root), and the new run adds w (trainable - parent) with the trainable
+  copy started from the parent's own network, so it starts as the parent exactly for any w. `HC_RESID_ROOT` = the file the parent stands on, taken from its `hc_residual.json` and checked against its marks.
+  An evaluation needs all three files; the `env` line of the new `hc_residual.json` has them.
+
 ## focus3 (2026-12-22, human-plant-v2 output/261223/e01_teacher_v54_gv2t_focus3; candidate)
 
 - KIND `focus3` (gv2t_focus3_r1) = focus2_chainamp_noarm_gp20_r1 + pushoff_focus 1.5, upper3_focus 1.5, impedance_focus 1.0, frontal_shape 1.0

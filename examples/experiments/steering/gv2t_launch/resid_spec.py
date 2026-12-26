@@ -10,7 +10,8 @@ usage: resid_spec.py --resolved <run model folder>/resolved_configs.pt --spec kn
 import json
 import pathlib
 
-SPECS = {"kneeankle": {"L_Knee_y": 1.0, "R_Knee_y": 1.0, "L_Ankle_y": 1.0, "R_Ankle_y": 1.0, "L_Hip_y": 0.3, "R_Hip_y": 0.3}}   # 0.3 = weight of the earlier arm-fix residual
+SPECS = {"kneeankle": {"L_Knee_y": 1.0, "R_Knee_y": 1.0, "L_Ankle_y": 1.0, "R_Ankle_y": 1.0, "L_Hip_y": 0.3, "R_Hip_y": 0.3},   # 0.3 = weight of the earlier arm-fix residual
+         "hipkneeankle": {f"{s}_{j}_y": 1.0 for j in ("Hip", "Knee", "Ankle") for s in "LR"}}                                     # 2026-12-26 round 2: the hip is what must change
 
 
 def output_names(env_cfg, robot_cfg):

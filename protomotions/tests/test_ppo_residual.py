@@ -46,7 +46,7 @@ def build(state=None):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for k in ("BASE", "BASE_SHA256", "W", "IDX", "WIDX", "ZERO_IDX"):
+    for k in ("BASE", "BASE_SHA256", "W", "IDX", "WIDX", "ZERO_IDX", "ROOT"):
         monkeypatch.delenv("HC_RESID_" + k, raising=False)
 
 
@@ -178,3 +178,57 @@ def test_bad_settings_are_refused(parent, monkeypatch):
     monkeypatch.setenv("HC_RESID_BASE_SHA256", "0" * 64)
     with pytest.raises(RuntimeError, match="SHA256"):
         Wrap()
+
+
+@pytest.fixture
+def first(parent, monkeypatch, tmp_path):
+    """a finished residual run on the parent: output 1 open, output 4 at 0.3"""
+    _, f, _ = parent
+    on(monkeypatch, f, WIDX="1:1,4:0.3")
+    w = build(parent[0].state_dict())
+    shake(w)
+    g = tmp_path / "first.ckpt"
+    torch.save({"model": w.state_dict()}, g)
+    return w, g, mean(w)
+
+
+def test_residual_on_a_residual(parent, first, monkeypatch, tmp_path):
+    p, f, _ = parent
+    w1, g, want = first
+    on(monkeypatch, g, WIDX="1:1,4:1,6:0.5", ROOT=str(f))
+    w = build(w1.state_dict())
+    assert torch.equal(mean(w), want)                                              # starts as the first run's policy although output 4 goes 0.3 -> 1
+    raw0 = w1._actor.mu(obs())["trunk"]
+    shake(w, 6)
+    got, raw = mean(w), w._actor.mu(obs())["trunk"]
+    locked = [0, 2, 3, 5, 7]
+    assert torch.equal(got[:, locked], mean(p_plain(p, monkeypatch))[:, locked])   # never opened: still the original parent's
+    on(monkeypatch, g, WIDX="1:1,4:1,6:0.5", ROOT=str(f))
+    assert torch.allclose(got, want + w._actor._hc_resid_cfg["w"] * (raw - raw0), atol=1e-6) and (got[:, 4] - want[:, 4]).abs().max() > 0.05
+    st = copy.deepcopy(w.state_dict())
+    assert torch.equal(mean(build(st)), got)                                       # its own checkpoint, same settings
+    assert bytes(st["_actor.hc_resid_base_sha"].tolist()).hex() == hashlib.sha256(g.read_bytes()).hexdigest()
+    monkeypatch.setenv("HC_RESID_ROOT", str(g))                                    # wrong root
+    with pytest.raises(RuntimeError, match="stands on"):
+        build(st)
+    monkeypatch.delenv("HC_RESID_ROOT")
+    with pytest.raises(RuntimeError, match="set HC_RESID_ROOT"):
+        build(st)
+    monkeypatch.setenv("HC_RESID_ROOT", str(f))
+    other = {k: v + 0.01 if k == "_actor.mu.mlp.0.weight" else v for k, v in w1.state_dict().items()}      # a later checkpoint of the first run, not the base
+    with pytest.raises(RuntimeError, match="another run"):
+        build(other)
+    second = tmp_path / "second.ckpt"
+    torch.save({"model": st}, second)
+    on(monkeypatch, second, ROOT=str(g))
+    with pytest.raises(RuntimeError, match="itself a residual"):                   # one level only
+        build()
+    on(monkeypatch, f, ROOT=str(f))
+    with pytest.raises(RuntimeError, match="is not a residual checkpoint"):
+        build()
+
+
+def p_plain(p, monkeypatch):
+    for k in ("BASE", "ROOT", "WIDX"):
+        monkeypatch.delenv("HC_RESID_" + k, raising=False)
+    return build(p.state_dict())
