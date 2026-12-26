@@ -349,7 +349,7 @@ if KCW:                                                                         
     if "effort_curve" in KCW:                                                              # 12-26: hip moment, hip power, ankle power
         if (s["effort_curve_span"], s["effort_curve_linear_mix"], s["effort_curve_pairing"]) != (8.0, 0.5, "step") or env.reward_components["effort_curve"].dynamic_vars["value"].name != "ht_effort_curve": raise SystemExit("REFUSED: effort curve span / mix / pairing / value")
         if sha(PM / "protomotions" / s["effort_curve_file"]) != s["effort_curve_sha256"]: raise SystemExit("REFUSED: effort curve file SHA")
-        print("effort curve: hip moment, hip power, ankle power against people's curves now, ankle work of the last stride | moment and velocity paired as:", s["effort_curve_pairing"], "| targets", s["effort_curve_sha256"][:16])
+        print("effort curve: hip moment, hip power, ankle power against people's curves now, hip / knee / ankle work of the last stride | moment and velocity paired as:", s["effort_curve_pairing"], "| targets", s["effort_curve_sha256"][:16])
     print("curve terms", KCW, "| 0.5 K(z) + 0.5 clamp(1 - |z| / 8); knee_curve: knee flexion and net moment, force_curve: fore-aft ground force, thorax_curve: thorax-pelvis rotation and thorax tilt, ankle_curve: ankle angle and net moment, against people's curve now | targets", E["HC_V50_TARGETS_SHA"][:16])
 elif "knee_curve" in w or "knee_curve_span" in s: raise SystemExit("REFUSED: knee curve term outside its recipes")
 if "force_curve" not in KCW and ("force_curve" in w or "force_curve_span" in s): raise SystemExit("REFUSED: force curve term outside its recipes")

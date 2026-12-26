@@ -3,7 +3,7 @@
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
 # site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
 # 2026-12-26 KIND kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8 (= ...tswsx20tr with knee_curve 8.0 instead of 4.0 knee_landing_focus 1.0 instead of 3.0, pushoff_focus 4.5 instead of 1.5)
-# 2026-12-26 KIND kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8ef8 (= ...trkc8 with pushoff_focus 1.5 again + the new term effort_curve 8.0: hip moment, hip power, ankle power against people's curves now, ankle work of the last stride). RESID=hipkneeankle
+# 2026-12-26 KIND kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8ef8 (= ...trkc8 with pushoff_focus 1.5 again + the new term effort_curve 8.0: hip moment, hip power, ankle power against people's curves now, hip / knee / ankle work of the last stride). RESID=hipkneeankle
 #   (hip, knee and ankle flexion fully open). INIT_CKPT may itself be a residual checkpoint: the file it stands on is read from its hc_residual.json (HC_RESID_ROOT).
 # 2026-12-26 run options, both off by default: RESID=kneeankle (residual on the frozen INIT_CKPT, resid_spec.py; run name ...resid) and KEEP_STATE=1 (continue
 #   the parent's training state instead of restarting it; required by RESID; run name ...keep without RESID). See README.md.

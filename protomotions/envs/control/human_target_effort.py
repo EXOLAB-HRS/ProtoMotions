@@ -6,11 +6,13 @@ gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_r1). New file:
 Why: the best teacher (A3 last) has a normal peak hip torque but its hip does 1.9 / 1.7 / 1.6 x people's positive work at 0.8 / 1.0 / 1.4 m/s
 (e08 README). No reward reads the hip power over the stride; the sagittal term reads one number (H1, weight share 0.2).
 
-  ht_effort_curve = leg mean of 1/3 {s(z hip moment) + s(z hip power) + 1/2 [s(z ankle power) + s(z ankle work)]},  s(z) = (1 - m) K(z) + m clamp(1 - |z| / span, 0, 1)
+  ht_effort_curve = leg mean of sum_i EF_SHARE_i s(z_i), i = hip moment, hip power, ankle power (curves, now) and hip, knee, ankle positive work, knee negative work (last stride),  s(z) = (1 - m) K(z) + m clamp(1 - |z| / span, 0, 1)
   (m 0.5, span 8, gate and gait percent of the force sample as knee_curve), z = (value now - people's mean curve(pct)) / tolerance(pct)
-  ankle work = positive ankle work of the leg's last whole stride, J/kg: rings, 101 points and 10 Hz low-pass of human_target_sagittal, angle and moment at the same instant
-  (pairing "step"). Why: the ankle power curve alone does not say how much: the teacher's push-off comes about 3 % of the stride late, where people's SD is small, so a LARGER
-  push-off scores lower even at 0.8 m/s, where the teacher's work is below people's (e10 scripts/ankle_work_direction.py).
+  work = positive (knee also negative) work of the leg's last whole stride, J/kg: rings, 101 points and 10 Hz low-pass of human_target_sagittal, angle and moment at the same instant
+  (pairing "step"), two-sided against people's. Why: with the hip moment scaled down at the same motion, the hip curves alone score best at 0 - 0.25 (power) of A3's, below people's
+  work (about 0.5 - 0.6), and nothing read the knee's work, so hip work could move into the knee. The shares are the simplest ones that pass the scaling and the transfer test of
+  e10 scripts/work_scaling.py. Ankle: the ankle power curve alone does not say how much: the teacher's push-off comes about 3 % of the stride late, where people's SD is small, so a LARGER
+  push-off scores lower even at 0.8 m/s, where the teacher's work is below people's (e10 README).
   power = net joint moment of this control step x joint angular velocity, W/kg, + = generating; hip moment N m/kg, + = flexing (internal)
 
 Angular velocity, option effort_curve_pairing:
@@ -42,7 +44,10 @@ from protomotions.envs.control.human_target_vicgap import lowpass_periodic
 
 EF_HIP, EF_ANKLE = 0, 2                                                 # columns of the angle and of the moment signals of _sig / _sg_kin
 EF_CURVES = ("hip_moment", "hip_power", "ankle_power")                  # order of the target file (checked at load)
-EF_LOG = ("score", *(f"score_{c}" for c in EF_CURVES), *(f"absz_{c}" for c in EF_CURVES), "score_ankle_work", "absz_ankle_work", "ankle_work", "hip_positive_power", "ankle_positive_power")
+EF_WORKS = ("hip_work", "knee_work", "knee_absorption", "ankle_work")     # J/kg per stride, all >= 0: positive work hip / knee, negative work knee (size), positive work ankle
+EF_WORK_FROM = ((0, 1.0), (1, 1.0), (1, -1.0), (2, 1.0))                # (joint column, sign of the power that counts)
+EF_SHARE = (1 / 12, 1 / 12, 1 / 6, 1 / 6, 1 / 4, 1 / 12, 1 / 6)         # EF_CURVES + EF_WORKS, sum 1; design choice (e10 README)
+EF_LOG = ("score", *(f"score_{c}" for c in EF_CURVES), *(f"absz_{c}" for c in EF_CURVES), *(f"score_{c}" for c in EF_WORKS), *(f"absz_{c}" for c in EF_WORKS), *EF_WORKS, "hip_positive_power", "ankle_positive_power")
 EF_WINDOW = (0.10, 0.30)                                                # part of the stride of the logged hip moment (the finding's window)
 
 
@@ -81,10 +86,10 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxEffortVicSteeri
         if not (ok and (m[:, 0, 5] < -0.1).all() and (m[:, 0, 50] > 0.1).all() and (m[:, 2, 40:71].amax(-1) > 1).all() and (rms > 0).all()):
             raise RuntimeError(f"effort curves {c.effort_curve_file}: layout or sign")
         self._ef_T = {"speed": t("speed"), "mean": m, "tol": (sd ** 2 + rms[..., None] ** 2).sqrt()}
-        self._ef_W = [torch.tensor(d["ankle_work"][k], dtype=torch.float32, device=dev) for k in ("mean", "sd")]
-        if not (self._ef_W[0].shape == self._ef_W[1].shape == (len(d["speed"]),) and (self._ef_W[1] > 0).all() and (self._ef_W[0].diff() > 0).all()):
-            raise RuntimeError(f"effort curves {c.effort_curve_file}: ankle work")
-        self._ef_work = torch.zeros(len(self._tar_speed), 2, device=dev)                    # J/kg, last whole stride of each leg
+        self._ef_W = [torch.tensor(d["work"][k], dtype=torch.float32, device=dev) for k in ("mean", "sd")]
+        if not (self._ef_W[0].shape == self._ef_W[1].shape == (len(d["speed"]), len(EF_WORKS)) and (self._ef_W[0] > 0).all() and (self._ef_W[1] > 0).all() and tuple(d["work"]["names"]) == EF_WORKS):
+            raise RuntimeError(f"effort curves {c.effort_curve_file}: work")
+        self._ef_work = torch.zeros(len(self._tar_speed), 2, len(EF_WORKS), device=dev)                    # J/kg, last whole stride of each leg
         self._ef_work_ok = torch.zeros(len(self._tar_speed), 2, dtype=torch.bool, device=dev)
         self._ef_acc = torch.zeros(2 + len(EF_LOG) + 1, device=dev, dtype=torch.float64)
         self._ef_last = None
@@ -96,34 +101,35 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxEffortVicSteeri
             self._ef_work_ok[env_ids] = False
 
     def update_gait(self):
-        """keeps each leg's positive ankle work of its last whole stride (the strides human_target_sagittal scores)"""
+        """keeps each leg's joint work of its last whole stride (the strides human_target_sagittal scores)"""
         before, tc_prev = self._leg_strides.clone(), self._sg_tc.clone()
         super().update_gait()
         now = self.env.progress_buf.float()[:, None].expand(-1, 2)
         whole = (self._leg_strides > before) & (before >= 1) & (now - tc_prev <= SG_RING - 3)
         if not bool(whole.any()):
             return
-        w = self.ankle_stride_work((now - tc_prev).clamp(0, SG_RING - 3), (now - self._sg_tc).clamp(0, 1))
-        good = whole & torch.isfinite(w)
-        self._ef_work[:] = torch.where(good, w, self._ef_work)
+        w = self.stride_work((now - tc_prev).clamp(0, SG_RING - 3), (now - self._sg_tc).clamp(0, 1))
+        good = whole & torch.isfinite(w).all(-1)
+        self._ef_work[:] = torch.where(good[..., None], w, self._ef_work)
         self._ef_work_ok |= good
 
-    def ankle_stride_work(self, age_a, age_b):
-        """positive ankle work (J/kg, [N, 2]) between the landings age_a and age_b (control steps back, force time axis). The ring's state is the one at the END of its step:
+    def stride_work(self, age_a, age_b):
+        """EF_WORKS (J/kg, [N, 2, 4]) between the landings age_a and age_b (control steps back, force time axis). The ring's state is the one at the END of its step:
         age + 0.5 = the middle of the step whose mean moment is at age, age + 1 = its start (the validator's pairing)."""
         p = torch.arange(101, device=age_a.device, dtype=torch.float32) / 100.0
         age = age_b[..., None] + (age_a - age_b)[..., None] * (1.0 - p)
         T_s = ((age_a - age_b) * self.env.dt).clamp_min(1e-3)
-        q = ring_sample(self._sg_kin[..., EF_ANKLE:EF_ANKLE + 1], self._sg_head, age + (0.5 if self.config.effort_curve_pairing == "step" else 1.0))[..., 0]
-        m = ring_sample(self._sg_frc[..., EF_ANKLE:EF_ANKLE + 1], self._sg_head, age)[..., 0]
-        q, m = (lowpass_periodic(y, T_s, self.config.sagittal_lowpass_hz) for y in (q, m))
-        return torch.trapezoid((m * gradient_101(torch.deg2rad(q), T_s / 100.0)).clamp_min(0.0), dim=-1) * T_s / 100.0
+        q = ring_sample(self._sg_kin[..., :3], self._sg_head, age + (0.5 if self.config.effort_curve_pairing == "step" else 1.0))
+        m = ring_sample(self._sg_frc[..., :3], self._sg_head, age)                                       # [N, 2, 101, 3] hip, knee, ankle
+        q, m = (lowpass_periodic(y.transpose(-1, -2), T_s[..., None], self.config.sagittal_lowpass_hz) for y in (q, m))
+        power = m * gradient_101(torch.deg2rad(q), T_s[..., None] / 100.0)                             # [N, 2, 3, 101]
+        return torch.stack([torch.trapezoid((s * power[..., j, :]).clamp_min(0.0), dim=-1) for j, s in EF_WORK_FROM], -1) * T_s[..., None] / 100.0
 
-    def ankle_work_z(self):
-        """z of the last stride's positive ankle work, [N, 2]."""
+    def work_z(self):
+        """z of the last stride's EF_WORKS, [N, 2, 4]."""
         i, a, k = self._effort_speed()
-        m, sd = (torch.lerp(x[i], x[i + 1], a) for x in self._ef_W)
-        return (self._ef_work - m[:, None]) / (sd * k)[:, None]
+        m, sd = (torch.lerp(x[i], x[i + 1], a[:, None]) for x in self._ef_W)
+        return (self._ef_work - m[:, None]) / (sd * k[:, None])[:, None]
 
     def _effort_speed(self):
         """lower speed row, fraction to the next one, widening of the tolerance, [N] each."""
@@ -153,11 +159,11 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxEffortVicSteeri
         x = self.effort_now()
         z = self.effort_curve_z(x)
         sc = upper_score(z, c.effort_curve_linear_mix, c.effort_curve_span)
-        zw = self.ankle_work_z()
+        zw = self.work_z()
         sw = upper_score(zw, c.effort_curve_linear_mix, c.effort_curve_span)
-        leg = (sc[..., 0] + sc[..., 1] + 0.5 * (sc[..., 2] + sw)) / 3
+        leg = (torch.cat([sc, sw], -1) * torch.tensor(EF_SHARE, device=sc.device)).sum(-1)
         s["effort_curve"] = self.gate(leg, self._valid & self._ef_work_ok)
-        self._ef_last = torch.cat([leg[..., None], sc, z.abs(), torch.stack([sw, zw.abs(), self._ef_work], -1), x[..., 1:].clamp_min(0.0), x[..., :1]], -1)
+        self._ef_last = torch.cat([leg[..., None], sc, z.abs(), sw, zw.abs(), self._ef_work, x[..., 1:].clamp_min(0.0), x[..., :1]], -1)
         return s
 
     def step(self):
@@ -187,5 +193,5 @@ class HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxEffortVicSteeri
                 self._log_cache[f"v50/effortcurve_{k}"] = torch.tensor(v, device=self._tar_speed.device)
         print(f"[v50_effortcurve] epoch {epoch} (legs in a valid phase, not gated) score {out['score']:.3f} | "
               + ", ".join(f"{c} {out[f'score_{c}']:.3f} |z| {out[f'absz_{c}']:.2f}" for c in EF_CURVES)
-              + f", ankle_work {out['score_ankle_work']:.3f} |z| {out['absz_ankle_work']:.2f} || positive ankle work {out['ankle_work']:.3f} J/kg per stride | mean positive power hip {out['hip_positive_power']:.3f}, ankle {out['ankle_positive_power']:.3f} W/kg | hip moment at 10-30 % "
+              + "".join(f", {c} {out[f'score_{c}']:.3f} |z| {out[f'absz_{c}']:.2f}" for c in EF_WORKS) + " || J/kg per stride " + " ".join(f"{c} {out[c]:.3f}" for c in EF_WORKS) + f" | mean positive power hip {out['hip_positive_power']:.3f}, ankle {out['ankle_positive_power']:.3f} W/kg | hip moment at 10-30 % "
               f"{out['hip_moment_10_30']:.3f} N m/kg (- = extending)", flush=True)

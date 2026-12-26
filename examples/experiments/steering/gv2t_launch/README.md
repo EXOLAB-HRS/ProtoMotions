@@ -92,7 +92,7 @@ SITE_ENV=<env> MODE=main KIND=kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8 RESI
 
 ### Round 2: hip and ankle effort (2026-12-26, human-plant-v2 output/261226/e10_teacher_v54_gv2t_resid_effort; candidate)
 
-- KIND `...trkc8ef8` = `...trkc8` with pushoff_focus 1.5 again (4.5) + the new term effort_curve 8.0 (`human_target_effort.py`: hip moment, hip power, ankle power against people's curves now, ankle work of the last stride; moment and velocity at the same instant). `RESID=hipkneeankle` = weight 1 on
+- KIND `...trkc8ef8` = `...trkc8` with pushoff_focus 1.5 again (4.5) + the new term effort_curve 8.0 (`human_target_effort.py`: hip moment, hip power, ankle power against people's curves now, hip / knee / ankle work of the last stride; moment and velocity at the same instant). `RESID=hipkneeankle` = weight 1 on
   hip, knee and ankle flexion. `KEEP_STATE=1` accepts a parent several recipe steps back when every step in between is a weight step or a new term; its configs may differ in exactly those.
 - INIT_CKPT may be a residual checkpoint itself (one level only). The frozen base is then its whole policy, root + w_parent (parent - root), and the new run adds w (trainable - parent) with the trainable
   copy started from the parent's own network, so it starts as the parent exactly for any w. `HC_RESID_ROOT` = the file the parent stands on, taken from its `hc_residual.json` and checked against its marks.

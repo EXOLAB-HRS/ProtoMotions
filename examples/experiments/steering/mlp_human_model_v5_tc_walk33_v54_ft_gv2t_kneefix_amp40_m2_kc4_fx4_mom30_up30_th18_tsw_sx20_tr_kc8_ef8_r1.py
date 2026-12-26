@@ -4,8 +4,8 @@
 = mlp_human_model_v5_tc_walk33_v54_ft_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_r1 (knee_curve 8) with one new reward term and one weight step:
   pushoff_focus  4.5 -> 1.5  (back to the A3 recipe's weight: it reads the validator's ankle power A2, whose velocity is half a control step early; the ankle's real positive work
                              is already 0.9 / 1.0 / 1.4 x people's at 0.8 / 1.0 / 1.4 m/s, so 4.5 would pull it above people, against the ankle part of effort_curve)
-  effort_curve, weight 8.0 (protomotions/envs/control/human_target_effort.py: hip moment, hip power and ankle power against people's mean curves, now; half of the
-ankle part = positive ankle work of the last stride against people's;
+  effort_curve, weight 8.0 (protomotions/envs/control/human_target_effort.py: hip moment, hip power and ankle power against people's mean curves, now, and the
+last stride's positive work of hip, knee and ankle and negative work of the knee against people's; shares EF_SHARE;
 0.5 K(z) + 0.5 clamp(1 - |z| / 8, 0, 1)); protected, never staged.
 Why: the hip of the best teacher does 1.6-1.9 x people's positive work and no reward reads the hip power over the stride. Weight: design choice, that of knee_curve in the
 control recipe (the other quantity this continuation is for). Not tuned.
@@ -25,7 +25,7 @@ EFFORT_CURVE_W, EFFORT_CURVE_MIX, EFFORT_CURVE_SPAN = 8.0, 0.5, 8.0
 EFFORT_CURVE_PAIRING = "step"                  # moment and angular velocity at the same instant, not the validator's pairing (human_target_effort.py)
 REWARD_WEIGHT_STEP = {"pushoff_focus": (4.5, 1.5)}      # reward term: (control recipe's weight, this recipe's weight)
 EFFORT_CURVE_FILE = "robot_configs/human_model/human_model_v5_4/effort_curve_targets.json"
-EFFORT_CURVE_SHA = "2a03df349697be220736fd6cc425e4e9b2f0981ae8bcf628d788c5a00bb0d2ce"
+EFFORT_CURVE_SHA = "2cb72c19348f6cbf4a2e328a92f4fab94ed04f29b8062050ead4b8a8fb267e0c"
 
 
 def env_config(robot_cfg, args):
