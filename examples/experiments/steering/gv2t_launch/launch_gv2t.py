@@ -461,6 +461,7 @@ if a.keep_state:                                                                
     _strip = lambda v: v.split("examples/experiments/", 1)[-1].split("protomotions/", 1)[-1] if isinstance(v, str) else v       # same file in another worktree
     _dif = {k: (_y.get(k), _x.get(k)) for k in sorted(_x.keys() | _y.keys()) if _strip(_x.get(k)) != _strip(_y.get(k))}
     _ok = {f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]} | {".agent.batch_size", ".agent.training_max_steps", ".agent.save_epoch_checkpoint_every"}       # run size: launcher arguments
+    if ".agent.batch_size" in _dif: _ok.add(".agent.amp_parameters.discriminator_batch_size")       # follows the batch size (smoke: 2048); at the parent's batch size it must be equal
     print("parent run's resolved configs (parent, here):", len(_y), "values, differences", _dif)
     if set(_dif) - _ok: raise SystemExit(f"REFUSED: --keep-state: the parent run differs in {sorted(set(_dif) - _ok)[:20]}")
     FRESH_DISC = False
