@@ -1,4 +1,6 @@
-"""2026-12-26 round 2 (same file): recipe ..._tr_kc8_ef8_r1 (NEWTERM: effort_curve 8.0, class ...ThoraxEffortVicSteering). --keep-state also accepts a parent several recipe steps back
+"""2026-12-27 round 3 (same file): recipe ..._tr_kc8_ef8_fx16_r1 (WSTEP: force_curve 4.0 -> 16.0) and the run option --resid-continue (off by default; needs --resid and --keep-state): the
+parent is a residual run and THIS run goes on training the same residual: the frozen base, its root and the weights are the parent's own (hc_residual.json, files checked by SHA-256), not the parent checkpoint.
+2026-12-26 round 2 (same file): recipe ..._tr_kc8_ef8_r1 (NEWTERM: effort_curve 8.0, class ...ThoraxEffortVicSteering). --keep-state also accepts a parent several recipe steps back
 (A3 = control of the control): every step between is a weight step or a new term, and the parent's configs may differ in exactly those. --resid also accepts a parent that is itself a
 residual checkpoint: HC_RESID_ROOT = the file it stands on, from the parent's hc_residual.json (model.py: the frozen base is then the parent's whole policy).
 2026-12-26 (same file): recipe ..._tsw_sx20_tr_kc8_r1 (WSTEP: knee_curve 8.0, knee_landing_focus 1.0) and two run options, both off by default:
@@ -135,7 +137,7 @@ import argparse, copy, dataclasses, hashlib, json, os, pathlib, subprocess, sys,
 p = argparse.ArgumentParser(); p.add_argument("mode", choices=["check", "init", "train"]); p.add_argument("--envs", type=int, default=2048); p.add_argument("--batch", type=int, default=8192)
 p.add_argument("--steps", type=int, default=300_000_000); p.add_argument("--seed", type=int, required=True); p.add_argument("--output", type=pathlib.Path); p.add_argument("--json", type=pathlib.Path); p.add_argument("--ckpt-frac", type=float, default=0.1)
 p.add_argument("--recipe", required=True); p.add_argument("--experiment", required=True); p.add_argument("--parent-run", type=pathlib.Path); p.add_argument("--parent-ckpt", type=pathlib.Path); p.add_argument("--ckpt-every", type=int, default=50)
-p.add_argument("--keep-state", action="store_true"); p.add_argument("--resid")   # 2026-12-26
+p.add_argument("--keep-state", action="store_true"); p.add_argument("--resid"); p.add_argument("--resid-continue", action="store_true")   # 2026-12-26, 12-27
 a = p.parse_args(); E = os.environ; PM = pathlib.Path(E["V50_PM"]); NAME = a.recipe; EXP = a.experiment
 sys.path.insert(0, str(PM)); sha = lambda f: hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()
 A = PM / "protomotions/robot_configs/human_model/human_model_v5_3/assets"
@@ -145,7 +147,7 @@ pins["ws_table"] = (E["HC_WS_TABLE"], E["HC_WS_TABLE_SHA"])
 if UP: pins["upper_targets"] = (E["HC_UPPER_TARGETS"], E["HC_UPPER_TARGETS_SHA"])
 if FR: pins["frontal_targets"] = (E["HC_FRONTAL_TARGETS"], E["HC_FRONTAL_TARGETS_SHA"])
 if SA: pins["sagittal_targets"] = (E["HC_SAGITTAL_TARGETS"], E["HC_SAGITTAL_TARGETS_SHA"])
-if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
+if a.recipe.endswith(("_gv2t_focus3_r1", "_gv2t_focus3_ampbal_r1", "_gv2t_kneefix_r1", "_gv2t_kneefix_amp20_r1", "_gv2t_kneefix_amp40_r1", "_gv2t_kneefix_amp40_kl3_r1", "_gv2t_kneefix_amp40_walkdisc_r1", "_gv2t_kneefix_amp40_noangvel_r1", "_gv2t_kneefix_amp40_mom15_r1", "_gv2t_kneefix_amp40_kl3_mom15_r1", "_gv2t_kneefix_amp40_m2_po45_r1", "_gv2t_kneefix_amp40_m2_po45_ang30_up30_r1", "_gv2t_kneefix_amp40_m2_kc4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_po45_kc4_fx4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc4_ac4_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tc2_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_hd_tsw_kc6_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_r1", "_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_r1")): pins["focus3_targets"] = (E["HC_FOCUS3_TARGETS"], E["HC_FOCUS3_TARGETS_SHA"])   # 12-22
 pins["v42_check"] = (E["HC_V42_CHECK_JSON"], E["HC_V42_CHECK_JSON_SHA"])                 # portable launcher
 for k, (f, want) in pins.items():
     if sha(f) != want: raise SystemExit(f"REFUSED: {k} {f} SHA {sha(f)[:16]} != {want[:16]}")
@@ -171,12 +173,16 @@ if a.parent_run:                                                        # parent
     if any(k.startswith("_actor.hc_resid_") for k in _pm):
         if not a.resid: raise SystemExit("REFUSED: the parent checkpoint is a residual checkpoint (its actor alone is not its policy): only with --resid")
         PARENT_RESID = json.loads((pck.parent / "hc_residual.json").read_text())
-        if PARENT_RESID.get("root"): raise SystemExit("REFUSED: the parent is a residual on a residual: a third level is not supported")
+        if PARENT_RESID.get("root") and not a.resid_continue: raise SystemExit("REFUSED: the parent is a residual on a residual: a third level is not supported")
         if bytes(_pm["_actor.hc_resid_base_sha"].tolist()).hex() != PARENT_RESID["base_sha256"] or sha(PARENT_RESID["base"]) != PARENT_RESID["base_sha256"] or {i: x / 1e6 for i, x in enumerate(_pm["_actor.hc_resid_w_e6"].tolist()) if x} != {i: x for i, _, x in PARENT_RESID["weights"]}: raise SystemExit("REFUSED: the parent checkpoint's residual marks, its hc_residual.json and the base file do not agree")
     PARENT_KPASS = _vs.get("kpass_min_angle_steps")
     del _pm, _ev
 if (a.keep_state or a.resid) and not (a.parent_run and a.parent_ckpt): raise SystemExit("REFUSED: --keep-state / --resid need --parent-run and --parent-ckpt")
 if a.resid and not a.keep_state: raise SystemExit("REFUSED: --resid needs --keep-state")
+if a.resid_continue:                                                                 # 2026-12-27: same residual as the parent's (spec, base, root); the parent block above has checked the marks and the base file
+    if not (a.resid and PARENT_RESID): raise SystemExit("REFUSED: --resid-continue needs --resid and a parent that is a residual checkpoint")
+    if a.resid != PARENT_RESID["spec"]: raise SystemExit(f"REFUSED: --resid-continue: the parent's residual is {PARENT_RESID['spec']}, not {a.resid}")
+    if PARENT_RESID.get("root") and sha(PARENT_RESID["root"]) != PARENT_RESID["root_sha256"]: raise SystemExit(f"REFUSED: --resid-continue: root file {PARENT_RESID['root']} changed")
 if not a.resid and any(k.startswith("HC_RESID") for k in E): raise SystemExit("REFUSED: HC_RESID_* is set without --resid")
 import importlib, torch
 from protomotions.utils.config_builder import build_standard_configs
@@ -199,7 +205,8 @@ WSTEP = {"m2_po45": ("kl3_mom15", {"pushoff_focus": (1.5, 4.5)}),               
          **{f"m2_kc4_fx4_mom30_up30_th18{x}_tsw_kc6": (f"m2_kc4_fx4_mom30_up30_th18{x}_tsw", {"knee_curve": (4.0, 6.0), "knee_landing_focus": (3.0, 1.0)}) for x in ("", "_hd")},   # 12-26 round 6: knee curve instead of the knee numbers per stride, same sum
          "m2_kc4_fx4_mom30_up30_th18_tsw_sx20": ("m2_kc4_fx4_mom30_up30_th18_tsw", {}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20", {}),   # 12-26 round 7
          "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr", {"knee_curve": (4.0, 8.0), "knee_landing_focus": (3.0, 1.0), "pushoff_focus": (1.5, 4.5)}),   # 12-26 knee / ankle residual
-         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8", {"pushoff_focus": (4.5, 1.5)})}   # 12-26 hip / ankle effort; pushoff_focus as in A3
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8", {"pushoff_focus": (4.5, 1.5)}),   # 12-26 hip / ankle effort; pushoff_focus as in A3
+         "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16": ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8", {"force_curve": (4.0, 16.0)})}   # 12-27 fore-aft ground force
 NEWOPT = {"m2_kc4_fx4_mom30_up30_th18_hd": {".env.control_components.steering.reset_heading_from_spawn": (False, True)},          # 12-26 round 5: start options, no reward change: recipe -> {config value: (control, new)}
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20": {".env.stand_start_prob": (0.0, 0.2), ".env.stand_start_pose_file": (None, "robot_configs/human_model/human_model_v5_4/stand_pose.json")},
           "m2_kc4_fx4_mom30_up30_th18_hd_ss20_sq": {".env.control_components.steering.force_curve_stand_score": (False, True)},
@@ -503,11 +510,18 @@ RESID = None
 if a.resid:                                                                          # 2026-12-26: residual on the frozen parent checkpoint; the environment must say exactly what the spec says for THIS config
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import resid_spec as _rs
     if a.resid not in _rs.SPECS: raise SystemExit(f"REFUSED: --resid {a.resid}, known {sorted(_rs.SPECS)}")
-    _rows = _rs.table(env, rob, a.resid, ag.model.actor.num_out); _want = dict(HC_RESID_BASE=str(pck), HC_RESID_BASE_SHA256=pman["checkpoint_sha256"], HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows), **(dict(HC_RESID_ROOT=PARENT_RESID["base"]) if PARENT_RESID else {}))
+    _rows = _rs.table(env, rob, a.resid, ag.model.actor.num_out)
+    if a.resid_continue:                                                             # 2026-12-27: base / root / weights of the parent's residual
+        if [list(x) for x in _rows] != PARENT_RESID["weights"]: raise SystemExit(f"REFUSED: --resid-continue: weights {_rows}, the parent has {PARENT_RESID['weights']}")
+        _base, _bsha, _root = PARENT_RESID["base"], PARENT_RESID["base_sha256"], PARENT_RESID.get("root")
+    else: _base, _bsha, _root = str(pck), pman["checkpoint_sha256"], PARENT_RESID["base"] if PARENT_RESID else None
+    _want = dict(HC_RESID_BASE=_base, HC_RESID_BASE_SHA256=_bsha, HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows), **(dict(HC_RESID_ROOT=_root) if _root else {}))
     _have = {k: v for k, v in E.items() if k.startswith("HC_RESID")}
     if dict(_have, HC_RESID_BASE=str(pathlib.Path(_have.get("HC_RESID_BASE", "")).resolve())) != _want: raise SystemExit(f"REFUSED: HC_RESID_* {_have}, expected {_want}")
-    RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, **(dict(root=PARENT_RESID["base"], root_sha256=PARENT_RESID["base_sha256"], root_spec=PARENT_RESID["spec"], root_weights=PARENT_RESID["weights"]) if PARENT_RESID else {}), env=" ".join(f"{k}={v}" for k, v in _want.items()))
-    print("residual", a.resid, "on", pck, pman["checkpoint_sha256"][:16], "| index name weight:", "; ".join(f"{i} {n} {x:g}" for i, n, x in _rows), "| every other output = the parent's", *(["| the parent is itself a residual", PARENT_RESID["spec"], "on", PARENT_RESID["base"], PARENT_RESID["base_sha256"][:16]] if PARENT_RESID else []))
+    if a.resid_continue: RESID = dict({k: v for k, v in PARENT_RESID.items() if not k.startswith("continued_from")}, env=" ".join(f"{k}={v}" for k, v in _want.items()), continued_from=str(pck), continued_from_sha256=pman["checkpoint_sha256"])
+    else:
+        RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, **(dict(root=PARENT_RESID["base"], root_sha256=PARENT_RESID["base_sha256"], root_spec=PARENT_RESID["spec"], root_weights=PARENT_RESID["weights"]) if PARENT_RESID else {}), env=" ".join(f"{k}={v}" for k, v in _want.items()))
+    print("residual", a.resid, "CONTINUED from" if a.resid_continue else "on", pck, pman["checkpoint_sha256"][:16], *(["| same frozen base", _base, _bsha[:16]] if a.resid_continue else []), "| index name weight:", "; ".join(f"{i} {n} {x:g}" for i, n, x in _rows), "| every other output = the", "base's" if a.resid_continue else "parent's", *(["| the base is itself a residual", RESID["root_spec"], "on", _root, RESID["root_sha256"][:16]] if _root else []))
 print("parent training state", "KEPT (discriminator, optimizers, advantage EMA, motion weights)" if a.keep_state else "restarted (optimizers, advantage EMA)")
 out["resid"], out["keep_state"] = RESID, a.keep_state
 out["upper2_focus"] = {k: w.get(k) for k in U2} if FOCUS2_RECIPE else None                       # 12-22

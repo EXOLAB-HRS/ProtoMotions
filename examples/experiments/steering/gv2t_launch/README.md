@@ -98,6 +98,13 @@ SITE_ENV=<env> MODE=main KIND=kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8 RESI
   copy started from the parent's own network, so it starts as the parent exactly for any w. `HC_RESID_ROOT` = the file the parent stands on, taken from its `hc_residual.json` and checked against its marks.
   An evaluation needs all three files; the `env` line of the new `hc_residual.json` has them.
 
+### Round 3: fore-aft ground force (2026-12-27, human-plant-v2 output/261227/e02_teacher_v54_gv2t_resid_foreaft; candidate)
+
+- KIND `...trkc8ef8fx16` = `...trkc8ef8` with force_curve 16.0 (4.0): each leg's fore-aft ground force against people's curve, the only change. Why: at 10-30 % of the stride the excess hip extension moment of round 2
+  equals the missing braking force x hip height; the hip geometry part is about 0.
+- `RESID_CONTINUE=1` (`--resid-continue`; with `RESID` and `KEEP_STATE=1`): INIT_CKPT is a residual checkpoint and the run goes on training that same residual. `HC_RESID_*` are the parent's own (same frozen base, root and
+  weights), so no third level is stacked and an evaluation needs the same files as the parent plus the new checkpoint. `hc_residual.json` = the parent's with `continued_from`.
+
 ## focus3 (2026-12-22, human-plant-v2 output/261223/e01_teacher_v54_gv2t_focus3; candidate)
 
 - KIND `focus3` (gv2t_focus3_r1) = focus2_chainamp_noarm_gp20_r1 + pushoff_focus 1.5, upper3_focus 1.5, impedance_focus 1.0, frontal_shape 1.0
