@@ -12,7 +12,7 @@ import dataclasses
 
 from examples.experiments.steering import mlp_human_model_v5_tc_walk33_v54_ft_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_r1 as _p
 from examples.experiments.steering.mlp_human_model_v5_tc_walk33_v54_ft_gv2t_kneefix_amp40_m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_r1 import *  # noqa: F401,F403
-from examples.experiments.steering.gv2t_launch.resid_spec import UPPER_JOINTS, output_names
+from examples.experiments.steering.gv2t_launch.resid_spec import UPPER_JOINTS as _upper_joints, output_names
 from examples.experiments.steering.mlp_human_model_v5_tc_walk33_v54_vicab_common import steering_fields
 from protomotions.agents.amp.split_stream import SplitStreamAMPAgentConfig, SplitStreamConfig
 from protomotions.envs.control.cadence_gait_prior import steering_path
@@ -23,7 +23,7 @@ from protomotions.envs.mdp_component import MdpComponent
 UPPER_CURVE_W, UPPER_CURVE_MIX, UPPER_CURVE_SPAN = 0.0, 0.5, 16.0        # W = weight in the task reward
 UPPER_CURVE_FILE = "robot_configs/human_model/human_model_v5_4/headarm_curve_targets.json"
 UPPER_CURVE_SHA = "f4d4f314a636b9fcb03dc73c47dbe6c79bc0698f3bc8d768e09f4ea1786f39d7"
-SPLIT_OUTPUTS = tuple(f"target {j}" for j in UPPER_JOINTS)
+SPLIT_OUTPUTS = tuple(f"target {j}" for j in _upper_joints)
 SPLIT_TERMS = {"upper_curve": 8.0, "head_focus": 1.0, "head_roll_stability": 0.15, "head_angular_stability": 0.15, "frontal_shape": 1.0, "elbow_flexion": 0.3, "vic_upper_prior": 0.3, "upper3_focus": 1.5}
 SPLIT_GAIN, SPLIT_MAIN_MIX, SPLIT_WARMUP_EPOCHS = 1.0, 0.2, 15
 
