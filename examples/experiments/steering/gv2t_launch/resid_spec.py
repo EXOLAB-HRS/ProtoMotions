@@ -12,6 +12,29 @@ import pathlib
 
 SPECS = {"kneeankle": {"L_Knee_y": 1.0, "R_Knee_y": 1.0, "L_Ankle_y": 1.0, "R_Ankle_y": 1.0, "L_Hip_y": 0.3, "R_Hip_y": 0.3},   # 0.3 = weight of the earlier arm-fix residual
          "hipkneeankle": {f"{s}_{j}_y": 1.0 for j in ("Hip", "Knee", "Ankle") for s in "LR"}}                                     # 2026-12-26 round 2: the hip is what must change
+# 2026-12-27: + head and arms, joint targets only (they have no stiffness / torque output). Old-body names: Elbow_z = elbow flexion (the new Elbow_y), all three shoulder targets make its flexion.
+UPPER_JOINTS = ("Neck_x", "Neck_y", "Neck_z", "Head_x", "Head_y", "Head_z", *(f"{s}_Shoulder_{a}" for s in "LR" for a in "xyz"), "L_Elbow_z", "R_Elbow_z")
+SPECS["hipkneeankle_upper"] = {**SPECS["hipkneeankle"], **{j: 1.0 for j in UPPER_JOINTS}}
+
+
+def locate(path, sha256):
+    """The file with this SHA-256: the recorded path or, on another server, the same <experiment>/<run>/models/<model>/<file> under $CKPT_ROOT."""
+    import hashlib
+    import os
+    p = pathlib.Path(path)
+    for c in (p, *((pathlib.Path(os.environ["CKPT_ROOT"]).joinpath(*p.parts[-n:]) for n in (5, 4)) if os.environ.get("CKPT_ROOT") else ())):
+        if c.is_file() and hashlib.sha256(c.read_bytes()).hexdigest() == sha256:
+            return str(c.resolve())
+    raise SystemExit(f"REFUSED: no file with SHA-256 {sha256[:16]} at {path} or under CKPT_ROOT {os.environ.get('CKPT_ROOT')}")
+
+
+def chain(parent):
+    """[(file, sha256)] a residual parent stands on, top down, from its hc_residual.json (dict): base, then root ("f1,f2")."""
+    fs = [parent["base"], *filter(None, (parent.get("root") or "").split(","))]
+    hs = [parent["base_sha256"], *filter(None, (parent.get("root_sha256") or "").split(","))]
+    if len(fs) != len(hs):
+        raise SystemExit("REFUSED: hc_residual.json: files and SHA-256 differ in number")
+    return [(locate(f, h), h) for f, h in zip(fs, hs)]
 
 
 def output_names(env_cfg, robot_cfg):
@@ -33,7 +56,7 @@ def table(env_cfg, robot_cfg, spec, num_out):
     names = output_names(env_cfg, robot_cfg)
     if len(names) != num_out:
         raise SystemExit(f"REFUSED: {len(names)} named outputs, actor has {num_out}")
-    return sorted((names.index(f"{kind} {j}"), f"{kind} {j}", w) for j, w in SPECS[spec].items() for kind in ("target", "stiffness", "torque"))
+    return sorted((names.index(f"{kind} {j}"), f"{kind} {j}", w) for j, w in SPECS[spec].items() for kind in (("target",) if j in UPPER_JOINTS else ("target", "stiffness", "torque")))
 
 
 def widx(rows):
@@ -43,7 +66,9 @@ def widx(rows):
 if __name__ == "__main__":
     import argparse
     import sys
-    p = argparse.ArgumentParser(); p.add_argument("--resolved", required=True); p.add_argument("--spec", required=True, choices=sorted(SPECS)); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument("--resolved"); p.add_argument("--spec", choices=sorted(SPECS)); p.add_argument("--roots"); a = p.parse_args()
+    if a.roots:                                                                      # 2026-12-27: HC_RESID_ROOT for a parent with this hc_residual.json
+        print(",".join(f for f, _ in chain(json.loads(pathlib.Path(a.roots).read_text())))); sys.exit()
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4]))
     import torch
     c = torch.load(a.resolved, map_location="cpu", weights_only=False)

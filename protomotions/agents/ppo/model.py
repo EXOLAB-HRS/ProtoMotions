@@ -68,8 +68,11 @@ def _hc_resid_spec(num_out: int):
 
 def _hc_resid_base_mu(path, root=None):
     """(actor mean weights of the base checkpoint, None), keys without the "_actor.mu." prefix. A base that is itself a residual
-    checkpoint (2026-12-26) needs root = the file it stands on, and gives (its mean weights, dict(mu=root's mean weights, w_e6, sha))."""
+    checkpoint (2026-12-26) needs root = the file it stands on, and gives (its mean weights, dict(mu=root's mean weights, w_e6, sha, below)).
+    root = "f1,f2" (2026-12-27): f1 is itself a residual checkpoint and stands on f2, and so on; below = the same dict one level further down,
+    None at the ordinary checkpoint at the bottom."""
     import hashlib
+    root, *deeper = [r for r in (root or "").split(",") if r] or [None]
     sd = torch.load(path, map_location="cpu", weights_only=False)["model"]
     mu = {k[len("_actor.mu."):]: v for k, v in sd.items() if k.startswith("_actor.mu.")}
     marked = any(k.startswith("_actor.hc_resid_") for k in sd)
@@ -85,7 +88,8 @@ def _hc_resid_base_mu(path, root=None):
             h.update(block)
     if h.hexdigest() != sha:
         raise RuntimeError(f"HC_RESID_ROOT {root} has SHA256 {h.hexdigest()}, HC_RESID_BASE stands on {sha}")
-    return mu, dict(mu=_hc_resid_base_mu(root)[0], w_e6=sd["_actor.hc_resid_w_e6"].cpu(), sha=sha)      # root itself residual: refused
+    mu_root, below = _hc_resid_base_mu(root, ",".join(deeper) or None)                                   # root itself residual without its own root: refused
+    return mu, dict(mu=mu_root, w_e6=sd["_actor.hc_resid_w_e6"].cpu(), sha=sha, below=below)
 
 
 def _hc_residual(actor, tensordict, mu):
@@ -96,7 +100,8 @@ def _hc_residual(actor, tensordict, mu):
     module tree (not in state_dict / optimiser); w and the SHA256 of the base are in the state_dict (PPOActor).
     Base that is itself a residual policy on root (HC_RESID_ROOT, 2026-12-26), all of it frozen:
       mu_out = [mu_root + w_base * (mu_base - mu_root)] + w * (mu - mu_base): starts as the base's policy for ANY w, and with
-    w = 1 where the base had 0.3 the new run can move that output fully."""
+    w = 1 where the base had 0.3 the new run can move that output fully.
+    Longer chains (2026-12-27, HC_RESID_ROOT = "f1,f2"): the same rule at every level, p_k = p_(k-1) + w_k * (mu_k - mu_(k-1)), p_0 = mu_0."""
     spec = actor.__dict__.get("_hc_resid_cfg")
     if spec is None:
         return mu
@@ -114,19 +119,22 @@ def _hc_residual(actor, tensordict, mu):
             return net
 
         weights, below = _hc_resid_base_mu(spec["path"], spec["root"])
-        st = actor.__dict__["_hc_resid"] = dict(base=frozen(weights), w=spec["w"].to(mu.device), root=None)
-        if below is not None:
-            st["root"], st["root_w"] = frozen(below["mu"]), (below["w_e6"].double() / 1e6).float().to(mu.device)
-            print(f"[hc_resid] base is itself a residual on {spec['root']} sha {below['sha'][:16]}, frozen with it", flush=True)
+        st = actor.__dict__["_hc_resid"] = dict(base=frozen(weights), w=spec["w"].to(mu.device), chain=[])      # chain, top down: (network, weights of the level above it)
+        while below is not None:
+            st["chain"].append((frozen(below["mu"]), (below["w_e6"].double() / 1e6).float().to(mu.device)))
+            if len(st["chain"]) == 1:
+                print(f"[hc_resid] base is itself a residual on {spec['root']} sha {below['sha'][:16]}, frozen with it", flush=True)
+            else:
+                print(f"[hc_resid] and that file stands on sha {below['sha'][:16]} (level {len(st['chain'])} below the base)", flush=True)
+            below = below["below"]
         print(f"[hc_resid] base {spec['path']} sha {spec['sha'][:16]} trainable idx {spec['idx']} per-index w {spec['widx']} "
               f"other w {spec['other']}", flush=True)
     with torch.no_grad():
         mb = st["base"](tensordict.clone(False))[actor.config.mu_key]
-        if st["root"] is None:
-            start = mb
-        else:
-            m0 = st["root"](tensordict.clone(False))[actor.config.mu_key]
-            start = m0 + st["root_w"] * (mb - m0)
+        levels = [mb] + [net(tensordict.clone(False))[actor.config.mu_key] for net, _ in st["chain"]]           # top down
+        start = levels[-1]
+        for k in range(len(st["chain"]) - 1, -1, -1):
+            start = start + st["chain"][k][1] * (levels[k] - levels[k + 1])
     return start + st["w"] * (mu - mb)
 
 

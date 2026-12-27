@@ -45,13 +45,20 @@ if FXR:
     n = log.count("[v50_forcecurve] epoch"); print("[v50_forcecurve]:", (re.findall(r"\[v50_forcecurve\].*", log) or ["-"])[-1][:300]); bad += [] if n else ["missing [v50_forcecurve]"]
     bad += [f"missing v50/forcecurve_{k}" for k in ("score", "absz", "braking", "push") if not any(f"v50/forcecurve_{k}" in t for t in T)]
 elif "[v50_forcecurve]" in log: bad.append("[v50_forcecurve] lines in a recipe without the term")
-CURVES = {t: ks for t, tag, ks in (("thorax", ("_tc4", "_tc2", "_tsw"), ("score", "absz_rot", "absz_tilt")), ("ankle", ("_ac4",), ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle")), ("effort", ("_ef",), ("score", "score_hip_moment", "score_hip_power", "score_ankle_power", "score_hip_work", "score_knee_work", "score_knee_absorption", "score_ankle_work", "hip_work", "knee_work", "knee_absorption", "ankle_work", "hip_positive_power", "ankle_positive_power", "hip_moment_10_30"))) if any(g in RC for g in tag)}   # 12-25
-for t in ("thorax", "ankle", "effort"):
+CURVES = {t: ks for t, tag, ks in (("thorax", ("_tc4", "_tc2", "_tsw"), ("score", "absz_rot", "absz_tilt")), ("ankle", ("_ac4",), ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle")), ("effort", ("_ef",), ("score", "score_hip_moment", "score_hip_power", "score_ankle_power", "score_hip_work", "score_knee_work", "score_knee_absorption", "score_ankle_work", "hip_work", "knee_work", "knee_absorption", "ankle_work", "hip_positive_power", "ankle_positive_power", "hip_moment_10_30")), ("upper", ("_ha_",), ("score", "score_head_rotation", "score_shoulder_flexion", "score_elbow_flexion", "absz_head_rotation"))) if any(g in RC for g in tag)}   # 12-25; 12-27 upper
+for t in ("thorax", "ankle", "effort", "upper"):
     n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:400])
     if bool(n) != (t in CURVES): bad.append(f"[v50_{t}curve]: {n} lines, term in the recipe: {t in CURVES}")
     bad += [f"missing v50/{t}curve_{k}" for k in CURVES.get(t, ()) if not any(f"v50/{t}curve_{k}" in x for x in T)]
 for tag, line in (("_hd", "[start_heading] reset of"), (("_ss20", "_sx20"), "[stand_start] reset of"), ("_sq", "[v50_stand] epoch")):                                 # 12-26 round 5 start options
     print(line, (re.findall(re.escape(line) + r".*", log) or ["-"])[0][:200]); bad += [] if (line in log) == any(g in RC for g in ((tag,) if isinstance(tag, str) else tag)) else [f"{line}: in log {line in log}, option in the recipe {tag}"]
+if ("[split_stream] outputs" in log) != ("upper" in CURVES): bad.append("[split_stream] line and recipe differ")          # 12-27 separate head and arm signal
+if "upper" in CURVES:
+    print("[split_stream]:", (re.findall(r"\[split_stream\].*", log) or ["-"])[0][:300])
+    for k in ("split_stream/on", "split_stream/critic_explained", "split_stream/reward_mean", "actor/upper_clip_frac", "losses/upper_critic_loss"):
+        x = next((v[t] for t in T if t.endswith(k)), None); bad += [f"missing {k}"] if x is None else []
+        if x is not None: print(f"  {k} first {x[0]:.4g} last {x[-1]:.4g}")
+    if next((v[t][-1] for t in T if t.endswith("split_stream/on")), 0) != 1: bad.append("split stream never switched on")
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
 need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else []) + (["upper2_focus", "pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape"] if FO3 else [])
@@ -126,7 +133,7 @@ if G:
     if not (sd[sag] > 1e-3).all(): bad.append("k_p does not vary over envs at the end of the smoke")
 ck = sorted(glob.glob(S + "/models/*/last.ckpt"))
 if ck:
-    st = torch.load(ck[-1], map_location="cpu", weights_only=False)["model"]
+    st = torch.load(ck[-1], map_location="cpu", weights_only=False); bad += ["no upper_critic in the checkpoint"] if ("upper" in CURVES) != ("upper_critic" in st) else []; st = st["model"]
     no = st["_actor.mu.mlp.4.weight"].shape[0]; ls = st["_actor.logstd"]
     print(f"  checkpoint actor outputs {no}, log std 59-68 {sorted(set(ls[59:69].tolist()))} 69-78 {sorted(set(ls[69:79].tolist()))}, |w| rows 59-78 {float(st['_actor.mu.mlp.4.weight'][59:].abs().max()):.3g}")
     if no != 79: bad.append(f"actor outputs {no}")
