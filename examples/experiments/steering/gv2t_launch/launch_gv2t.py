@@ -184,7 +184,7 @@ if a.resid and not a.keep_state: raise SystemExit("REFUSED: --resid needs --keep
 if a.resid_continue:                                                                 # 2026-12-27: same residual as the parent's (spec, base, root); the parent block above has checked the marks and the base file
     if not (a.resid and PARENT_RESID): raise SystemExit("REFUSED: --resid-continue needs --resid and a parent that is a residual checkpoint")
     if a.resid != PARENT_RESID["spec"]: raise SystemExit(f"REFUSED: --resid-continue: the parent's residual is {PARENT_RESID['spec']}, not {a.resid}")
-    if PARENT_RESID.get("root") and sha(PARENT_RESID["root"]) != PARENT_RESID["root_sha256"]: raise SystemExit(f"REFUSED: --resid-continue: root file {PARENT_RESID['root']} changed")
+    # the root file(s) were checked by SHA-256 in resid_spec.chain above
 if not a.resid and any(k.startswith("HC_RESID") for k in E): raise SystemExit("REFUSED: HC_RESID_* is set without --resid")
 import importlib, torch
 from protomotions.utils.config_builder import build_standard_configs
@@ -373,7 +373,7 @@ if ("split_stream" in vars(ag)) != SPLIT or (not SPLIT and "upper_curve" in w) o
 if SPLIT:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import resid_spec as _rs
     _ss, _on = ag.split_stream, _rs.output_names(env, rob)
-    if sorted(_on[i] for i in _ss.action_idx) != sorted(f"target {j}" for j in _rs.UPPER_JOINTS) or not set(_ss.terms) <= set(w) or (_ss.gain, _ss.main_mix, _ss.clamp, _ss.warmup_epochs) != (1.0, 0.2, 4.0, 15) or ag.bounds_loss_coef != 0: raise SystemExit(f"REFUSED: split stream {_ss}")
+    if sorted(_on[i] for i in _ss.action_idx) != sorted(f"target {j}" for j in _rs.UPPER_JOINTS) or not set(_ss.terms) <= set(w) or (_ss.gain, _ss.main_mix, _ss.clamp, _ss.warmup_epochs, _ss.value_range) != (1.0, 0.2, 4.0, 25, 4.0) or ag.bounds_loss_coef != 0: raise SystemExit(f"REFUSED: split stream {_ss}")
     if (s["upper_curve_span"], s["upper_curve_linear_mix"]) != (16.0, 0.5) or env.reward_components["upper_curve"].dynamic_vars["value"].name != "ht_upper_curve" or sha(PM / "protomotions" / s["upper_curve_file"]) != s["upper_curve_sha256"]: raise SystemExit("REFUSED: head and arm curve span / mix / value / file SHA")
     if a.resid != "hipkneeankle_upper": raise SystemExit("REFUSED: this recipe trains the head and arm outputs: only with --resid hipkneeankle_upper")
     print("curve terms: separate head and arm signal: outputs", {i: _on[i] for i in _ss.action_idx}, "learn from", _ss.terms, f"+ {_ss.main_mix} x the main advantage, warm-up {_ss.warmup_epochs} epochs | targets", s["upper_curve_sha256"][:16])
@@ -493,11 +493,15 @@ if a.keep_state:                                                                
     while _k in WSTEP and _rec(_k) != _pexp: _chain, _k = [*_chain, _k], WSTEP[_k][0]
     if not _chain or _rec(_k) != _pexp or any(x in NEWOPT for x in _chain): raise SystemExit(f"REFUSED: --keep-state: parent recipe {_pexp} is not a control of {NAME} through weight steps and new terms only (steps {_chain})")
     print("recipe steps from the parent:", _chain[::-1])
-    _pc = torch.load(pmodel / "resolved_configs.pt", map_location="cpu", weights_only=False)      # the run itself, with its command line, not only its recipe
+    _pc = torch.load(pck.parent / "resolved_configs.pt", map_location="cpu", weights_only=False)      # the run itself, with its command line, not only its recipe
     _cc_ = {k: cfg[k] for k in ("robot", "terrain", "scene_lib", "motion_lib", "env", "agent")}; _x, _y = dict(_leaves(_cc_)), dict(_leaves({k: _pc[k] for k in _cc_}))
     _over = {".robot.simulation_params.isaaclab.fps": "240", ".robot.simulation_params.isaaclab.decimation": "8"}; _x.update({k: v for k, v in _over.items() if k in _x})            # the training command's overrides (cmd below)
     _x, _y = ({k: v for k, v in z.items() if not k.endswith("._device_ready")} for z in (_x, _y))            # set at run time, not a setting
-    _strip = lambda v: v.split("examples/experiments/", 1)[-1].split("protomotions/", 1)[-1] if isinstance(v, str) else v       # same file in another worktree
+    def _strip(v):                                                                        # same file in another worktree or under another server's DATA_ROOT (contents: SHA pins below)
+        for _s in ("examples/experiments/", "protomotions/", "human-controller/output/", "human-plant-v2/output/") if isinstance(v, str) and v.lstrip("'").startswith("/") else (): v = v.split(_s, 1)[-1]
+        return v
+    _pp = pman.get("pins") or {}; _pd = [k for k, (_, h) in pins.items() if k in _pp and _pp[k][1] != h]
+    if _pd: raise SystemExit(f"REFUSED: --keep-state: input files differ from the parent's: {_pd}")
     _dif = {k: (_y.get(k), _x.get(k)) for k in sorted(_x.keys() | _y.keys()) if _strip(_x.get(k)) != _strip(_y.get(k))}
     _ok, _nt = {".agent.batch_size", ".agent.training_max_steps", ".agent.save_epoch_checkpoint_every"}, {t for x in _chain for t in NEWTERM.get(x, {})}       # run size: launcher arguments; terms new since the parent
     for _t in {t for x in _chain for t in WSTEP[x][1]} - _nt:                                # weights: first old and last new value of the steps

@@ -42,7 +42,9 @@ def output_names(env_cfg, robot_cfg):
     fn, vic = env_cfg.action_config["fn"], list(env_cfg.control_components["steering"].vic_joints)
     dofs = list(robot_cfg.kinematic_info.dof_names)
     if fn.__name__ == "v36_workshop_pd_action":
-        m = json.loads(pathlib.Path(env_cfg.action_config["map_file"]).read_text())
+        f = pathlib.Path(env_cfg.action_config["map_file"])
+        f = f if f.is_file() else pathlib.Path(__file__).resolve().parents[1] / "data" / f.name          # a config written on another server or in another worktree
+        m = json.loads(f.read_text())
         if list(m["new_dof_names"]) != dofs:
             raise SystemExit("REFUSED: robot DOF order differs from the adapter map")
         dofs = list(m["old_dof_names"])

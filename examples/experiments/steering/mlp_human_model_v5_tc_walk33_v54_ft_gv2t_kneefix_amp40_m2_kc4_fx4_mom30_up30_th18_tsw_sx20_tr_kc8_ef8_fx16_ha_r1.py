@@ -25,7 +25,7 @@ UPPER_CURVE_FILE = "robot_configs/human_model/human_model_v5_4/headarm_curve_tar
 UPPER_CURVE_SHA = "f4d4f314a636b9fcb03dc73c47dbe6c79bc0698f3bc8d768e09f4ea1786f39d7"
 SPLIT_OUTPUTS = tuple(f"target {j}" for j in _upper_joints)
 SPLIT_TERMS = {"upper_curve": 8.0, "head_focus": 1.0, "head_roll_stability": 0.15, "head_angular_stability": 0.15, "frontal_shape": 1.0, "elbow_flexion": 0.3, "vic_upper_prior": 0.3, "upper3_focus": 1.5}
-SPLIT_GAIN, SPLIT_MAIN_MIX, SPLIT_WARMUP_EPOCHS = 1.0, 0.2, 15
+SPLIT_GAIN, SPLIT_MAIN_MIX, SPLIT_WARMUP_EPOCHS = 1.0, 0.2, 25
 
 
 def env_config(robot_cfg, args):

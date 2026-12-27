@@ -55,10 +55,13 @@ for tag, line in (("_hd", "[start_heading] reset of"), (("_ss20", "_sx20"), "[st
 if ("[split_stream] outputs" in log) != ("upper" in CURVES): bad.append("[split_stream] line and recipe differ")          # 12-27 separate head and arm signal
 if "upper" in CURVES:
     print("[split_stream]:", (re.findall(r"\[split_stream\].*", log) or ["-"])[0][:300])
-    for k in ("split_stream/on", "split_stream/critic_explained", "split_stream/reward_mean", "actor/upper_clip_frac", "losses/upper_critic_loss"):
+    for k in ("split_stream/on", "split_stream/critic_explained", "split_stream/reward_mean", "split_stream/advantage_std", "split_stream/value_mean", "split_stream/return_mean", "actor/upper_clip_frac", "losses/upper_critic_loss"):
         x = next((v[t] for t in T if t.endswith(k)), None); bad += [f"missing {k}"] if x is None else []
         if x is not None: print(f"  {k} first {x[0]:.4g} last {x[-1]:.4g}")
-    if next((v[t][-1] for t in T if t.endswith("split_stream/on")), 0) != 1: bad.append("split stream never switched on")
+    g_ = lambda k: next((float(v[t][-1]) for t in T if t.endswith(k)), float("nan"))
+    if g_("split_stream/on") != 1: bad.append("split stream never switched on")
+    if not g_("split_stream/advantage_std") > 0 or not g_("actor/upper_clip_frac") > 0: bad.append("split stream: no advantage or no change of the head and arm outputs")
+    if not abs(g_("split_stream/value_mean") - g_("split_stream/return_mean")) < 0.5 * abs(g_("split_stream/return_mean")): bad.append("split stream: the critic's mean value is not near the mean return")
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
 need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else []) + (["upper2_focus", "pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape"] if FO3 else [])

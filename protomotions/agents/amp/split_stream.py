@@ -12,8 +12,11 @@ while the scores of the targeted terms hardly changed (fore-aft force 0.726 -> 0
     A_U  = gain * clamp((G - mean G) / std G, +-clamp) + main_mix * A;   G = GAE of the stream reward sum_k w_k raw_r[k] (terms) with its own critic
   The second loss moves only the rows U of the actor's LAST layer (features detached), so it cannot move a leg output. The first loss no longer
   contains the outputs U, so it does not move their rows; they still follow the shared features, and the second loss corrects that.
-  Critic of the stream: a copy of the trained task critic with a zero last layer, own optimizer and reward scale, observation statistics fixed; saved in the
-  checkpoint as "upper_critic", outside "model", so evaluation loads the same keys as before. For the first warmup_epochs only this critic learns.
+  mean G is taken over the environments at each rollout step, so a critic that is still off by a constant adds no noise that depends on the step.
+  Critic of the stream: a copy of the trained task critic with a zero last layer, own optimizer, observation statistics fixed; saved in the checkpoint as
+  "upper_critic", outside "model", so evaluation loads the same keys as before. For the first warmup_epochs only this critic learns. Its values are returns x a
+  FIXED scale, value_range (1 - gamma) / sum |w_k|: the scores lie in 0-1, so values lie in 0-value_range. (Not RewardRunningMeanStd: it divides by the SD only
+  and clamps at 5, and these rewards are nearly always positive, so the mean return can lie above the clamp; code review 2026-12-27.)
   A fall ends the episode for this stream too (value 0 after a termination).
 A stream term may have environment weight 0: then it is not in the task reward, only here.
 """
@@ -28,7 +31,6 @@ from tensordict import TensorDict
 from protomotions.agents.amp.agent import AMP
 from protomotions.agents.amp.config import AMPAgentConfig
 from protomotions.agents.ppo.utils import discount_values
-from protomotions.agents.utils.normalization import RewardRunningMeanStd
 from protomotions.agents.utils.training import handle_model_grad_clipping
 from protomotions.utils.hydra_replacement import instantiate
 
@@ -40,7 +42,8 @@ class SplitStreamConfig:
     gain: float = 1.0
     main_mix: float = 0.2
     clamp: float = 4.0
-    warmup_epochs: int = 15
+    warmup_epochs: int = 25
+    value_range: float = 4.0
 
 
 @dataclass
@@ -75,14 +78,14 @@ class SplitStreamAMP(AMP):
         state_dict = super().get_state_dict(state_dict)
         if hasattr(self, "_us_critic"):
             state_dict["upper_critic"] = dict(model=self._us_critic.state_dict(), optimizer=self._us_opt.state_dict(),
-                                              reward_norm=self._us_norm.state_dict(), warm_epochs=self._us_epochs)
+                                              warm_epochs=self._us_epochs)
         return state_dict
 
     # ------------------------------------------------------------------ setup (start of fit: the parent's critic is loaded)
     def _us_setup(self):
         c = self.config.split_stream
-        if self.config.model.actor.learnable_std or self.config.adaptive_lr.enabled or not self.config.normalize_rewards or self.fabric.world_size > 1:
-            raise NotImplementedError("split_stream: fixed std, fixed learning rate, normalised rewards and one process only")
+        if self.config.model.actor.learnable_std or self.config.adaptive_lr.enabled or self.config.bounds_loss_coef > 0 or self.fabric.world_size > 1:
+            raise NotImplementedError("split_stream: fixed std, fixed learning rate, no bounds loss and one process only")
         n_out = self.config.model.actor.num_out
         if not c.action_idx or len(set(c.action_idx)) != len(c.action_idx) or not all(0 <= i < n_out for i in c.action_idx) or not c.terms:
             raise ValueError(f"split_stream: action_idx {c.action_idx}, terms {c.terms}")
@@ -106,13 +109,12 @@ class SplitStreamAMP(AMP):
         opt = instantiate(self.config.model.critic_optimizer, params=list(critic.parameters()))
         self._us_critic, self._us_opt = self.fabric.setup(critic, opt)
         self._us_critic.eval()                                                  # observation statistics stay the task critic's
-        self._us_norm = RewardRunningMeanStd(shape=(1,), fabric=self.fabric, gamma=self.gamma, device=self.device, clamp_value=self.config.normalized_reward_clamp_value)
+        self._us_unit = c.value_range * (1.0 - self.gamma) / sum(abs(w) for w in c.terms.values())          # critic value = return x this
         self._us_epochs = 0
         saved = getattr(self, "_us_saved", None)
         if saved is not None:
             self._us_critic.load_state_dict(saved["model"])
             self._us_opt.load_state_dict(saved["optimizer"])
-            self._us_norm.load_state_dict(saved["reward_norm"])
             self._us_epochs = int(saved["warm_epochs"])
         print(f"[split_stream] outputs {self._us_idx.tolist()} learn from {c.terms} only (gain {c.gain:g}, main mix {c.main_mix:g}, warm-up {c.warmup_epochs} epochs, "
               f"critic {'loaded' if saved is not None else 'new'}); last layer rows only", flush=True)
@@ -140,7 +142,6 @@ class SplitStreamAMP(AMP):
     def record_rollout_step(self, next_obs_td, actions, rewards, dones, terminated, done_indices, extras, step):
         super().record_rollout_step(next_obs_td, actions, rewards, dones, terminated, done_indices, extras, step)
         r = sum(w * extras[f"raw_r/{k}"] for k, w in self.config.split_stream.terms.items()).float()
-        self._us_norm.record_reward(r, terminated)
         self.experience_buffer.update_data("upper_rewards", step, r)
         self.experience_buffer.update_data("next_upper_value", step, self._us_value(next_obs_td) * (1 - terminated.float()).unsqueeze(-1))
 
@@ -148,10 +149,10 @@ class SplitStreamAMP(AMP):
     @torch.no_grad()
     def compute_advantages(self):
         out = super().compute_advantages()
-        b, un = self.experience_buffer, lambda v: self._us_norm.normalize(v, un_norm=True).squeeze(-1)
+        b, un = self.experience_buffer, lambda v: v.squeeze(-1) / self._us_unit
         v = un(b.upper_value)
         g = discount_values(b.dones, v, b.upper_rewards, un(b.next_upper_value), self.gamma, self.tau)
-        b.batch_update_data("upper_returns", self._us_norm.normalize(g + v))
+        b.batch_update_data("upper_returns", (g + v) * self._us_unit)
         b.batch_update_data("upper_advantages", g)
         return out
 
@@ -160,11 +161,12 @@ class SplitStreamAMP(AMP):
         super().pre_process_dataset()
         c, b = self.config.split_stream, self.experience_buffer
         g = b.upper_advantages.clone()
-        z = ((g - g.mean()) / g.std().clamp_min(1e-6)).clamp(-c.clamp, c.clamp)
+        g = g - g.mean(1, keepdim=True)                                          # [steps, envs]
+        z = (g / g.std().clamp_min(1e-6)).clamp(-c.clamp, c.clamp)
         on = float(self._us_epochs >= c.warmup_epochs)
         b.batch_update_data("upper_advantages", on * (c.gain * z + c.main_mix * b.advantages))
         ret = b.upper_returns
-        self._us_log = {"split_stream/reward_mean": b.upper_rewards.mean().item(), "split_stream/advantage_std": g.std().item(), "split_stream/on": on,
+        self._us_log = {"split_stream/reward_mean": b.upper_rewards.mean().item(), "split_stream/advantage_std": g.std().item(), "split_stream/on": on, "split_stream/value_mean": b.upper_value.mean().item(), "split_stream/return_mean": ret.mean().item(),
                         "split_stream/critic_explained": (1 - (ret - b.upper_value.squeeze(-1)).var() / ret.var().clamp_min(1e-9)).item()}
         if hasattr(self, "_adv_norm_log"):
             self._adv_norm_log.update(self._us_log)

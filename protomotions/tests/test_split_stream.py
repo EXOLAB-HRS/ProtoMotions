@@ -94,7 +94,7 @@ def _agent(monkeypatch, n=16, T=8, warm=1):
     a = object.__new__(SplitStreamAMP); w._critic = critic
     a.__dict__.update(model=w, actor=w._actor, fabric=FABRIC, device=torch.device("cpu"), gamma=0.99, tau=0.95, e_clip=0.2, experience_buffer=ExperienceBuffer(n, T, "cpu"),
                       env=types.SimpleNamespace(config=types.SimpleNamespace(reward_components={"x": 0, "y": 0})), actor_opt=torch.optim.Adam(w._actor.mu.parameters(), 1e-3))
-    a.config = types.SimpleNamespace(split_stream=SplitStreamConfig(action_idx=tuple(U), terms={"x": 2.0, "y": 0.5}, warmup_epochs=warm), normalize_rewards=True, clip_critic_loss=True, e_clip=0.2, normalized_reward_clamp_value=5.0,
+    a.config = types.SimpleNamespace(split_stream=SplitStreamConfig(action_idx=tuple(U), terms={"x": 2.0, "y": 0.5}, warmup_epochs=warm), bounds_loss_coef=0.0, clip_critic_loss=True, e_clip=0.2,
                                      adaptive_lr=types.SimpleNamespace(enabled=False), gradient_clip_val=50.0, fail_on_bad_grads=False, check_grad_mag=True, model=types.SimpleNamespace(actor=types.SimpleNamespace(learnable_std=False, num_out=OUT), critic_optimizer=OptimizerConfig(lr=1e-3)))
     def reg(self):
         for k, s in (("value", (1,)), ("action", (OUT,)), ("mean_action", (OUT,)), ("a", (5,)), ("b", (3,)), ("advantages", ()), ("dones", ())): self.experience_buffer.register_key(k, shape=s)
@@ -133,6 +133,7 @@ def test_agent_epochs_warmup_learning_and_state(monkeypatch):
     m1 = mean(a.model, o)
     assert a._us_log["split_stream/on"] == 1 and float((m1 - m0)[:, 5].mean()) > 0.02 and (m1 - m0)[:, R].abs().max() < 1e-6     # output 5 grew, the outputs R did not move
     assert np.isfinite([float(x) for x in log.values()]).all()
+    assert abs(a._us_log["split_stream/value_mean"] - a._us_log["split_stream/return_mean"]) < 0.3 * abs(a._us_log["split_stream/return_mean"]) + 0.1
     st = a.get_state_dict({}); b2 = _agent(monkeypatch, n=256, T=16); c = object.__new__(SplitStreamAMP); c.__dict__.update({k: v for k, v in b2.__dict__.items() if not k.startswith("_us")}); c.experience_buffer = ExperienceBuffer(256, 16, "cpu")
     c.load_parameters(copy.deepcopy(st)); c.register_algorithm_experience_buffer_keys()
     assert torch.allclose(c._us_value(o), a._us_value(o)) and c._us_epochs == a._us_epochs
