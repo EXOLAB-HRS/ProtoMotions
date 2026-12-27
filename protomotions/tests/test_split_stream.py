@@ -96,9 +96,8 @@ def _agent(monkeypatch, n=16, T=8, warm=1):
                       env=types.SimpleNamespace(config=types.SimpleNamespace(reward_components={"x": 0, "y": 0})), actor_opt=torch.optim.Adam(w._actor.mu.parameters(), 1e-3))
     a.config = types.SimpleNamespace(split_stream=SplitStreamConfig(action_idx=tuple(U), terms={"x": 2.0, "y": 0.5}, warmup_epochs=warm), normalize_rewards=True, clip_critic_loss=True, e_clip=0.2, normalized_reward_clamp_value=5.0,
                                      adaptive_lr=types.SimpleNamespace(enabled=False), gradient_clip_val=50.0, fail_on_bad_grads=False, check_grad_mag=True, model=types.SimpleNamespace(actor=types.SimpleNamespace(learnable_std=False, num_out=OUT), critic_optimizer=OptimizerConfig(lr=1e-3)))
-    b = a.experience_buffer
     def reg(self):
-        for k, s in (("value", (1,)), ("action", (OUT,)), ("mean_action", (OUT,)), ("a", (5,)), ("b", (3,)), ("advantages", ()), ("dones", ())): b.register_key(k, shape=s)
+        for k, s in (("value", (1,)), ("action", (OUT,)), ("mean_action", (OUT,)), ("a", (5,)), ("b", (3,)), ("advantages", ()), ("dones", ())): self.experience_buffer.register_key(k, shape=s)
     def opt(self, bd, i):
         loss, log = self.actor_step(bd); self.actor_opt.zero_grad(); loss.backward(); self.actor_opt.step(); return log
     for k, f in dict(register_algorithm_experience_buffer_keys=reg, collect_rollout_step=lambda self, o, s: None, record_rollout_step=lambda self, *x: None, compute_advantages=lambda self: {},

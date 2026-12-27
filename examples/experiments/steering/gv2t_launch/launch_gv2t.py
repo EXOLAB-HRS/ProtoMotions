@@ -354,7 +354,7 @@ if FOCUS3_RECIPE:
     print("focus3 terms", F3W, "| features", {k: v[1] for k, v in _F3T.items()}, "| targets", E["HC_FOCUS3_TARGETS_SHA"][:16])
 elif set(F3W) & set(w) or "focus3_span" in s: raise SystemExit("REFUSED: focus3 terms outside the focus3 recipes")
 if KCW:                                                                                   # 12-24 knee curve term
-    if {k: w.get(k) for k in KCW} != KCW or not set(KCW) <= set(cur["protected_terms"]) or set(KCW) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: knee curve term {w}")
+    if {k: w.get(k) for k in KCW} != KCW or {k for k in KCW if k not in cur["protected_terms"]} != {k for k, x in KCW.items() if x == 0} or set(KCW) & set(cur["stage2_terms"]): raise SystemExit(f"REFUSED: knee curve term {w}")
     if (s["knee_curve_span"], s["knee_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["knee_curve"].dynamic_vars["value"].name != "ht_knee_curve": raise SystemExit("REFUSED: knee curve span / mix / value")
     if "force_curve" in KCW and ((s["force_curve_span"], s["force_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["force_curve"].dynamic_vars["value"].name != "ht_force_curve"): raise SystemExit("REFUSED: force curve span / mix / value")
     if "thorax_curve" in KCW and ((s["thorax_curve_span"], s["thorax_curve_linear_mix"]) != (8.0, 0.5) or env.reward_components["thorax_curve"].dynamic_vars["value"].name != "ht_thorax_curve"): raise SystemExit("REFUSED: thorax curve span / mix / value")
@@ -510,7 +510,7 @@ if a.keep_state:                                                                
         _st, _pt, _n = ".env.control_components.steering", ".env.reward_curriculum.protected_terms", len(_pc["env"].reward_curriculum.protected_terms)
         _ok |= {_st + "()", _st + "{}", _st + "._target_", ".env.reward_components{}", _pt + "[]", *(f"{_pt}.{_n + i}" for i in range(len(_nt)))}
         _ok |= {k for k in _dif if k not in _y and k.startswith(tuple(f".env.reward_components.{t}" for t in _nt) + tuple(f"{_st}.{t}_" for t in _nt))}
-        if tuple(_pc["env"].reward_curriculum.protected_terms) != tuple(cur["protected_terms"])[:_n] or set(cur["protected_terms"][_n:]) != _nt: raise SystemExit("REFUSED: --keep-state: protected terms")
+        if tuple(_pc["env"].reward_curriculum.protected_terms) != tuple(cur["protected_terms"])[:_n] or set(cur["protected_terms"][_n:]) != {t for t in _nt if w[t] > 0}: raise SystemExit("REFUSED: --keep-state: protected terms")
     if SPLIT_STEPS & set(_chain): _ok |= {".agent()", ".agent{}", ".agent._target_"} | {k for k in _dif if k not in _y and k.startswith(".agent.split_stream")}
     if ".agent.batch_size" in _dif: _ok.add(".agent.amp_parameters.discriminator_batch_size")       # follows the batch size (smoke: 2048); at the parent's batch size it must be equal
     print("parent run's resolved configs (parent, here):", len(_y), "values, differences", _dif)

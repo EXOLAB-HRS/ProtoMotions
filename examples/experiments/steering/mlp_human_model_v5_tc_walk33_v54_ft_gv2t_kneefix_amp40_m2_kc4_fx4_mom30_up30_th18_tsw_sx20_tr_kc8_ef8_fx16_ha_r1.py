@@ -36,7 +36,6 @@ def env_config(robot_cfg, args):
     cfg.control_components["steering"] = HumanTargetWsGroupUpperFrontalSagittalFocus3KneeForceThoraxEffortUpperVicSteeringConfig(
         **steering_fields(cfg), upper_curve_file=UPPER_CURVE_FILE, upper_curve_sha256=UPPER_CURVE_SHA, upper_curve_linear_mix=UPPER_CURVE_MIX, upper_curve_span=UPPER_CURVE_SPAN)
     cfg.reward_components["upper_curve"] = MdpComponent(compute_func=value_reward, dynamic_vars={"value": steering_path("ht_upper_curve")}, static_params={"weight": UPPER_CURVE_W})
-    cfg.reward_curriculum = dataclasses.replace(cfg.reward_curriculum, protected_terms=tuple(cfg.reward_curriculum.protected_terms) + ("upper_curve",))
     return cfg
 
 
