@@ -61,6 +61,16 @@ if "upper" in CURVES:
     g_ = lambda k: next((float(v[t][-1]) for t in T if t.endswith(k)), float("nan"))
     if g_("split_stream/on") != 1: bad.append("split stream never switched on")
     if not g_("split_stream/advantage_std") > 0 or not g_("actor/upper_clip_frac") > 0: bad.append("split stream: no advantage or no change of the head and arm outputs")
+    if ("[force_stream] the other outputs" in log) != ("_ha_fs_" in RC): bad.append("[force_stream] line and recipe differ")          # 12-28 force signal of the legs
+    if "_ha_fs_" in RC:
+        for x in re.findall(r"\[force_stream\].*", log)[:4]: print("[force_stream]", x[:300])
+        if "score_shoulder_abduction" not in "".join(T): bad.append("missing v50/uppercurve_score_shoulder_abduction")
+        for k in ("on", "multiplier", "corr_with_main", "task_factor", "critic_explained", "reward_mean", "value_mean", "return_mean"):
+            x = next((v[t] for t in T if t.endswith("force_stream/" + k)), None); bad += [f"missing force_stream/{k}"] if x is None else []
+            if x is not None: print(f"  force_stream/{k} first {x[0]:.4g} last {x[-1]:.4g}")
+        if g_("force_stream/on") != 1 or not g_("force_stream/multiplier") > 0 or not 0.3 < g_("force_stream/corr_with_main") < 0.9999: bad.append("force stream: not on, no size, or it does not change (or replaces) the main advantage")
+        if not abs(g_("force_stream/value_mean") - g_("force_stream/return_mean")) < 0.5 * abs(g_("force_stream/return_mean")): bad.append("force stream: the critic's mean value is not near the mean return")
+        if not any(t.endswith("losses/force_critic_loss") for t in T): bad.append("missing losses/force_critic_loss")
     if not abs(g_("split_stream/value_mean") - g_("split_stream/return_mean")) < 0.5 * abs(g_("split_stream/return_mean")): bad.append("split stream: the critic's mean value is not near the mean return")
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition

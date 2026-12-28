@@ -82,6 +82,19 @@ class SplitStreamAMP(AMP):
         return state_dict
 
     # ------------------------------------------------------------------ setup (start of fit: the parent's critic is loaded)
+    def _stream_critic(self):
+        """(critic, optimizer) of a stream: a copy of the task critic with a zero last layer; its observation statistics stay the task critic's."""
+        src = self.model._critic
+        critic = copy.deepcopy(src, {id(m.fabric): m.fabric for m in src.modules() if getattr(m, "fabric", None) is not None})
+        last = [m for m in critic.modules() if isinstance(m, torch.nn.Linear)][-1]
+        with torch.no_grad():
+            last.weight.zero_()
+            last.bias.zero_()
+        opt = instantiate(self.config.model.critic_optimizer, params=list(critic.parameters()))
+        critic, opt = self.fabric.setup(critic, opt)
+        critic.eval()
+        return critic, opt
+
     def _us_setup(self):
         c = self.config.split_stream
         if self.config.model.actor.learnable_std or self.config.adaptive_lr.enabled or self.config.bounds_loss_coef > 0 or self.fabric.world_size > 1:
@@ -100,15 +113,7 @@ class SplitStreamAMP(AMP):
         self._us_scale = torch.ones(len(c.action_idx), device=self.device) if spec is None else spec["w"].to(self.device)[self._us_idx]
         if not bool((self._us_scale > 0).all()):
             raise RuntimeError(f"split_stream: outputs {self._us_idx[self._us_scale <= 0].tolist()} are frozen by the residual weights")
-        src = self.model._critic
-        critic = copy.deepcopy(src, {id(m.fabric): m.fabric for m in src.modules() if getattr(m, "fabric", None) is not None})
-        last = [m for m in critic.modules() if isinstance(m, torch.nn.Linear)][-1]
-        with torch.no_grad():
-            last.weight.zero_()
-            last.bias.zero_()
-        opt = instantiate(self.config.model.critic_optimizer, params=list(critic.parameters()))
-        self._us_critic, self._us_opt = self.fabric.setup(critic, opt)
-        self._us_critic.eval()                                                  # observation statistics stay the task critic's
+        self._us_critic, self._us_opt = self._stream_critic()
         self._us_unit = c.value_range * (1.0 - self.gamma) / sum(abs(w) for w in c.terms.values())          # critic value = return x this
         self._us_epochs = 0
         saved = getattr(self, "_us_saved", None)
@@ -129,8 +134,11 @@ class SplitStreamAMP(AMP):
             self.experience_buffer.register_key(k)
 
     # ------------------------------------------------------------------ rollout
+    def _stream_value(self, critic, td: TensorDict) -> Tensor:
+        return critic(td.clone(False))[self.model._critic.config.out_keys[0]]
+
     def _us_value(self, td: TensorDict) -> Tensor:
-        return self._us_critic(td.clone(False))[self.model._critic.config.out_keys[0]]
+        return self._stream_value(self._us_critic, td)
 
     def collect_rollout_step(self, obs_td: TensorDict, step):
         out = super().collect_rollout_step(obs_td, step)
@@ -191,17 +199,22 @@ class SplitStreamAMP(AMP):
         return loss, {"actor/ppo_loss": loss_r.detach(), "actor/upper_loss": loss_u.detach(), "actor/bounds_loss": zero, "actor/extra_loss": extra.detach(),
                       "actor/entropy_loss": zero, "actor/clip_frac": clip_r, "actor/upper_clip_frac": clip_u, "losses/actor_loss": loss.detach(), **extra_log}
 
-    def perform_optimization_step(self, batch_dict, batch_idx: int) -> Dict:
-        log = super().perform_optimization_step(batch_dict, batch_idx)
-        v = self._us_value(TensorDict(batch_dict, batch_size=batch_dict["action"].shape[0]))
-        ret, old = batch_dict["upper_returns"].unsqueeze(-1), batch_dict["upper_value"]
+    def _stream_critic_step(self, batch_dict, critic, opt, name: str) -> Dict:
+        """one step of a stream's critic on <name>_returns / <name>_value (clipped value loss as PPO's critic)."""
+        v = self._stream_value(critic, TensorDict(batch_dict, batch_size=batch_dict["action"].shape[0]))
+        ret, old = batch_dict[f"{name}_returns"].unsqueeze(-1), batch_dict[f"{name}_value"]
         loss = (ret - v).pow(2)
         if self.config.clip_critic_loss:
             loss = torch.max(loss, (old + (v - old).clamp(-self.config.e_clip, self.config.e_clip) - ret).pow(2))
         loss = loss.mean()
-        self._us_opt.zero_grad(set_to_none=True)
+        opt.zero_grad(set_to_none=True)
         self.fabric.backward(loss)
-        log.update(handle_model_grad_clipping(config=self.config, fabric=self.fabric, model=self._us_critic, optimizer=self._us_opt, model_name="upper_critic"))
-        self._us_opt.step()
-        log["losses/upper_critic_loss"] = loss.detach()
+        log = handle_model_grad_clipping(config=self.config, fabric=self.fabric, model=critic, optimizer=opt, model_name=f"{name}_critic")
+        opt.step()
+        log[f"losses/{name}_critic_loss"] = loss.detach()
+        return log
+
+    def perform_optimization_step(self, batch_dict, batch_idx: int) -> Dict:
+        log = super().perform_optimization_step(batch_dict, batch_idx)
+        log.update(self._stream_critic_step(batch_dict, self._us_critic, self._us_opt, "upper"))
         return log
