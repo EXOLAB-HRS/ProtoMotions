@@ -105,6 +105,33 @@ SITE_ENV=<env> MODE=main KIND=kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8 RESI
 - `RESID_CONTINUE=1` (`--resid-continue`; with `RESID` and `KEEP_STATE=1`): INIT_CKPT is a residual checkpoint and the run goes on training that same residual. `HC_RESID_*` are the parent's own (same frozen base, root and
   weights), so no third level is stacked and an evaluation needs the same files as the parent plus the new checkpoint. `hc_residual.json` = the parent's with `continued_from`.
 
+### Round 6: posture axes and knee stiffness (2026-12-29, human-plant-v2 output/261229/e02_teacher_v54_gv2t_posture_knee; candidate)
+
+- KIND `...trkc8ef8fx16hafsks` = `...fx16hafs` + the term knee_stiffness 6.0 in the force signal, whose gain goes from 0.5 to 0.75 (the signal is divided by the spread of its own advantage, not by the sum of the weights;
+  with the third term that spread grows 1.5 x on the parent's rollouts, so 0.75 keeps the push of the two old terms). `RESID=hipkneeankle_upper_rot`.
+- KIND `...trkc8ef8fx16hafspk` = `...hafsks` + the term posture_axes 12.0 in the head and arm signal (neck forward and side tilt, upper arm turn, hand twist, hand bend against people,
+  `protomotions/robot_configs/human_model/human_model_v5_4/posture_axes_targets.json`), which now also moves the forearm and hand outputs. `RESID=hipkneeankle_upper_rot_hand` (legs + upper body, 45 outputs) or
+  `RESID=upper_rot_hand` (27 outputs, legs frozen: the force signal has nothing to move and is skipped; run name `...residarms`). Both terms have weight 0 in the environment reward (`human_target_posture.py`).
+- The parent stands on four files. Copy to the other server, same folder names: the parent's run folder (`manifest.json`; in `models/<model>/`: avg_halflast.ckpt, hc_residual.json, resolved_configs.pt and the one env_*.ckpt)
+  and the four checkpoints named in its `hc_residual.json` ("base", then "root"), each at `CKPT_ROOT/<experiment>/<run>/models/<model>/<file>` (`<experiment>/` may be left out). They are found by SHA-256; the recorded paths need not exist.
+
+Commands on another server, one Slurm job per GPU slice (`SLURM_GRES` of the site env = one slice; `PM_COMMIT` = this commit):
+
+```
+export SITE_ENV=~/gv2t_site.env KEEP_STATE=1 PTAG=kaR5avgHL FOOTPRINT=0 INIT_SHA=97726ecba36496f43fedf5dc0295ecdbdb810aa7b559df5fb128bd3a30ef086d
+export INIT_CKPT=<CKPT_ROOT>/<experiment>/<run>/models/<model>/avg_halflast.ckpt; K=kneefixamp40m2kc4fx4mom30up30th18tswsx20trkc8ef8fx16hafs; cd <PM_ROOT>/examples/experiments/steering/gv2t_launch
+one() { CHECK_KINDS=$K$1 SMOKE_KINDS=$K$1 KIND=$K$1 RESID=$2 SEED=$3 MODE=$4 bash submit_gv2t.sh; }        # MODE check (CPU, no Slurm) | smoke | main
+for M in check smoke; do                                                                                  # wait for "SMOKE PASSED" of a run before its main
+  one pk upper_rot_hand 3203 $M; one pk hipkneeankle_upper_rot_hand 3203 $M; one pk hipkneeankle_upper_rot_hand 3204 $M; one ks hipkneeankle_upper_rot 3203 $M; done
+one pk upper_rot_hand 3203 main                       # A  ft-kaR5avgHL-to-gv2t<KIND>residarms-r1-s3203   legs frozen
+one pk hipkneeankle_upper_rot_hand 3203 main          # B  ft-kaR5avgHL-to-gv2t<KIND>resid-r1-s3203
+one pk hipkneeankle_upper_rot_hand 3204 main          # C  ft-kaR5avgHL-to-gv2t<KIND>resid-r1-s3204       B with another seed
+one ks hipkneeankle_upper_rot 3203 main               # D  ft-kaR5avgHL-to-gv2t<KIND>resid-r1-s3203       knee stiffness only
+```
+
+To watch: `v50/kneestiff_{score,outside,k_0_5,k_30_45,k_95_100}` (N m/rad), `v50/posture_{absz_*,deg_*}`, `[v50_kneestiff]` / `[v50_postureaxes]` in train.log, and `force_stream/multiplier` (parent: 2.1 at gain 0.5; the same value here means that
+the old force terms kept their share). The head and arm critic (pk) and the force critic (both) start new because their terms changed: 25 epochs of warm-up. An evaluation of a checkpoint needs its own file and all five below it (`env` line of `hc_residual.json`).
+
 ## focus3 (2026-12-22, human-plant-v2 output/261223/e01_teacher_v54_gv2t_focus3; candidate)
 
 - KIND `focus3` (gv2t_focus3_r1) = focus2_chainamp_noarm_gp20_r1 + pushoff_focus 1.5, upper3_focus 1.5, impedance_focus 1.0, frontal_shape 1.0

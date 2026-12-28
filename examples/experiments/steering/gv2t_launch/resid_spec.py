@@ -17,6 +17,11 @@ UPPER_JOINTS = ("Neck_x", "Neck_y", "Neck_z", "Head_x", "Head_y", "Head_z", *(f"
 SPECS["hipkneeankle_upper"] = {**SPECS["hipkneeankle"], **{j: 1.0 for j in UPPER_JOINTS}}
 TRUNK_ROT = ("Torso_z", "Spine_z", "Chest_z")                             # 2026-12-28: + the trunk's rotation about the vertical (joint targets), same names and axes in both bodies
 SPECS["hipkneeankle_upper_rot"] = {**SPECS["hipkneeankle_upper"], **{j: 1.0 for j in TRUNK_ROT}}
+# 2026-12-29: + forearm and hand (joint targets), old-body names; Elbow_z = elbow flexion is in UPPER_JOINTS. upper_rot_hand = the same without any leg output: the legs stay the parent's.
+HAND_JOINTS = tuple(f"{s}_{j}" for s in "LR" for j in ("Elbow_x", "Elbow_y", "Wrist_x", "Wrist_y", "Wrist_z"))
+SPECS["hipkneeankle_upper_rot_hand"] = {**SPECS["hipkneeankle_upper_rot"], **{j: 1.0 for j in HAND_JOINTS}}
+SPECS["upper_rot_hand"] = {j: 1.0 for j in UPPER_JOINTS + TRUNK_ROT + HAND_JOINTS}
+TARGET_ONLY = UPPER_JOINTS + TRUNK_ROT + HAND_JOINTS                       # no stiffness / torque output
 
 
 def locate(path, sha256):
@@ -60,7 +65,7 @@ def table(env_cfg, robot_cfg, spec, num_out):
     names = output_names(env_cfg, robot_cfg)
     if len(names) != num_out:
         raise SystemExit(f"REFUSED: {len(names)} named outputs, actor has {num_out}")
-    return sorted((names.index(f"{kind} {j}"), f"{kind} {j}", w) for j, w in SPECS[spec].items() for kind in (("target",) if j in UPPER_JOINTS + TRUNK_ROT else ("target", "stiffness", "torque")))
+    return sorted((names.index(f"{kind} {j}"), f"{kind} {j}", w) for j, w in SPECS[spec].items() for kind in (("target",) if j in TARGET_ONLY else ("target", "stiffness", "torque")))
 
 
 def widx(rows):

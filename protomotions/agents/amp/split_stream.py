@@ -19,6 +19,9 @@ while the scores of the targeted terms hardly changed (fore-aft force 0.726 -> 0
   and clamps at 5, and these rewards are nearly always positive, so the mean return can lie above the clamp; code review 2026-12-27.)
   A fall ends the episode for this stream too (value 0 after a termination).
 A stream term may have environment weight 0: then it is not in the task reward, only here.
+2026-12-29: residual runs that freeze every output R (residual weight 0). PPO(A, p_R) then has the gradient 0 everywhere, but with the parent's optimizer state (keep_state)
+Adam would still move the shared features by its old averages. Those averages are set to 0 at the start of the fit, for every weight but the rows U of the last layer: the
+update is then exactly 0 and only the rows U learn. (The loss stays as it is: the trainer wraps the actor in DDP, which refuses a parameter without any gradient.)
 """
 from dataclasses import dataclass, field
 from typing import Dict, Tuple
@@ -113,6 +116,12 @@ class SplitStreamAMP(AMP):
         self._us_scale = torch.ones(len(c.action_idx), device=self.device) if spec is None else spec["w"].to(self.device)[self._us_idx]
         if not bool((self._us_scale > 0).all()):
             raise RuntimeError(f"split_stream: outputs {self._us_idx[self._us_scale <= 0].tolist()} are frozen by the residual weights")
+        rest = torch.ones(n_out, dtype=torch.bool, device=self.device)
+        rest[self._us_idx] = False
+        self._us_rest_learns = bool(rest.any()) if spec is None else bool((spec["w"].to(self.device)[rest] > 0).any())
+        if not self._us_rest_learns:
+            self._us_hold_rest(rest)
+            print("[split_stream] every other output is frozen by the residual weights: the task / AMP signal moves nothing, the shared layers stay as they are", flush=True)
         self._us_critic, self._us_opt = self._stream_critic()
         self._us_unit = c.value_range * (1.0 - self.gamma) / sum(abs(w) for w in c.terms.values())          # critic value = return x this
         self._us_epochs = 0
@@ -123,6 +132,18 @@ class SplitStreamAMP(AMP):
             self._us_epochs = int(saved["warm_epochs"])
         print(f"[split_stream] outputs {self._us_idx.tolist()} learn from {c.terms} only (gain {c.gain:g}, main mix {c.main_mix:g}, warm-up {c.warmup_epochs} epochs, "
               f"critic {'loaded' if saved is not None else 'new'}); last layer rows only", flush=True)
+
+    @torch.no_grad()
+    def _us_hold_rest(self, rest: Tensor):
+        """Adam's running mean of the gradient = 0 for the shared layers and the rows `rest` of the last layer: with gradient 0 they do not move at all."""
+        opt = getattr(self.actor_optimizer, "optimizer", self.actor_optimizer)
+        if any(g.get("weight_decay", 0) for g in opt.param_groups):
+            raise NotImplementedError("split_stream: weight decay would move the shared layers of a run that freezes every other output")
+        last = (self._us_last.weight, self._us_last.bias)
+        for p in self.model._actor.mu.parameters():
+            avg = opt.state.get(p, {}).get("exp_avg")
+            if avg is not None:
+                avg[rest if any(p is x for x in last) else slice(None)] = 0.0
 
     def register_algorithm_experience_buffer_keys(self):
         super().register_algorithm_experience_buffer_keys()

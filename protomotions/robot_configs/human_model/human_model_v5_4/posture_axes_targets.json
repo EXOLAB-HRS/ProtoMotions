@@ -1,0 +1,166 @@
+{
+ "name": "posture_axes",
+ "axes": [
+  "neck_forward",
+  "neck_side",
+  "arm_inward",
+  "hand_twist",
+  "hand_bend"
+ ],
+ "unit": "deg",
+ "sign": "neck_forward + forward, neck_side + left (target 0), arm_inward + towards the other arm, hand_twist + palm inward and back (pronation), hand_bend >= 0; left and right mirrored",
+ "mean": [
+  0.528,
+  0.0,
+  -6.236,
+  27.717,
+  10.067
+ ],
+ "sd_between": [
+  3.983,
+  1.88,
+  7.585,
+  13.26,
+  4.045
+ ],
+ "sd_within": [
+  0.955,
+  0.61,
+  4.003,
+  2.334,
+  1.173
+ ],
+ "clip_mean_p5_p95": [
+  [
+   -6.152,
+   7.837
+  ],
+  [
+   -3.294,
+   3.294
+  ],
+  [
+   -19.159,
+   5.598
+  ],
+  [
+   2.886,
+   47.483
+  ],
+  [
+   5.039,
+   17.48
+  ]
+ ],
+ "range_median": [
+  3.391,
+  2.115,
+  13.43,
+  7.811,
+  3.984
+ ],
+ "range_p5_p95": [
+  [
+   1.713,
+   6.067
+  ],
+  [
+   1.066,
+   5.011
+  ],
+  [
+   6.278,
+   29.895
+  ],
+  [
+   3.418,
+   25.816
+  ],
+  [
+   1.749,
+   8.739
+  ]
+ ],
+ "n_values": [
+  158,
+  158,
+  316,
+  316,
+  316
+ ],
+ "n_clips": 158,
+ "window_s": 1.15,
+ "speed_m_s": [
+  0.7,
+  1.6
+ ],
+ "left_mean": [
+  0.53,
+  -0.43,
+  -6.97,
+  28.86,
+  10.34
+ ],
+ "right_mean": [
+  0.53,
+  -0.43,
+  -5.5,
+  26.58,
+  9.79
+ ],
+ "split_m_s": 1.2,
+ "below_split": {
+  "n_clips": 126,
+  "mean": [
+   0.512,
+   0.0,
+   -5.718,
+   28.159,
+   10.113
+  ],
+  "sd_between": [
+   4.149,
+   1.899,
+   7.141,
+   14.301,
+   4.014
+  ],
+  "sd_within": [
+   0.912,
+   0.598,
+   3.844,
+   2.272,
+   1.113
+  ]
+ },
+ "above_split": {
+  "n_clips": 32,
+  "mean": [
+   0.593,
+   0.0,
+   -8.275,
+   25.973,
+   9.886
+  ],
+  "sd_between": [
+   3.25,
+   1.801,
+   8.833,
+   7.687,
+   4.16
+  ],
+  "sd_within": [
+   1.102,
+   0.629,
+   4.894,
+   3.705,
+   1.416
+  ]
+ },
+ "source": {
+  "file": "amass_pack_v50_r3_nosoft.pt",
+  "sha256": "cdaca3c297f03d44233bc4e4f7bb05851a95a7076b39a5b1d10e19fc7da794bd",
+  "what": "AMASS walking clips on human_model_v5_0 geometry"
+ },
+ "builder": "build_posture_axes_targets.py"
+}

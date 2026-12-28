@@ -85,6 +85,20 @@ def test_three_level_chain_starts_at_the_parent(parent, tmp_path, monkeypatch):
         mean(build(torch.load(files[-1], weights_only=False)["model"]))
 
 
+@pytest.mark.parametrize("new", ["1:1,2:1,4:1,5:1,6:1", "1:1,2:1,4:1,5:1,6:1,7:1", "2:1,5:1,6:1,7:1"])
+def test_five_level_chain_with_another_output_set_at_each_level(parent, tmp_path, monkeypatch, new):
+    """2026-12-29: legs, then legs + some, then all, then a set without the legs on top of it: the run starts exactly at its parent and moves its own outputs only."""
+    p0, f0, h0 = parent; files = [str(f0)]; o = obs(3)
+    for k, idx in enumerate(("1:1,4:0.3", "1:1,4:1", "1:1,2:1,4:1,5:1", "1:1,2:1,4:1,5:1,6:1")):
+        on(monkeypatch, files[-1], WIDX=idx, **({"ROOT": ",".join(files[-2::-1])} if k else {}))
+        w = build(torch.load(files[-1], weights_only=False)["model"]); shake(w, 5 + k); want = mean(w, o).detach().clone()
+        f = tmp_path / f"r{k}.ckpt"; torch.save({"model": w.state_dict()}, f); files.append(str(f))
+    on(monkeypatch, files[-1], WIDX=new, ROOT=",".join(files[-2::-1])); w = build(torch.load(files[-1], weights_only=False)["model"])
+    assert torch.equal(mean(w, o), want) and len(w._actor.__dict__["_hc_resid"]["chain"]) == 4
+    shake(w, 9); d = (mean(w, o) - want).abs().amax(0); mine = [int(x.split(":")[0]) for x in new.split(",")]
+    assert (d[mine] > 1e-3).all() and all(d[i] == 0 for i in range(OUT) if i not in mine)
+
+
 def _agent(monkeypatch, n=16, T=8, warm=1):
     """SplitStreamAMP with the real networks and buffer; the parent's own rollout / loss methods are replaced by the few lines this class builds on."""
     torch.manual_seed(3); w = build(); mk = lambda: MLPWithConcat(MLPWithConcatConfig(normalize_obs=True, norm_clamp_value=5, num_out=1, layers=[MLPLayerConfig(units=16, activation="relu", use_layer_norm=False)], in_keys=KEYS, out_keys=["value"]))
@@ -93,7 +107,7 @@ def _agent(monkeypatch, n=16, T=8, warm=1):
         if hasattr(m, "clamp_value"): m.fabric = FABRIC
     a = object.__new__(SplitStreamAMP); w._critic = critic
     a.__dict__.update(model=w, actor=w._actor, fabric=FABRIC, device=torch.device("cpu"), gamma=0.99, tau=0.95, e_clip=0.2, experience_buffer=ExperienceBuffer(n, T, "cpu"),
-                      env=types.SimpleNamespace(config=types.SimpleNamespace(reward_components={"x": 0, "y": 0})), actor_opt=torch.optim.Adam(w._actor.mu.parameters(), 1e-3))
+                      env=types.SimpleNamespace(config=types.SimpleNamespace(reward_components={"x": 0, "y": 0})), actor_opt=torch.optim.Adam(w._actor.mu.parameters(), 1e-3)); a.actor_optimizer = a.actor_opt
     a.config = types.SimpleNamespace(split_stream=SplitStreamConfig(action_idx=tuple(U), terms={"x": 2.0, "y": 0.5}, warmup_epochs=warm), bounds_loss_coef=0.0, clip_critic_loss=True, e_clip=0.2,
                                      adaptive_lr=types.SimpleNamespace(enabled=False), gradient_clip_val=50.0, fail_on_bad_grads=False, check_grad_mag=True, model=types.SimpleNamespace(actor=types.SimpleNamespace(learnable_std=False, num_out=OUT), critic_optimizer=OptimizerConfig(lr=1e-3)))
     def reg(self):

@@ -14,7 +14,7 @@ from protomotions.agents.amp.force_stream import ForceStreamAMP, ForceStreamConf
 from protomotions.agents.utils.data import ExperienceBuffer
 from protomotions.envs.control.human_target_headarm import HA_CH, HA_CH4
 from protomotions.tests import test_split_stream as ts
-from protomotions.tests.test_ppo_residual import OUT, clean_env, mean, obs  # noqa: F401
+from protomotions.tests.test_ppo_residual import OUT, build, clean_env, mean, obs, on, parent  # noqa: F401
 
 U = ts.U
 R = [i for i in range(OUT) if i not in U]
@@ -108,6 +108,53 @@ def test_critics_are_saved_and_a_foreign_one_is_not_used(monkeypatch):
     old = {"upper_critic": {k: v for k, v in st["upper_critic"].items() if k != "key"}}          # the parent's checkpoint: head and arm critic without a key, no force critic
     b = _agent(monkeypatch); b.load_parameters(old); b.experience_buffer = ExperienceBuffer(256, 16, "cpu"); b.register_algorithm_experience_buffer_keys()
     assert b._us_epochs == 0 and b._fs_epochs == 0 and b._us_value(o).abs().max() == 0
+
+
+# ---------------------------------------------------------------- residual runs (2026-12-29): which outputs may move
+def _resid_agent(monkeypatch, f0, widx, stale=True):
+    """agent on the frozen policy f0; stale: the optimizer goes on with averages of earlier gradients, as with KEEP_STATE=1."""
+    on(monkeypatch, str(f0), WIDX=widx); st = torch.load(f0, weights_only=False)["model"]
+    monkeypatch.setattr(ts, "build", lambda: build({k: v.clone() for k, v in st.items()}))
+    real, w = ForceStreamAMP._us_setup, {}
+
+    def setup(self):                                                                          # what loading the parent's state leaves behind, before the fit starts
+        w.update({k: v.clone() for k, v in self.model.state_dict().items()})
+        if stale:
+            for p_ in self.model._actor.mu.parameters(): p_.grad = 0.1 * torch.randn_like(p_)
+            self.actor_opt.step(); self.actor_opt.zero_grad(); self.model.load_state_dict(w)
+        real(self)
+    monkeypatch.setattr(ForceStreamAMP, "_us_setup", setup); a = _agent(monkeypatch); monkeypatch.setattr(ForceStreamAMP, "_us_setup", real)
+    return a, w
+
+
+def test_frozen_legs_no_leg_output_and_no_hidden_layer_moves(monkeypatch, parent, capsys):
+    p0, f0, _ = parent; o = obs(77); want = mean(p0, o).detach().clone()
+    a, w = _resid_agent(monkeypatch, f0, ",".join(f"{i}:1" for i in U))
+    txt = capsys.readouterr().out
+    assert txt.count("[force_stream] skipped") == 1 and "every other output is frozen" in txt and not hasattr(a, "_fs_critic") and not hasattr(a.experience_buffer, "force_value")
+    assert torch.equal(mean(a.model, o), want)
+    noise = lambda self: torch.randn(16, 256); monkeypatch.setattr(AMP, "compute_advantages", lambda self: {"advantages": (lambda t: t + self.balance_amp_advantage(t, self._disc)[0])(noise(self))})
+    for e in range(1, 20): log, _ = _epoch(a, e, lambda act: act[:, R[0]], upper=lambda act: act[:, 5])
+    m, last = mean(a.model, o), a._us_last
+    assert torch.equal(m[:, R], want[:, R]) and float((m - want)[:, 5].mean()) > 0.01                         # no other output moved at all, the reward of output 5 grew
+    hidden = [k for k in w if "_actor.mu.mlp" in k and w[k].shape[0] != OUT]; now = a.model.state_dict()
+    assert hidden and all(torch.equal(now[k], w[k]) for k in hidden) and all(p_.grad is not None and p_.grad.abs().max() == 0 for p_ in a.model._actor.mu.parameters() if p_ is not last.weight and p_ is not last.bias)      # 0, not none: DDP needs one
+    k_ = next(k for k in w if k.endswith("weight") and w[k].dim() == 2 and w[k].shape[0] == OUT); assert torch.equal(now[k_][R], w[k_][R])
+    assert last.weight.grad[R].abs().max() == 0 and last.weight.grad[U].abs().sum() > 0
+    assert not any("force" in k for k in (*log, *a._adv_norm_log)) and np.isfinite([float(x) for x in log.values()]).all()
+    st = a.get_state_dict({}); assert "force_critic" not in st and st["upper_critic"]["key"] == a._stream_keys()[0]
+    monkeypatch.setattr(ForceStreamAMP, "_us_hold_rest", lambda self, rest: None); b, w = _resid_agent(monkeypatch, f0, ",".join(f"{i}:1" for i in U))      # why the averages are cleared: with gradient 0 the old ones still move the shared layers
+    _epoch(b, 1, lambda act: act[:, R[0]]); assert max(float((b.model.state_dict()[k] - w[k]).abs().max()) for k in hidden) > 0
+
+
+@pytest.mark.parametrize("open_", [R[:2], R])
+def test_open_outputs_only_have_a_gradient(monkeypatch, parent, open_):
+    p0, f0, _ = parent; o = obs(77); want = mean(p0, o).detach().clone(); a, _ = _resid_agent(monkeypatch, f0, ",".join(f"{i}:1" for i in sorted(open_ + U)))
+    assert not a._fs_skip and a._us_rest_learns
+    task = torch.randn(16, 256); monkeypatch.setattr(AMP, "compute_advantages", lambda self: {"advantages": task + self.balance_amp_advantage(task, self._disc)[0]})
+    for e in range(1, 5): log, _ = _epoch(a, e, lambda act: act[:, open_[0]], upper=lambda act: act[:, 5])
+    g, shut = a._us_last.weight.grad, [i for i in R if i not in open_]
+    assert (g[open_ + U].abs().amax(1) > 0).all() and (not shut or (g[shut].abs().max() == 0 and torch.equal(mean(a.model, o)[:, shut], want[:, shut]))) and "losses/force_critic_loss" in log
 
 
 # ---------------------------------------------------------------- fourth curve

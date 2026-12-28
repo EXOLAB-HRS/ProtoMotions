@@ -1,3 +1,5 @@
+# 2026-12-29 RECIPE *_ha_fs_ks* / *_ha_fs_pk* -> [v50_kneestiff] line and scalars, pk: + [v50_postureaxes]; RESID=upper_rot_hand (legs frozen) -> the "[force_stream] skipped" line and no force signal;
+# the force critic is in the checkpoint, with this run's terms, exactly when the force signal runs.
 # 2026-12-26 RECIPE *_ef* -> [v50_effortcurve] line, effort_curve term, v50/effortcurve_* scalars (refused in the others); residual parent -> [hc_resid] line of its root.
 # 2026-12-26 KEEP_STATE=1 (environment, as in gv2t_job.sh) -> the knee ramp blend is 1 from the first epoch on; RESID=<spec> -> [hc_resid] line, hc_residual.json, and the
 # checkpoint is marked, the marks equal hc_residual.json and every trained output row moved; a checkpoint with marks in a run without RESID is refused.
@@ -50,6 +52,12 @@ for t in ("thorax", "ankle", "effort", "upper"):
     n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:400])
     if bool(n) != (t in CURVES): bad.append(f"[v50_{t}curve]: {n} lines, term in the recipe: {t in CURVES}")
     bad += [f"missing v50/{t}curve_{k}" for k in CURVES.get(t, ()) if not any(f"v50/{t}curve_{k}" in x for x in T)]
+for tag, lab, line, ks in (("_ha_fs_pk", "posture", "postureaxes", ("score", *(f"{x}_{y}" for x in ("score", "absz") for y in ("neck_forward", "neck_side", "arm_inward", "hand_twist", "hand_bend")), "deg_neck_forward", "deg_arm_inward_L", "deg_arm_inward_R", "deg_hand_twist_L", "deg_hand_twist_R")),
+                           (("_ha_fs_pk", "_ha_fs_ks"), "kneestiff", "kneestiff", ("score", "outside", "k_0_5", "k_30_45", "k_95_100"))):   # 12-29
+    on_ = any(g in RC for g in ((tag,) if isinstance(tag, str) else tag)); n = log.count(f"[v50_{line}] epoch"); print(f"[v50_{line}]:", (re.findall(rf"\[v50_{line}\].*", log) or ["-"])[-1][:400])
+    if bool(n) != on_: bad.append(f"[v50_{line}]: {n} lines, term in the recipe: {on_}")
+    if on_: bad += [f"missing v50/{lab}_{k}" for k in ks if not any(t.endswith(f"v50/{lab}_{k}") for t in T)]
+FROZEN = "_ha_fs_" in RC and os.environ.get("RESID") == "upper_rot_hand"                       # 12-29: no output for the force signal to move
 for tag, line in (("_hd", "[start_heading] reset of"), (("_ss20", "_sx20"), "[stand_start] reset of"), ("_sq", "[v50_stand] epoch")):                                 # 12-26 round 5 start options
     print(line, (re.findall(re.escape(line) + r".*", log) or ["-"])[0][:200]); bad += [] if (line in log) == any(g in RC for g in ((tag,) if isinstance(tag, str) else tag)) else [f"{line}: in log {line in log}, option in the recipe {tag}"]
 if ("[split_stream] outputs" in log) != ("upper" in CURVES): bad.append("[split_stream] line and recipe differ")          # 12-27 separate head and arm signal
@@ -61,21 +69,23 @@ if "upper" in CURVES:
     g_ = lambda k: next((float(v[t][-1]) for t in T if t.endswith(k)), float("nan"))
     if g_("split_stream/on") != 1: bad.append("split stream never switched on")
     if not g_("split_stream/advantage_std") > 0 or not g_("actor/upper_clip_frac") > 0: bad.append("split stream: no advantage or no change of the head and arm outputs")
-    if ("[force_stream] the other outputs" in log) != ("_ha_fs_" in RC): bad.append("[force_stream] line and recipe differ")          # 12-28 force signal of the legs
-    if "_ha_fs_" in RC:
+    if ("[force_stream] skipped" in log) != FROZEN or (FROZEN and (any("force_stream/" in t or "force_critic" in t for t in T) or "[split_stream] every other output is frozen" not in log)): bad.append(f"[force_stream] skipped line / scalars and RESID {os.environ.get('RESID')} differ")
+    if ("[force_stream] the other outputs" in log) != ("_ha_fs_" in RC and not FROZEN): bad.append("[force_stream] line and recipe differ")          # 12-28 force signal of the legs
+    if FROZEN: print("[force_stream]", (re.findall(r"\[force_stream\].*", log) or ["-"])[0][:200])
+    elif "_ha_fs_" in RC:
         for x in re.findall(r"\[force_stream\].*", log)[:4]: print("[force_stream]", x[:300])
-        if "score_shoulder_abduction" not in "".join(T): bad.append("missing v50/uppercurve_score_shoulder_abduction")
         for k in ("on", "multiplier", "corr_with_main", "task_factor", "critic_explained", "reward_mean", "value_mean", "return_mean"):
             x = next((v[t] for t in T if t.endswith("force_stream/" + k)), None); bad += [f"missing force_stream/{k}"] if x is None else []
             if x is not None: print(f"  force_stream/{k} first {x[0]:.4g} last {x[-1]:.4g}")
         if g_("force_stream/on") != 1 or not g_("force_stream/multiplier") > 0 or not 0.3 < g_("force_stream/corr_with_main") < 0.9999: bad.append("force stream: not on, no size, or it does not change (or replaces) the main advantage")
         if not abs(g_("force_stream/value_mean") - g_("force_stream/return_mean")) < 0.5 * abs(g_("force_stream/return_mean")): bad.append("force stream: the critic's mean value is not near the mean return")
         if not any(t.endswith("losses/force_critic_loss") for t in T): bad.append("missing losses/force_critic_loss")
+    if "_ha_fs_" in RC and "score_shoulder_abduction" not in "".join(T): bad.append("missing v50/uppercurve_score_shoulder_abduction")
     if not abs(g_("split_stream/value_mean") - g_("split_stream/return_mean")) < 0.5 * abs(g_("split_stream/return_mean")): bad.append("split stream: the critic's mean value is not near the mean return")
 if "CUDA graph captured" not in log: bad.append("CUDA graph not captured")
 if "short_range=True" not in log: bad.append("CUDA graph capture line without short_range=True (v5.4 K10 not active)")   # e02 v5.4 addition
 need = ["vic_imp_prior", "vic_cocontraction", "heading_rew", "head_roll_stability", "head_angular_stability", "speed_tracking", "cadence_tracking", "cadence_phase_contact", "vic_upper_prior", "trunk_posture", "human_angles", "human_moments", "ground_force", "knee_landing", "step_width", "elbow_flexion", "posture_means", "gait_symmetry"] + (["upper_targets"] if UPL else []) + (["frontal_targets"] if FRL else []) + (["ws_arms", "ws_trunk", "ws_hipfoot"] if WSL else []) + (["sagittal_targets"] if SAL else []) + (["knee_landing_focus", "head_focus", "thorax_focus"] if FOC else []) + (["upper2_focus", "pushoff_focus", "upper3_focus", "impedance_focus", "frontal_shape"] if FO3 else [])
-for n in need + (["knee_curve"] if KCR else []) + (["force_curve"] if FXR else []) + [f"{t}_curve" for t in CURVES]:
+for n in need + (["knee_curve"] if KCR else []) + (["force_curve"] if FXR else []) + [f"{t}_curve" for t in CURVES] + (["knee_stiffness"] if "_ha_fs_pk" in RC or "_ha_fs_ks" in RC else []) + (["posture_axes"] if "_ha_fs_pk" in RC else []):
     k = f"env/raw_r/{n}_mean"
     if k in v: print(f"  raw {n:24s} first {v[k][0]:.3f} last {v[k][-1]:.3f}")
     else: bad.append(f"missing {k}")
@@ -146,7 +156,11 @@ if G:
     if not (sd[sag] > 1e-3).all(): bad.append("k_p does not vary over envs at the end of the smoke")
 ck = sorted(glob.glob(S + "/models/*/last.ckpt"))
 if ck:
-    st = torch.load(ck[-1], map_location="cpu", weights_only=False); bad += ["no upper_critic in the checkpoint"] if ("upper" in CURVES) != ("upper_critic" in st) else []; st = st["model"]
+    st = torch.load(ck[-1], map_location="cpu", weights_only=False); bad += ["no upper_critic in the checkpoint"] if ("upper" in CURVES) != ("upper_critic" in st) else []
+    fk = ((st.get("force_critic") or {}).get("key") or {}).get("terms"); pn = "_ha_fs_pk" in RC                                                                        # 12-29
+    if ("force_critic" in st) != ("_ha_fs_" in RC and not FROZEN) or (fk is not None and ("knee_stiffness" in fk) != (pn or "_ha_fs_ks" in RC)): bad.append(f"force critic in the checkpoint: {fk}")
+    if "upper" in CURVES and "_ha_fs_" in RC and ("posture_axes" in st["upper_critic"]["key"]["terms"]) != pn: bad.append(f"head and arm critic in the checkpoint: {st['upper_critic']['key']}")
+    st = st["model"]
     no = st["_actor.mu.mlp.4.weight"].shape[0]; ls = st["_actor.logstd"]
     print(f"  checkpoint actor outputs {no}, log std 59-68 {sorted(set(ls[59:69].tolist()))} 69-78 {sorted(set(ls[69:79].tolist()))}, |w| rows 59-78 {float(st['_actor.mu.mlp.4.weight'][59:].abs().max()):.3g}")
     if no != 79: bad.append(f"actor outputs {no}")
@@ -163,6 +177,9 @@ if ck:
         bs = torch.load(sc["base"], map_location="cpu", weights_only=False)["model"]; d_ = (st["_actor.mu.mlp.4.weight"] - bs["_actor.mu.mlp.4.weight"]).abs().amax(1)
         print(f"  residual checkpoint: weights {w_}; largest change of the last layer, trained rows {float(d_[list(w_)].min()):.3g}..{float(d_[list(w_)].max()):.3g}")
         if not (d_[list(w_)] > 0).all(): bad.append("a trained output row did not change")
+        if FROZEN:                                                                            # legs frozen: only rows of the last layer may have moved
+            h_ = max(float((st[k] - bs[k]).abs().max()) for k in st if k.startswith("_actor.mu.") and k.endswith((".weight", ".bias")) and not k.startswith("_actor.mu.mlp.4."))
+            print(f"  legs frozen: largest change of the actor's hidden layers {h_:.3g}"); bad += [f"hidden layers of the actor moved by {h_} although every other output is frozen"] if h_ != 0 else []
     if WSL:
         di = st["_discriminator.models.0.mlp.0.weight"].shape[1]; print(f"  checkpoint discriminator input {di}")
         want_di = 537 if "notwist" in RC else 73 if "noangvel" in RC else 79 if A20 else 97 if "chainamp_noarm" in RC or FO3 else 169 if "chainamp" in RC else 175 if "lsganlocalnv" in RC else 293 if "lsganlocal" in RC else 777   # kit: D 18 bodies; lsganlocal 2 x 146 + 1; nv 2 x 87 + 1; "chainamp_noarm" (also ..._noarm_gp20_r1, 12-22) tested before "chainamp"

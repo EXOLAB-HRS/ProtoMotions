@@ -17,6 +17,11 @@ epochs, while the head and arm outputs reached their goals in the same run with 
 The terms stay in the task reward with their weights. Logged force_stream/multiplier: by how much the force signal adds to a term's weight, in units of w_k / task_reward_w: a term with task
 weight W acts like W + multiplier * w_k.
 
+The size of F does not depend on the sum of the weights: F is divided by the spread S(G), and the sum only sets the unit of the critic's value. A third term makes S(G) larger, so
+the two old terms keep their absolute share when gain grows by S(G with it) / S(G without it), not by the ratio of the weight sums. force_stream/multiplier shows it.
+
+2026-12-29: a residual run that freezes all outputs R has nothing for F to move: the force part is skipped (no critic, no buffers, A unchanged), said in one printed line.
+
 The parent's head and arm critic belongs to the parent's terms: it is loaded only when terms and outputs are the same ("key" in the checkpoint), otherwise that critic starts new too.
 """
 from dataclasses import dataclass, field
@@ -60,9 +65,10 @@ class ForceStreamAMP(SplitStreamAMP):
 
     def get_state_dict(self, state_dict):
         state_dict = super().get_state_dict(state_dict)
-        if hasattr(self, "_fs_critic"):
-            ku, kf = self._stream_keys()
+        ku, kf = self._stream_keys()
+        if "upper_critic" in state_dict:
             state_dict["upper_critic"]["key"] = ku
+        if hasattr(self, "_fs_critic"):
             state_dict["force_critic"] = dict(model=self._fs_critic.state_dict(), optimizer=self._fs_opt.state_dict(), warm_epochs=self._fs_epochs, key=kf)
         return state_dict
 
@@ -75,6 +81,10 @@ class ForceStreamAMP(SplitStreamAMP):
         missing = [k for k in c.terms if k not in self.env.config.reward_components]
         if missing or not c.terms:
             raise ValueError(f"force_stream: terms {c.terms}, unknown {missing}")
+        self._fs_skip = not self._us_rest_learns
+        if self._fs_skip:
+            print("[force_stream] skipped: no output outside the head and arm signal can learn (residual weights 0)", flush=True)
+            return
         self._fs_critic, self._fs_opt = self._stream_critic()
         self._fs_unit = c.value_range * (1.0 - self.gamma) / sum(abs(w) for w in c.terms.values())
         self._fs_epochs, saved = 0, getattr(self, "_fs_saved", None)
@@ -87,6 +97,8 @@ class ForceStreamAMP(SplitStreamAMP):
 
     def register_algorithm_experience_buffer_keys(self):
         super().register_algorithm_experience_buffer_keys()
+        if self._fs_skip:
+            return
         shape = getattr(self.experience_buffer, "value").shape[2:]
         for k in ("force_value", "next_force_value"):
             self.experience_buffer.register_key(k, shape=shape)
@@ -96,6 +108,8 @@ class ForceStreamAMP(SplitStreamAMP):
     # ------------------------------------------------------------------ rollout
     def collect_rollout_step(self, obs_td, step):
         out = super().collect_rollout_step(obs_td, step)
+        if self._fs_skip:
+            return out
         with torch.no_grad():
             self.experience_buffer.update_data("force_value", step, self._stream_value(self._fs_critic, obs_td))
         return out
@@ -103,6 +117,8 @@ class ForceStreamAMP(SplitStreamAMP):
     @torch.no_grad()
     def record_rollout_step(self, next_obs_td, actions, rewards, dones, terminated, done_indices, extras, step):
         super().record_rollout_step(next_obs_td, actions, rewards, dones, terminated, done_indices, extras, step)
+        if self._fs_skip:
+            return
         r = sum(w * extras[f"raw_r/{k}"] for k, w in self.config.force_stream.terms.items()).float()
         self.experience_buffer.update_data("force_rewards", step, r)
         self.experience_buffer.update_data("next_force_value", step, self._stream_value(self._fs_critic, next_obs_td) * (1 - terminated.float()).unsqueeze(-1))
@@ -115,6 +131,8 @@ class ForceStreamAMP(SplitStreamAMP):
     @torch.no_grad()
     def compute_advantages(self):
         out = super().compute_advantages()
+        if self._fs_skip:
+            return out
         b, un = self.experience_buffer, lambda v: v.squeeze(-1) / self._fs_unit
         v = un(b.force_value)
         g = discount_values(b.dones, v, b.force_rewards, un(b.next_force_value), self.gamma, self.tau)
@@ -127,6 +145,8 @@ class ForceStreamAMP(SplitStreamAMP):
         n = self.config.advantage_normalization
         m, s = self.adv_mean_ema.clone(), self.adv_std_ema.clamp_min(n.min_std).clone()      # the values A is normalised with: super() updates them afterwards
         super().pre_process_dataset()                                            # A and the head and arm advantages, from the unchanged A
+        if self._fs_skip:
+            return
         c, b = self.config.force_stream, self.experience_buffer
         T, P, G = self._fs_parts
         G = G - G.mean(1, keepdim=True)                                          # [steps, envs]
@@ -153,5 +173,7 @@ class ForceStreamAMP(SplitStreamAMP):
     # ------------------------------------------------------------------ optimisation
     def perform_optimization_step(self, batch_dict, batch_idx: int) -> Dict:
         log = super().perform_optimization_step(batch_dict, batch_idx)
+        if self._fs_skip:
+            return log
         log.update(self._stream_critic_step(batch_dict, self._fs_critic, self._fs_opt, "force"))
         return log
