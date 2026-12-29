@@ -127,6 +127,8 @@ if "walkdisc" in RC:
     if miss: bad.append(f"missing {miss}")
     for k in WDK:
         if k in v: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
+elif "_ha_fs_pk_ua" in RC:                                                                    # 12-29: the judge of neck, head and arms uses the same sampler (one line); the main judge must not be walk-only
+    if len(es) != 1 or ">= 0.3 m/s" not in es[0] or any(k in v for k in WDK): bad.append(f"expert speed sampler of the arm and neck judge: lines {es}, walk-only keys {[k for k in WDK if k in v]}")
 elif es or any(k in v for k in WDK): bad.append("walk-only discriminator output in a recipe without it")
 KB = [t for t in T if "vic_kpass/" in t]
 if KNEE:
