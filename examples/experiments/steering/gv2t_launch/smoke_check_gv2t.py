@@ -58,7 +58,7 @@ for tag, lab, line, ks in (("_ha_fs_pk", "posture", "postureaxes", ("score", *(f
     if bool(n) != on_: bad.append(f"[v50_{line}]: {n} lines, term in the recipe: {on_}")
     if on_: bad += [f"missing v50/{lab}_{k}" for k in ks if not any(t.endswith(f"v50/{lab}_{k}") for t in T)]
 FROZEN = "_ha_fs_" in RC and os.environ.get("RESID") == "upper_rot_hand"                       # 12-29: no output for the force signal to move
-for tag, line in (("_hd", "[start_heading] reset of"), (("_ss20", "_sx20"), "[stand_start] reset of"), ("_sq", "[v50_stand] epoch")):                                 # 12-26 round 5 start options
+for tag, line in ((("_hd", "_ha_fs_pk_ua"), "[start_heading] reset of"), (("_ss20", "_sx20"), "[stand_start] reset of"), ("_sq", "[v50_stand] epoch")):                                 # 12-26 round 5 start options
     print(line, (re.findall(re.escape(line) + r".*", log) or ["-"])[0][:200]); bad += [] if (line in log) == any(g in RC for g in ((tag,) if isinstance(tag, str) else tag)) else [f"{line}: in log {line in log}, option in the recipe {tag}"]
 if ("[split_stream] outputs" in log) != ("upper" in CURVES): bad.append("[split_stream] line and recipe differ")          # 12-27 separate head and arm signal
 if "upper" in CURVES:
@@ -69,6 +69,14 @@ if "upper" in CURVES:
     g_ = lambda k: next((float(v[t][-1]) for t in T if t.endswith(k)), float("nan"))
     if g_("split_stream/on") != 1: bad.append("split stream never switched on")
     if not g_("split_stream/advantage_std") > 0 or not g_("actor/upper_clip_frac") > 0: bad.append("split stream: no advantage or no change of the head and arm outputs")
+    UA = "_ha_fs_pk_ua" in RC                                                                 # 12-29 judge of neck, head and arms (..._ua_r1, ..._uaonly_r1)
+    if ("[upper_style] judge of neck, head and arms" in log) != UA: bad.append("[upper_style] line and recipe differ")
+    if UA:
+        for x in re.findall(r"\[(?:upper_style|start_heading)\].*", log)[:4]: print(x[:300])
+        for k in ("on", "reward_mean", "d_people", "d_policy", "acc_people", "acc_policy", "grad_sq", "corr_with_terms", "critic_explained"):
+            x = next((v[t] for t in T if t.endswith("upper_style/" + k)), None); bad += [f"missing upper_style/{k}"] if x is None else []
+            if x is not None: print(f"  upper_style/{k} first {x[0]:.4g} last {x[-1]:.4g}")
+        if g_("upper_style/on") != 1 or not 0 < g_("upper_style/reward_mean") < 1 or not g_("upper_style/d_people") > g_("upper_style/d_policy"): bad.append("arm and neck judge: not on, or it does not tell people from the policy at all")
     if ("[force_stream] skipped" in log) != FROZEN or (FROZEN and (any("force_stream/" in t or "force_critic" in t for t in T) or "[split_stream] every other output is frozen" not in log)): bad.append(f"[force_stream] skipped line / scalars and RESID {os.environ.get('RESID')} differ")
     if ("[force_stream] the other outputs" in log) != ("_ha_fs_" in RC and not FROZEN): bad.append("[force_stream] line and recipe differ")          # 12-28 force signal of the legs
     if FROZEN: print("[force_stream]", (re.findall(r"\[force_stream\].*", log) or ["-"])[0][:200])
@@ -160,6 +168,7 @@ if ck:
     fk = ((st.get("force_critic") or {}).get("key") or {}).get("terms"); pn = "_ha_fs_pk" in RC                                                                        # 12-29
     if ("force_critic" in st) != ("_ha_fs_" in RC and not FROZEN) or (fk is not None and ("knee_stiffness" in fk) != (pn or "_ha_fs_ks" in RC)): bad.append(f"force critic in the checkpoint: {fk}")
     if "upper" in CURVES and "_ha_fs_" in RC and ("posture_axes" in st["upper_critic"]["key"]["terms"]) != pn: bad.append(f"head and arm critic in the checkpoint: {st['upper_critic']['key']}")
+    if ("upper_style" in st) != ("_ha_fs_pk_ua" in RC): bad.append("arm and neck judge in the checkpoint and recipe differ")
     st = st["model"]
     no = st["_actor.mu.mlp.4.weight"].shape[0]; ls = st["_actor.logstd"]
     print(f"  checkpoint actor outputs {no}, log std 59-68 {sorted(set(ls[59:69].tolist()))} 69-78 {sorted(set(ls[69:79].tolist()))}, |w| rows 59-78 {float(st['_actor.mu.mlp.4.weight'][59:].abs().max()):.3g}")
