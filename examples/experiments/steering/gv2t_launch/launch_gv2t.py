@@ -539,7 +539,8 @@ if a.keep_state:                                                                
     _pexp = next((pathlib.Path(y).stem for x, y in zip(pman["command"], pman["command"][1:]) if x == "--experiment-path"), None)
     _rec = lambda k: NAME.replace(f"_{STEP}_r1", f"_{k}_r1"); _chain, _k = [], STEP          # recipe steps from the parent's recipe to this one
     while _k in WSTEP and _rec(_k) != _pexp: _chain, _k = [*_chain, _k], WSTEP[_k][0]
-    if not _chain or _rec(_k) != _pexp or any(x in NEWOPT for x in _chain): raise SystemExit(f"REFUSED: --keep-state: parent recipe {_pexp} is not a control of {NAME} through weight steps and new terms only (steps {_chain})")
+    _same = a.resid_continue and _pexp == NAME                                            # 2026-12-30: the parent's own residual and training state go on with the same recipe; everything but the run size must still be equal (_dif below)
+    if not _same and (not _chain or _rec(_k) != _pexp or any(x in NEWOPT for x in _chain)): raise SystemExit(f"REFUSED: --keep-state: parent recipe {_pexp} is not a control of {NAME} through weight steps and new terms only (steps {_chain})")
     print("recipe steps from the parent:", _chain[::-1])
     _pc = torch.load(pck.parent / "resolved_configs.pt", map_location="cpu", weights_only=False)      # the run itself, with its command line, not only its recipe
     _cc_ = {k: cfg[k] for k in ("robot", "terrain", "scene_lib", "motion_lib", "env", "agent")}; _x, _y = dict(_leaves(_cc_)), dict(_leaves({k: _pc[k] for k in _cc_}))
