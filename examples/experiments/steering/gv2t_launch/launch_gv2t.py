@@ -389,7 +389,7 @@ if ("split_stream" in vars(ag)) != SPLIT or (not SPLIT and "upper_curve" in w) o
 if SPLIT:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import resid_spec as _rs
     _ss, _on = ag.split_stream, _rs.output_names(env, rob)
-    FS = STEP in STREAM_STEPS | STREAM_TERM_STEPS | set(UA_STEPS); PK = "posture_axes" in KCW; _spec = ("hipkneeankle_upper_rot_hand", "upper_rot_hand") if PK else ("hipkneeankle_upper_rot",) if FS else ("hipkneeankle_upper",)
+    FS = STEP in STREAM_STEPS | STREAM_TERM_STEPS | set(UA_STEPS); PK = "posture_axes" in KCW; _spec = ("hipkneeankle_upper_rot_hand", "upper_rot_hand", *(("body_hand",) if STEP in UA_STEPS else ())) if PK else ("hipkneeankle_upper_rot",) if FS else ("hipkneeankle_upper",)
     _terms = {"upper_curve": 8.0, "head_focus": 1.0, "head_roll_stability": 0.15, "head_angular_stability": 0.15, "frontal_shape": 1.0, "elbow_flexion": 0.3, "vic_upper_prior": 0.3, "upper3_focus": 1.5}
     if FS: _terms.update(upper_curve=8.0 * 4 / 3, thorax_curve=w["thorax_curve"], upper2_focus=w["upper2_focus"])
     if PK: _terms["posture_axes"] = 12.0

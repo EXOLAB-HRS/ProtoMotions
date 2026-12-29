@@ -3,6 +3,7 @@
 # submit_gv2t.sh (it passes the site's Slurm options); MODE=check runs on CPU with plain bash. No host path here: SITE_ENV (from
 # site_env.template) gives PM_ROOT / DATA_ROOT / CKPT_ROOT / OUT_ROOT / PY; data.env gives the SHA-pinned inputs. See README.md.
 # 2026-12-29 KIND ...fx16hafspkua (= ...hafspk + a judge that sees only neck, head and arms, 70 % of the head and arm signal; episodes start with the command in the direction the body faces), ...uaonly (100 %).
+# 2026-12-30 RESID=body_hand (only with ...hafspkua / ...hafspkuaonly; run name ...residbody): as hipkneeankle_upper_rot_hand + hip side / rotation, subtalar, toe and trunk lean; these learn from the task / AMP + force signal like the legs.
 # 2026-12-29 KIND ...trkc8ef8fx16hafspk (= ...fx16hafs + knee_stiffness in the force signal + posture_axes and the ten forearm / hand outputs in the head and arm signal) with RESID=hipkneeankle_upper_rot_hand,
 #   or RESID=upper_rot_hand (legs frozen, no force signal; run name ...residarms); ...fx16hafsks (= ...fx16hafs + knee_stiffness in the force signal only) with RESID=hipkneeankle_upper_rot. INIT_CKPT = an ...fx16hafs residual checkpoint.
 # 2026-12-28 KIND ...trkc8ef8fx16hafs (= ...fx16ha + mean arm abduction and chest rotation in the head and arm signal + a separate force signal for the hip, knee and ankle outputs,
@@ -95,7 +96,7 @@ if [[ -n $RESID ]]; then
     unset HC_RESID_ROOT; for kv in $($PY -c "import json,sys; print(json.load(open(sys.argv[1]))['env'])" $HJ); do [[ $kv == HC_RESID_* ]] || die "hc_residual.json env $kv"; export "$kv"; done
     [[ $HC_RESID_WIDX == "${W##*$'\n'}" ]] || die "RESID $RESID: weights ${W##*$'\n'}, the parent has $HC_RESID_WIDX"; RUN_ARGS+=(--resid-continue)
   fi
-  RUN_ARGS+=(--resid $RESID); NSUF=resid; [[ $RESID == upper_rot_hand ]] && NSUF=residarms; echo "residual $RESID on $HC_RESID_BASE: HC_RESID_WIDX=$HC_RESID_WIDX${HC_RESID_ROOT:+ | the parent is a residual on HC_RESID_ROOT=$HC_RESID_ROOT}"
+  RUN_ARGS+=(--resid $RESID); NSUF=resid; [[ $RESID == upper_rot_hand ]] && NSUF=residarms; [[ $RESID == body_hand ]] && NSUF=residbody; echo "residual $RESID on $HC_RESID_BASE: HC_RESID_WIDX=$HC_RESID_WIDX${HC_RESID_ROOT:+ | the parent is a residual on HC_RESID_ROOT=$HC_RESID_ROOT}"
 fi
 PORT0=$(( 20000 + (J % 500) * 64 + RANDOM % 32 ))                          # fallback base of the per-process MASTER_PORT (job id + random)
 free_port() {   # $1 index: a port the OS reports free now (node-independent), else the fallback PORT0 + index

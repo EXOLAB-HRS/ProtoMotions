@@ -21,7 +21,12 @@ SPECS["hipkneeankle_upper_rot"] = {**SPECS["hipkneeankle_upper"], **{j: 1.0 for 
 HAND_JOINTS = tuple(f"{s}_{j}" for s in "LR" for j in ("Elbow_x", "Elbow_y", "Wrist_x", "Wrist_y", "Wrist_z"))
 SPECS["hipkneeankle_upper_rot_hand"] = {**SPECS["hipkneeankle_upper_rot"], **{j: 1.0 for j in HAND_JOINTS}}
 SPECS["upper_rot_hand"] = {j: 1.0 for j in UPPER_JOINTS + TRUNK_ROT + HAND_JOINTS}
-TARGET_ONLY = UPPER_JOINTS + TRUNK_ROT + HAND_JOINTS                       # no stiffness / torque output
+# 2026-12-30: + every other leg, hip and trunk output, so that the task / AMP signal can move the whole body it sees: hip side and rotation, subtalar, toe, trunk lean forward and to the side.
+# They are not in the head and arm signal. Still the parent's: L/R_Thorax (shoulder girdle) and L/R_Hand (fingers), 12 targets. Hip_x and Subtalar_x also have a stiffness and a torque output.
+BODY_VIC = tuple(f"{s}_{j}" for s in "LR" for j in ("Hip_x", "Subtalar_x"))
+BODY_TARGETS = (*(f"{s}_{j}" for s in "LR" for j in ("Hip_z", "Toe_y")), *(f"{b}_{a}" for b in ("Torso", "Spine", "Chest") for a in "xy"))
+SPECS["body_hand"] = {**SPECS["hipkneeankle_upper_rot_hand"], **{j: 1.0 for j in BODY_VIC + BODY_TARGETS}}
+TARGET_ONLY = UPPER_JOINTS + TRUNK_ROT + HAND_JOINTS + BODY_TARGETS        # no stiffness / torque output
 
 
 def locate(path, sha256):
