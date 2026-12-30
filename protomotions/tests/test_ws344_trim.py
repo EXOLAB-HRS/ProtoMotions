@@ -40,11 +40,12 @@ def _expm(v):
 W.hinge_matrix_batch = _expm      # test helper only
 
 
-def _case(com_scale=0.0):
+def _case(com_scale=0.2):
     m = copy.deepcopy(json.loads(MAP.read_text())); n = len(m["new_dof_names"]); gen = torch.Generator().manual_seed(0)
     m["trim"] = dict(name="test", dofs={"Neck_y": [1.0, -0.6], "Neck_x": [0.5, 0.2], "L_Shoulder_z": [0.7, -1.0], "R_Wrist_z": [0.3, 0.1], "Chest_z": [0.6, 0.0]})
+    com = com_scale * torch.randn(len(m["bodies"]), 3, generator=torch.Generator().manual_seed(2), dtype=D); m["trim"]["com"] = com.tolist()
     qp = 0.5 * (2 * torch.rand(16, n, generator=gen, dtype=D) - 1); qd = 3 * torch.randn(16, n, generator=gen, dtype=D)      # the policy's pose
-    t = T.tables(m, "cpu", D); com = com_scale * torch.randn(len(m["bodies"]), 3, generator=gen, dtype=D)
+    t = T.tables(m, "cpu", D)
     return m, t, qp, qd, t["g"] * qp + t["b"], t["g"] * qd, com
 
 
@@ -57,7 +58,7 @@ def test_policy_sees_its_own_pose():
 
 
 def test_history_shape_and_untouched_bodies():
-    m, t, _, _, q, qdr, com = _case(0.05); s = body_states(m, q, qdr, com); a = T.virtual_state(*s, t)
+    m, t, _, _, q, qdr, com = _case(); s = body_states(m, q, qdr, com); a = T.virtual_state(*s, t)
     b = T.virtual_state(*(x.reshape(4, 4, *x.shape[1:]) for x in s), t)
     for x, y, z in zip(a, b, s):
         assert torch.equal(x, y.reshape(x.shape)); assert torch.equal(x[:, :13], z[:, :13])      # pelvis and legs exactly unchanged

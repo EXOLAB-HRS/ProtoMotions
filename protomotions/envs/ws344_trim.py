@@ -4,13 +4,14 @@
 
 Corrects constant joint offsets and too large joint ranges of a trained teacher at its OUTPUT, without training. The map file of
 the ws344 adapter gets one more entry,
-    "trim": {"name": ..., "dofs": {"<v5 DOF>": [g, b], ...}}      g = gain (> 0), b = offset in rad
+    "trim": {"name": ..., "dofs": {"<v5 DOF>": [g, b], ...}, "com": [[x, y, z], ...]}
+    g = gain (> 0), b = offset in rad, com = centre of mass of the 26 bodies in their own frame [m]
 and for these DOFs
     target sent to the body   q = g q_policy + b                     (trim_targets)
     pose shown to the policy  q_policy = (q - b) / g                 (virtual_state)
 The second line matters: shifting only the outputs (shift_pose.py, 12-29) showed the policy an arm and neck pose it had never seen and
-nearly every standing start fell. Here the body tree is rebuilt with the policy's own angles, so its inputs stay as in training; the
-only change it can feel is the shifted mass. Without "trim" in the map file nothing here runs.
+nearly every standing start fell. Here the body tree is rebuilt with the policy's own angles, so its inputs stay near those of training.
+What it can still feel: the shifted mass, and for g < 1 every deviation of the joint from its target 1/g times larger. Without "trim" in the map file nothing here runs.
 The value functions, judges and rewards are not adapted: this is for rollouts and for teaching the student modules, not for PPO training."""
 import torch
 from torch import Tensor
@@ -59,7 +60,10 @@ def tables(m: dict, device, dtype) -> dict:
                                ax=ax.to(device, dtype) if idx else None, sign=[float(a[a.abs().argmax()]) for a in ax]))
             if t and (sorted(bodies[-1]["seq"]) != ["X", "Y", "Z"] or not torch.equal(ax.abs().sum(-1), torch.ones(3, dtype=torch.float64))):
                 raise ValueError(f"{x['name']}: trim needs three canonical hinges")
-        _T[key] = dict(g=g.to(device, dtype), b=b.to(device, dtype), moved=moved.to(device), bodies=bodies,
+        com = torch.tensor(m["trim"]["com"], dtype=torch.float64)
+        if com.shape != (len(bodies), 3):
+            raise ValueError("trim: com needs one [x, y, z] per body")
+        _T[key] = dict(com=com.to(device, dtype), g=g.to(device, dtype), b=b.to(device, dtype), moved=moved.to(device), bodies=bodies,
                        first=min((i for i, x in enumerate(bodies) if x["trim"]), default=len(bodies)), keep=m)      # keep: id(m) stays unique
     return _T[key]
 
@@ -94,20 +98,22 @@ def _euler(q: Tensor, seq: str, sign) -> Tensor:
 
 def virtual_state(pos: Tensor, rot: Tensor, vel: Tensor, ang: Tensor, t: dict):
     """World body states [..., B, 3 or 4] (quaternions x, y, z, w) of the real body -> the same state with the trimmed joints at the
-    policy's own angles; pelvis unchanged. Linear velocities may be those of any body-fixed point (here the centres of mass)."""
+    policy's own angles; pelvis unchanged. Positions are the link origins, linear velocities those of the centres of mass (IsaacLab)."""
     shape = pos.shape[:-2]; B = pos.shape[-2]
     p, r, v, w = raw = [x.reshape(-1, B, x.shape[-1]) for x in (pos, rot, vel, ang)]
     ok = (r.square().sum(-1) > 0.25).all(-1)[:, None, None]      # history frames not written yet are all zero: passed on unchanged
-    r = torch.where(ok, r, torch.tensor([0, 0, 0, 1], device=r.device, dtype=r.dtype)); P, Q, V, W = (list(x.unbind(1)) for x in (p, r, v, w))
+    r = torch.where(ok, r, torch.tensor([0, 0, 0, 1], device=r.device, dtype=r.dtype)); com = t["com"].expand(len(r), B, 3)
+    v = v - _cross(w, _rot(r, com)); P, Q, V, W = (list(x.unbind(1)) for x in (p, r, v, w))
     dirty = [False] * B
     for i, b in enumerate(t["bodies"]):
         k = b["parent"]
         if i < t["first"] or not (b["trim"] or dirty[k]):
             continue
         dirty[i] = True; pc = _conj(r[:, k]); rp = _rot(pc, p[:, i] - p[:, k]); qr = _mul(pc, r[:, i]); wr = _rot(pc, w[:, i] - w[:, k])
-        res = _rot(pc, v[:, i] - v[:, k] - _cross(w[:, k], p[:, i] - p[:, k]))      # 0 for joint-centre velocities; centre-of-mass part otherwise
+        res = _rot(pc, v[:, i] - v[:, k] - _cross(w[:, k], p[:, i] - p[:, k]))      # link origins: 0 up to the solver's joint error
         if b["trim"]:
             g, o = t["g"][b["idx"]], t["b"][b["idx"]]; th = _euler(qr, b["seq"], b["sign"]); _, J = _joint(b["ax"], th)
             rate = _solve(J, wr) / g; qr, Jv = _joint(b["ax"], (th - o) / g); wr = (Jv @ rate.unsqueeze(-1)).squeeze(-1)
         arm = _rot(Q[k], rp); P[i] = P[k] + arm; Q[i] = _mul(Q[k], qr); W[i] = W[k] + _rot(Q[k], wr); V[i] = V[k] + _cross(W[k], arm) + _rot(Q[k], res)
+    V = [V[i] + _cross(W[i], _rot(Q[i], com[:, i])) if dirty[i] else raw[2][:, i] for i in range(B)]
     return tuple(torch.where(ok, torch.stack(x, 1), y).reshape(*shape, B, -1) for x, y in zip((P, Q, V, W), raw))
