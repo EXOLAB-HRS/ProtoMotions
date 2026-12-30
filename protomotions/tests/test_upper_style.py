@@ -175,12 +175,12 @@ def test_whole_body():
     assert e[m].max() > 1e-3 and e[~m].max() == 0
 
 
-def _roll(a, terms, ep):
+def _roll(a, terms, ep, stand=0):
     b = a.experience_buffer
     for t in range(b.num_steps):
         o = obs(100 * ep + t, b.num_envs)
         with torch.no_grad(): act = a.model._actor(o.clone())["action"]
-        nx = o.clone(); nx["style"], nx["walk"] = torch.randn(b.num_envs, 3), torch.ones(b.num_envs, 1); z = torch.zeros(b.num_envs)
+        nx = o.clone(); nx["style"], nx["walk"] = torch.randn(b.num_envs, 3), ((torch.arange(b.num_envs) % stand != 0) if stand else torch.ones(b.num_envs)).float()[:, None]; z = torch.zeros(b.num_envs)
         b.update_data("style", t, nx["style"]); b.update_data("walk", t, nx["walk"])
         a.collect_rollout_step(o, t); b.update_data("dones", t, z.long())
         a.record_rollout_step(nx, act, z, z, z, [], {f"raw_r/{k}": torch.randn(b.num_envs) for k in terms}, t)
@@ -213,6 +213,8 @@ def test_trunk_signal_and_main_share(monkeypatch, clean_env):                   
 
     torch.manual_seed(0); a = _agent(monkeypatch, share=0.7, warm=0); a.config.upper_style.main_share = 0.2
     keep = {}; old = us.ForceStreamAMP.pre_process_dataset
-    monkeypatch.setattr(us.ForceStreamAMP, "pre_process_dataset", lambda self: (old(self), keep.update(A=self.experience_buffer.advantages.clone()))[0])
-    _roll(a, terms, 0); g = a._ua_g - a._ua_g.mean(1, keepdim=True); r = a.config.advantage_normalization.clamp_range
-    assert torch.allclose(a.experience_buffer.advantages, (0.8 * keep["A"] + 0.2 * (g / g.std()).clamp(-4, 4)).clamp(-r, r), atol=1e-5) and not torch.allclose(a.experience_buffer.advantages, keep["A"])
+    monkeypatch.setattr(us.ForceStreamAMP, "pre_process_dataset", lambda self: (old(self), self.experience_buffer.batch_update_data("advantages", torch.randn_like(self.experience_buffer.advantages) * 0.9), keep.update(A=self.experience_buffer.advantages.clone()))[0])      # A of the test agent is constant: a random one instead
+    _roll(a, terms, 0, stand=4); g = a._ua_g - a._ua_g.mean(1, keepdim=True); r, A, new = a.config.advantage_normalization.clamp_range, keep["A"], a.experience_buffer.advantages
+    w = (torch.arange(A.shape[1]) % 4 != 0).expand_as(A); assert torch.equal(new[~w], A[~w])                          # standing: unchanged
+    mix = 0.8 * A[w] + 0.2 * (g[w] / g[w].std()).clamp(-4, 4); want = (mix * A[w].std() / mix.std()).clamp(-r, r)
+    assert torch.allclose(new[w], want, atol=1e-5) and abs(new[w].std() / A[w].std() - 1) < 0.05 and torch.corrcoef(torch.stack([new[w], g[w]]))[0, 1] > torch.corrcoef(torch.stack([A[w], g[w]]))[0, 1] + 0.1

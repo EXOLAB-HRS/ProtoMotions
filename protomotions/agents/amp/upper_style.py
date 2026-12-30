@@ -18,7 +18,8 @@ people's walking (the AMP motion pack), and its reward moves ONLY the head and a
 2026-12-30 options, all off by default:
   twist_scale    people's pelvis-chest turn x this in what the judge takes for people (envs/obs/upper_style.py)
   trunk_idx      outputs of U (the trunk rotation) that leave the head and arm signal and learn from trunk_terms alone (own critic, same formula: gain * clamp(z) + main_mix * A); nothing for warmup_epochs
-  main_share w   the judge's signal also goes to the outputs R: A_R = clamp((1 - w) A_R + w clamp(G_s / SD(G_s), +-4)), after the force signal. For a judge that sees the whole body.
+  main_share w   the judge's signal also goes to the outputs R: A_R = clamp(k ((1 - w) A_R + w clamp(G_s / SD(G_s), +-4))), k keeps the SD of A_R, after
+                 the force signal; walking samples only, standing ones keep A_R. For a judge that sees the whole body.
 Saved as "upper_style", outside "model": evaluation loads the same keys as before.
 """
 from dataclasses import dataclass, field
@@ -52,7 +53,7 @@ class UpperStyleConfig:
     value_range: float = 4.0
     twist_scale: float = 1.0
     trunk_idx: Tuple[int, ...] = ()
-    trunk_terms: Dict[str, float] = field(default_factory=dict)
+    trunk_terms: Dict[str, float] = field(default_factory=dict)      # always read through _ut_terms(): configs saved before 2026-12-30 do not have it
     main_share: float = 0.0
 
 
@@ -117,9 +118,12 @@ class UpperStyleAMP(ForceStreamAMP):
             state_dict["trunk_critic"] = dict(model=self._ut_critic.state_dict(), optimizer=self._ut_opt.state_dict(), warm_epochs=self._ut_epochs, key=self._ut_key())
         return state_dict
 
+    def _ut_terms(self):
+        return dict(getattr(self.config.upper_style, "trunk_terms", {}))
+
     def _ut_key(self):
         c = self.config.upper_style
-        return dict(terms=dict(c.trunk_terms), outputs=sorted(c.trunk_idx), value_range=c.value_range)
+        return dict(terms=self._ut_terms(), outputs=sorted(c.trunk_idx), value_range=c.value_range)
 
     # ------------------------------------------------------------------ setup
     @torch.no_grad()
@@ -133,7 +137,7 @@ class UpperStyleAMP(ForceStreamAMP):
     def _us_setup(self):
         super()._us_setup()
         c = self.config.upper_style
-        if not 0.0 <= c.share <= 1.0 or c.noise <= 0 or not c.static or not 0.0 <= c.main_share < 1.0 or bool(c.trunk_idx) != bool(c.trunk_terms) or not set(c.trunk_idx) < set(self.config.split_stream.action_idx) or (c.main_share > 0 and self._fs_skip):
+        if not 0.0 <= c.share <= 1.0 or c.noise <= 0 or not c.static or not 0.0 <= c.main_share < 1.0 or bool(c.trunk_idx) != bool(self._ut_terms()) or not set(c.trunk_idx) < set(self.config.split_stream.action_idx) or (c.main_share > 0 and self._fs_skip):
             raise ValueError(f"upper_style: {c}")
         self._ua_sampler = ExpertSpeedSampler(self.motion_lib, self.motion_manager, c.expert_min_speed)
         x = self._ua_people(20000)
@@ -243,7 +247,12 @@ class UpperStyleAMP(ForceStreamAMP):
             if on:
                 g = self._ua_g - self._ua_g.mean(1, keepdim=True)
                 n = self.config.advantage_normalization.clamp_range
-                b.batch_update_data("advantages", ((1 - c.main_share) * A + c.main_share * (g / g.std().clamp_min(1e-6)).clamp(-4.0, 4.0)).clamp(-n, n))
+                walk = self.flat_mask(getattr(b, c.mask_key).flatten(0, 1), c.mask_key).view_as(A) > 0.5      # standing: A stays as it is (the judge is not trained on it), as the main judge's part
+                if bool(walk.sum() > 1):
+                    s = g[walk].std().clamp_min(1e-6)
+                    mix = (1 - c.main_share) * A + c.main_share * (g / s).clamp(-4.0, 4.0)
+                    mix = mix * (A[walk].std() / mix[walk].std().clamp_min(1e-6))              # the signal of the walking samples keeps its size
+                    b.batch_update_data("advantages", torch.where(walk, mix.clamp(-n, n), A))
             self._ua_log.update({"upper_style/main_on": float(on), "upper_style/corr_with_main": torch.corrcoef(torch.stack([A.flatten(), b.advantages.flatten()]))[0, 1].item() if on else 1.0,
                                  "upper_style/main_std_before": A.std().item(), "upper_style/main_std_after": b.advantages.std().item()})
         if hasattr(self, "_adv_norm_log"):
