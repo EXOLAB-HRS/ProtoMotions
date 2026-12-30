@@ -120,3 +120,14 @@ def test_agent_epoch(monkeypatch, clean_env):                                   
     monkeypatch.setattr(us.ForceStreamAMP, "get_state_dict", lambda self, s: s); monkeypatch.setattr(us.ForceStreamAMP, "load_parameters", lambda self, s: None)
     st = a.get_state_dict({}); c = _agent(monkeypatch, share=1.0); c.load_parameters(st); assert c._ua_saved is not None
     c.config.upper_style.noise = 0.1; c.load_parameters(st); assert c._ua_saved is None                       # another judge: not loaded
+
+
+def test_without_trunk_rotation():
+    """trunk_twist=False: the same numbers without the pelvis-chest angle of each frame, for the policy and for people, and no reaction to a chest that only turns together with everything above it"""
+    st = uo.upper_style_ids(BODIES, DOFS, trunk_twist=False)
+    assert st == dict(ST, trunk=[]) and uo.upper_style_dim(st["chains"], st["frame_steps"], st["trunk"]) == 147
+    torch.manual_seed(3)
+    q = torch.nn.functional.normalize(torch.randn(3, len(BODIES), 4), dim=-1); d = torch.randn(3, len(DOFS))
+    full, less = uo._frame(q, d, ST["chains"], ST["trunk"], ST["hips"]), uo._frame(q, d, st["chains"], st["trunk"], st["hips"])
+    assert full.shape[1] == 50 and less.shape[1] == 49
+    assert torch.equal(torch.cat([full[:, :-2], full[:, -1:]], 1), less)

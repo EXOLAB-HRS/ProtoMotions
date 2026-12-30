@@ -6,6 +6,8 @@ Per frame: relative rotation (tan-norm, 6 numbers) of each chain below + 2 angle
 difference of the two hip flexion joints (where in the stride the legs are, so that the arm swing is judged together with the step).
   neck to chest and head to neck are SEPARATE: a neck bent 30 deg forward and a head bent 30 deg back cancel in chest -> head, which is what the earlier judges saw.
   Nothing else of the legs, the pelvis or the trunk's tilt: the outputs that learn from this judge cannot change them, and a lasting difference there would tell the two apart for free.
+2026-12-30 option, off by default: trunk = [] (upper_style_ids(..., trunk_twist=False)) leaves the pelvis-chest rotation out. The walking clips of the motion pack turn the chest about 23 deg against the
+  pelvis per stride (median of 83 clips), the people of the gait judge 12 deg; run L2 went to 22.6 deg.
 Frames: k control steps back, k in FRAME_STEPS (0, 0.133 and 0.267 s at 30 Hz). Agent: k = 0 the present state, k >= 1 the state history index k - 1. People: motion library at t - k dt (not before 0).
 """
 from typing import Sequence
@@ -22,21 +24,24 @@ UPPER_STYLE_HIPS = ("L_Hip_y", "R_Hip_y")
 FRAME_STEPS = (0, 4, 8)
 
 
-def upper_style_ids(body_names, dof_names, chains=UPPER_STYLE_CHAINS, hips=UPPER_STYLE_HIPS, frame_steps=FRAME_STEPS):
+def upper_style_ids(body_names, dof_names, chains=UPPER_STYLE_CHAINS, hips=UPPER_STYLE_HIPS, frame_steps=FRAME_STEPS, trunk_twist=True):
     """static parameters of both functions, by name"""
     b, d = list(body_names), list(dof_names)
-    return {"chains": [[b.index(x), b.index(y)] for x, y in chains], "trunk": [b.index("Pelvis"), b.index("Chest")], "hips": [d.index(x) for x in hips], "frame_steps": list(frame_steps)}
+    return {"chains": [[b.index(x), b.index(y)] for x, y in chains], "trunk": [b.index("Pelvis"), b.index("Chest")] if trunk_twist else [], "hips": [d.index(x) for x in hips], "frame_steps": list(frame_steps)}
 
 
-def upper_style_dim(chains, frame_steps) -> int:
-    return len(frame_steps) * (6 * len(chains) + 2)
+def upper_style_dim(chains, frame_steps, trunk=(0, 0)) -> int:
+    return len(frame_steps) * (6 * len(chains) + (2 if len(trunk) else 1))
 
 
 def _frame(body_rot: Tensor, dof_pos: Tensor, chains, trunk, hips) -> Tensor:
+    hip = (dof_pos[:, hips[0]] - dof_pos[:, hips[1]])[:, None]
+    if not len(trunk):
+        return torch.cat([chain_rot_obs(body_rot, chains, True), hip], dim=-1)
     rel = rotations.quat_mul(rotations.quat_conjugate(body_rot[:, trunk[0]], True), body_rot[:, trunk[1]], True)
     twist = 2.0 * torch.atan2(rel[:, 2], rel[:, 3])
     twist = torch.atan2(twist.sin(), twist.cos())                               # q and -q are the same rotation
-    return torch.cat([chain_rot_obs(body_rot, chains, True), twist[:, None], (dof_pos[:, hips[0]] - dof_pos[:, hips[1]])[:, None]], dim=-1)
+    return torch.cat([chain_rot_obs(body_rot, chains, True), twist[:, None], hip], dim=-1)
 
 
 def compute_upper_style_obs_from_state(rigid_body_rot: Tensor, dof_pos: Tensor, historical_rigid_body_rot: Tensor, historical_dof_pos: Tensor, chains: Sequence, trunk: Sequence[int],

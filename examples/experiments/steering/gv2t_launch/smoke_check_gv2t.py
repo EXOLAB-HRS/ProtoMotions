@@ -110,7 +110,7 @@ if BAL:
     else:
         for k in BK: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
         s_ = v["adv_norm/balance_amp_share"][len(v["adv_norm/balance_amp_share"]) // 2:]
-        lo_, hi_ = (0.1, 0.35) if A20 and not A40 else (0.2, 0.6)
+        lo_, hi_ = (0.1, 0.35) if A20 and not A40 else (0.6, 0.95) if RC.endswith("_a80_r1") else (0.4, 0.8) if RC.endswith("_a60_r1") else (0.2, 0.6)      # 12-30 more AMP
         if not lo_ < float(s_.mean()) < hi_: bad.append(f"AMP share of the advantage {float(s_.mean()):.3f} over the second half, expected {lo_}-{hi_}")
 elif any(k in v for k in BK): bad.append("advantage balance scalars in a recipe without it")
 MK = "adv_norm/amp_mask_mean"
