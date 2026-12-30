@@ -193,6 +193,7 @@ class SplitStreamAMP(AMP):
         g = g - g.mean(1, keepdim=True)                                          # [steps, envs]
         z = (g / g.std().clamp_min(1e-6)).clamp(-c.clamp, c.clamp)
         on = float(self._us_epochs >= c.warmup_epochs)
+        self._ua_main = b.advantages.clone()                                     # A before a subclass changes it (upper_style.py trunk outputs)
         b.batch_update_data("upper_advantages", on * (c.gain * z + c.main_mix * b.advantages))
         ret = b.upper_returns
         self._us_log = {"split_stream/reward_mean": b.upper_rewards.mean().item(), "split_stream/advantage_std": g.std().item(), "split_stream/on": on, "split_stream/value_mean": b.upper_value.mean().item(), "split_stream/return_mean": ret.mean().item(),

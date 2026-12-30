@@ -77,6 +77,15 @@ if "upper" in CURVES:
             x = next((v[t] for t in T if t.endswith("upper_style/" + k)), None); bad += [f"missing upper_style/{k}"] if x is None else []
             if x is not None: print(f"  upper_style/{k} first {x[0]:.4g} last {x[-1]:.4g}")
         if g_("upper_style/on") != 1 or not 0 < g_("upper_style/reward_mean") < 1 or not g_("upper_style/d_people") > g_("upper_style/d_policy"): bad.append("arm and neck judge: not on, or it does not tell people from the policy at all")
+    for suf, tag, keys in (("_ua_rt_r1", "[trunk_stream] outputs", ("trunk_stream/on", "trunk_stream/advantage_std", "trunk_stream/critic_explained", "actor/trunk_loss")), ("_ts_wb_r1", "share of the judge in the signal of the other outputs 0.2", ("upper_style/main_on", "upper_style/corr_with_main", "upper_style/main_std_before", "upper_style/main_std_after"))):      # 12-30 round 2
+        if (tag in log) != RC.endswith(suf): bad.append(f"{tag} line and recipe differ")
+        if RC.endswith(suf):
+            for k in keys:
+                x = next((v[t] for t in T if t.endswith(k)), None); bad += [f"missing {k}"] if x is None else []
+                if x is not None: print(f"  {k} first {x[0]:.4g} last {x[-1]:.4g}")
+            if (g_(keys[0]) != 1): bad.append(f"{keys[0]}: not on")
+            if suf == "_ts_wb_r1" and not 0.7 < g_("upper_style/corr_with_main") < 0.9999: bad.append("whole-body judge does not change (or replaces) the main advantage")
+    if ("people's pelvis-chest turn x 0.55" in log) != ("_ua_ts" in RC): bad.append("people's trunk turn line and recipe differ")
     if ("[force_stream] skipped" in log) != FROZEN or (FROZEN and (any("force_stream/" in t or "force_critic" in t for t in T) or "[split_stream] every other output is frozen" not in log)): bad.append(f"[force_stream] skipped line / scalars and RESID {os.environ.get('RESID')} differ")
     if ("[force_stream] the other outputs" in log) != ("_ha_fs_" in RC and not FROZEN): bad.append("[force_stream] line and recipe differ")          # 12-28 force signal of the legs
     if FROZEN: print("[force_stream]", (re.findall(r"\[force_stream\].*", log) or ["-"])[0][:200])
@@ -110,7 +119,7 @@ if BAL:
     else:
         for k in BK: print(f"  {k} first {v[k][0]:.4g} last {v[k][-1]:.4g}")
         s_ = v["adv_norm/balance_amp_share"][len(v["adv_norm/balance_amp_share"]) // 2:]
-        lo_, hi_ = (0.1, 0.35) if A20 and not A40 else (0.6, 0.95) if RC.endswith("_a80_r1") else (0.4, 0.8) if RC.endswith("_a60_r1") else (0.2, 0.6)      # 12-30 more AMP
+        lo_, hi_ = (0.1, 0.35) if A20 and not A40 else (0.6, 0.95) if RC.endswith("_a80_r1") else (0.4, 0.8) if RC.endswith("_a60_r1") else (0.1, 0.45) if RC.endswith("_ts_wb_r1") else (0.2, 0.6)      # 12-30 more AMP
         if not lo_ < float(s_.mean()) < hi_: bad.append(f"AMP share of the advantage {float(s_.mean()):.3f} over the second half, expected {lo_}-{hi_}")
 elif any(k in v for k in BK): bad.append("advantage balance scalars in a recipe without it")
 MK = "adv_norm/amp_mask_mean"

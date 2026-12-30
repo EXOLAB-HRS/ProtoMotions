@@ -66,13 +66,27 @@ def _keep_dofs(x: Tensor, drop_dof_ids) -> Tensor:
     return x.index_select(-1, keep)
 
 
-def chain_rot_obs(body_rot: Tensor, chain_body_pairs, w_last: bool = True) -> Tensor:
-    """body_rot [N, B, 4] (world) -> [N, 6 C]: tan-norm of quat_mul(inv(rot[base]), rot[end]) for each (base, end) id pair."""
+def chain_rot_obs(body_rot: Tensor, chain_body_pairs, w_last: bool = True, twist_pair=None, twist_scale: float = 1.0) -> Tensor:
+    """body_rot [N, B, 4] (world) -> [N, 6 C]: tan-norm of quat_mul(inv(rot[base]), rot[end]) for each (base, end) id pair. twist_pair: the pair whose turn about the vertical body axis is x twist_scale."""
     out = []
     for b, e in chain_body_pairs:
         rel = rotations.quat_mul(rotations.quat_conjugate(body_rot[:, b], w_last), body_rot[:, e], w_last)
+        if twist_scale != 1.0 and twist_pair is not None and (b, e) == tuple(twist_pair):
+            rel = scale_twist(rel, twist_scale, w_last)
         out.append(rotations.quat_to_tan_norm(rel, w_last))
     return torch.cat(out, dim=-1)
+
+
+def scale_twist(rel: Tensor, s: float, w_last: bool = True) -> Tensor:
+    """relative rotation rel = swing * twist about the base's vertical body axis z, with the twist angle x s (2026-12-30; people's side only: the walking clips turn the chest about twice as far against the
+    pelvis as the people of the gait judge)"""
+    q = rel if w_last else torch.cat([rel[:, 1:], rel[:, :1]], dim=-1)
+    a = 2.0 * torch.atan2(q[:, 2], q[:, 3])
+    a = torch.atan2(a.sin(), a.cos())                                           # q and -q are the same rotation
+    d = 0.5 * (s - 1.0) * a
+    o = torch.zeros_like(d)
+    out = rotations.quat_mul(q, torch.stack([o, o, d.sin(), d.cos()], dim=-1), True)       # the twist is the first (inner) rotation, so the extra turn goes to its right
+    return out if w_last else torch.cat([out[:, 3:], out[:, :3]], dim=-1)
 
 
 def amp_local_frame_obs(root_pos: Tensor, root_rot: Tensor, root_vel: Tensor, root_ang_vel: Tensor, dof_pos: Tensor,
@@ -98,8 +112,8 @@ def amp_local_frame_obs(root_pos: Tensor, root_rot: Tensor, root_vel: Tensor, ro
 
 
 def _frame_from_bodies(body_pos, body_rot, body_vel, body_ang_vel, dof_pos, dof_vel, ground_height, key_ids, w_last,
-                       include_dof_vel=True, chain_body_pairs=None, drop_dof_ids=None, include_root_ang_vel=True):
-    chain = chain_rot_obs(body_rot, chain_body_pairs, w_last) if chain_body_pairs else None
+                       include_dof_vel=True, chain_body_pairs=None, drop_dof_ids=None, include_root_ang_vel=True, twist_scale=1.0):
+    chain = chain_rot_obs(body_rot, chain_body_pairs, w_last, chain_body_pairs[0], twist_scale) if chain_body_pairs else None
     return amp_local_frame_obs(body_pos[:, 0], body_rot[:, 0], body_vel[:, 0], body_ang_vel[:, 0], dof_pos, dof_vel,
                                body_pos[:, key_ids], ground_height, w_last, include_dof_vel, chain, drop_dof_ids, include_root_ang_vel)
 
@@ -132,9 +146,10 @@ def compute_amp_local_obs_from_state(
 def compute_amp_local_obs_from_motion_lib(
     motion_lib, motion_ids: Tensor, motion_times: Tensor, dt: float, key_body_ids: Sequence[int], num_frames: int = 2,
     include_dof_vel: bool = True, chain_body_pairs: Sequence = None, drop_dof_ids: Sequence[int] = None,
-    include_root_ang_vel: bool = True, **unused,
+    include_root_ang_vel: bool = True, chain_twist_scale: float = 1.0, **unused,
 ) -> Tensor:
-    """Expert side: frame k = motion state at clamp(t - k dt, min 0), ground height 0. Same layout as _from_state."""
+    """Expert side: frame k = motion state at clamp(t - k dt, min 0), ground height 0. Same layout as _from_state.
+    chain_twist_scale: people's turn of the first chain (Pelvis -> Chest) about the vertical body axis x this (scale_twist)."""
     n = motion_ids.shape[0]
     device = motion_ids.device
     key = torch.as_tensor(list(key_body_ids), device=device, dtype=torch.long)
@@ -143,7 +158,7 @@ def compute_amp_local_obs_from_motion_lib(
         s = motion_lib.get_motion_state(motion_ids, (motion_times - k * dt).clamp(min=0.0))
         frames.append(_frame_from_bodies(s.rigid_body_pos, s.rigid_body_rot, s.rigid_body_vel, s.rigid_body_ang_vel,
                                          s.dof_pos, s.dof_vel, torch.zeros(n, device=device), key, True, include_dof_vel,
-                                         chain_body_pairs, drop_dof_ids, include_root_ang_vel))
+                                         chain_body_pairs, drop_dof_ids, include_root_ang_vel, chain_twist_scale))
     return torch.cat(frames, dim=-1)
 
 

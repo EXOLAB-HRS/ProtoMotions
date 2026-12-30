@@ -15,14 +15,20 @@ people's walking (the AMP motion pack), and its reward moves ONLY the head and a
   G_s = GAE of r with its own critic (as the other streams);  G_t = GAE of the head and arm terms (split_stream), both minus their mean over the environments at each step
   G = share * G_s / SD(G_s) + (1 - share) * G_t / SD(G_t)     then as before: A_U = gain * clamp(G / SD(G)) + main_mix * A
   For the first warmup_epochs only the judge and its critic learn; G = G_t until then.
+2026-12-30 options, all off by default:
+  twist_scale    people's pelvis-chest turn x this in what the judge takes for people (envs/obs/upper_style.py)
+  trunk_idx      outputs of U (the trunk rotation) that leave the head and arm signal and learn from trunk_terms alone (own critic, same formula: gain * clamp(z) + main_mix * A); nothing for warmup_epochs
+  main_share w   the judge's signal also goes to the outputs R: A_R = clamp((1 - w) A_R + w clamp(G_s / SD(G_s), +-4)), after the force signal. For a judge that sees the whole body.
 Saved as "upper_style", outside "model": evaluation loads the same keys as before.
 """
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
 
 import torch
+from tensordict import TensorDict
 
 from protomotions.agents.amp.expert_speed import ExpertSpeedSampler
+from protomotions.agents.amp.split_stream import split_ppo_loss
 from protomotions.agents.amp.force_stream import ForceStreamAMP, ForceStreamAMPAgentConfig
 from protomotions.agents.ppo.utils import discount_values
 from protomotions.envs.obs.upper_style import compute_upper_style_obs_from_motion_lib
@@ -44,6 +50,10 @@ class UpperStyleConfig:
     expert_min_speed: float = 0.3                        # m/s, centred 0.5 s mean of the pelvis speed: no standing part of a clip
     warmup_epochs: int = 25
     value_range: float = 4.0
+    twist_scale: float = 1.0
+    trunk_idx: Tuple[int, ...] = ()
+    trunk_terms: Dict[str, float] = field(default_factory=dict)
+    main_share: float = 0.0
 
 
 @dataclass
@@ -86,11 +96,14 @@ def mix_advantages(terms: torch.Tensor, style: torch.Tensor, share: float) -> to
 class UpperStyleAMP(ForceStreamAMP):
     def _ua_key(self):
         c = self.config.upper_style
-        return dict(static={k: [list(x) if isinstance(x, (list, tuple)) else x for x in v] for k, v in c.static.items()}, hidden=list(c.hidden), noise=c.noise, value_range=c.value_range)
+        return dict(static={k: [list(x) if isinstance(x, (list, tuple)) else x for x in v] for k, v in c.static.items()}, hidden=list(c.hidden), noise=c.noise, value_range=c.value_range,
+                    **({"twist_scale": c.twist_scale} if c.twist_scale != 1.0 else {}))
 
     def load_parameters(self, state_dict):
         super().load_parameters(state_dict)
-        self._ua_saved = state_dict.get("upper_style")
+        self._ua_saved, self._ut_saved = state_dict.get("upper_style"), state_dict.get("trunk_critic")
+        if self._ut_saved is not None and self._ut_saved["key"] != self._ut_key():
+            self._ut_saved = None
         if self._ua_saved is not None and self._ua_saved["key"] != self._ua_key():
             print("[upper_style] the judge of the checkpoint sees something else: not used, a new one starts", flush=True)
             self._ua_saved = None
@@ -100,13 +113,19 @@ class UpperStyleAMP(ForceStreamAMP):
         if hasattr(self, "_ua_judge"):
             state_dict["upper_style"] = dict(judge=self._ua_judge.state_dict(), judge_optimizer=self._ua_judge_opt.state_dict(), critic=self._ua_critic.state_dict(), critic_optimizer=self._ua_opt.state_dict(),
                                              mean=self._ua_mean, sd=self._ua_sd, warm_epochs=self._ua_epochs, key=self._ua_key())
+        if hasattr(self, "_ut_critic"):
+            state_dict["trunk_critic"] = dict(model=self._ut_critic.state_dict(), optimizer=self._ut_opt.state_dict(), warm_epochs=self._ut_epochs, key=self._ut_key())
         return state_dict
+
+    def _ut_key(self):
+        c = self.config.upper_style
+        return dict(terms=dict(c.trunk_terms), outputs=sorted(c.trunk_idx), value_range=c.value_range)
 
     # ------------------------------------------------------------------ setup
     @torch.no_grad()
     def _ua_people(self, n: int):
         ids, times = self._ua_sampler.sample(n)
-        return compute_upper_style_obs_from_motion_lib(self.motion_lib, ids, times, self.env.simulator.dt, **self.config.upper_style.static).float()
+        return compute_upper_style_obs_from_motion_lib(self.motion_lib, ids, times, self.env.simulator.dt, **self.config.upper_style.static, twist_scale=self.config.upper_style.twist_scale).float()
 
     def _ua_norm(self, x):
         return (x + self.config.upper_style.noise * torch.randn_like(x) - self._ua_mean) / self._ua_sd
@@ -114,7 +133,7 @@ class UpperStyleAMP(ForceStreamAMP):
     def _us_setup(self):
         super()._us_setup()
         c = self.config.upper_style
-        if not 0.0 <= c.share <= 1.0 or c.noise <= 0 or not c.static:
+        if not 0.0 <= c.share <= 1.0 or c.noise <= 0 or not c.static or not 0.0 <= c.main_share < 1.0 or bool(c.trunk_idx) != bool(c.trunk_terms) or not set(c.trunk_idx) < set(self.config.split_stream.action_idx) or (c.main_share > 0 and self._fs_skip):
             raise ValueError(f"upper_style: {c}")
         self._ua_sampler = ExpertSpeedSampler(self.motion_lib, self.motion_manager, c.expert_min_speed)
         x = self._ua_people(20000)
@@ -129,6 +148,20 @@ class UpperStyleAMP(ForceStreamAMP):
             self._ua_judge.load_state_dict(s["judge"]); self._ua_judge_opt.load_state_dict(s["judge_optimizer"])
             self._ua_critic.load_state_dict(s["critic"]); self._ua_opt.load_state_dict(s["critic_optimizer"])
             self._ua_mean, self._ua_sd, self._ua_epochs = s["mean"].to(self.device), s["sd"].to(self.device), int(s["warm_epochs"])
+        if c.trunk_idx:
+            missing = [k for k in c.trunk_terms if k not in self.env.config.reward_components]
+            if missing:
+                raise ValueError(f"upper_style: no reward term {missing}")
+            self._ut_idx = torch.tensor(sorted(c.trunk_idx), device=self.device)
+            keep = ~torch.isin(self._us_idx, self._ut_idx)
+            self._ut_head, self._ut_head_scale, self._ut_scale = self._us_idx[keep], self._us_scale[keep], self._us_scale[~keep]
+            self._ut_critic, self._ut_opt = self._stream_critic()
+            self._ut_unit, self._ut_epochs, sv = c.value_range * (1.0 - self.gamma) / sum(abs(w) for w in c.trunk_terms.values()), 0, getattr(self, "_ut_saved", None)
+            if sv is not None:
+                self._ut_critic.load_state_dict(sv["model"]); self._ut_opt.load_state_dict(sv["optimizer"]); self._ut_epochs = int(sv["warm_epochs"])
+            print(f"[trunk_stream] outputs {self._ut_idx.tolist()} learn from {c.trunk_terms} only, not from the judge (critic {'loaded' if sv is not None else 'new'})", flush=True)
+        if c.main_share or c.twist_scale != 1.0:
+            print(f"[upper_style] people's pelvis-chest turn x {c.twist_scale:g}, share of the judge in the signal of the other outputs {c.main_share:g}", flush=True)
         print(f"[upper_style] judge of neck, head and arms: {x.shape[1]} inputs, share {c.share:g} of the head and arm signal, noise {c.noise:g} (about {57.2958 * c.noise:.1f} deg), warm-up {c.warmup_epochs} epochs, "
               f"judge {'loaded' if s is not None else 'new'}", flush=True)
 
@@ -139,12 +172,19 @@ class UpperStyleAMP(ForceStreamAMP):
             self.experience_buffer.register_key(k, shape=shape)
         for k in ("style_rewards", "style_returns"):
             self.experience_buffer.register_key(k)
+        if self.config.upper_style.trunk_idx:
+            for k in ("trunk_value", "next_trunk_value"):
+                self.experience_buffer.register_key(k, shape=shape)
+            for k in ("trunk_rewards", "trunk_returns", "trunk_advantages"):
+                self.experience_buffer.register_key(k)
 
     # ------------------------------------------------------------------ rollout
     def collect_rollout_step(self, obs_td, step):
         out = super().collect_rollout_step(obs_td, step)
         with torch.no_grad():
             self.experience_buffer.update_data("style_value", step, self._stream_value(self._ua_critic, obs_td))
+            if self.config.upper_style.trunk_idx:
+                self.experience_buffer.update_data("trunk_value", step, self._stream_value(self._ut_critic, obs_td))
         return out
 
     @torch.no_grad()
@@ -156,6 +196,9 @@ class UpperStyleAMP(ForceStreamAMP):
         r = torch.where(on, r, (r * on).sum() / on.sum().clamp_min(1) if bool(on.any()) else torch.full_like(r[0], 0.5))
         self.experience_buffer.update_data("style_rewards", step, r)
         self.experience_buffer.update_data("next_style_value", step, self._stream_value(self._ua_critic, next_obs_td) * (1 - terminated.float()).unsqueeze(-1))
+        if c.trunk_idx:
+            self.experience_buffer.update_data("trunk_rewards", step, sum(w * extras[f"raw_r/{k}"] for k, w in c.trunk_terms.items()).float())
+            self.experience_buffer.update_data("next_trunk_value", step, self._stream_value(self._ut_critic, next_obs_td) * (1 - terminated.float()).unsqueeze(-1))
 
     # ------------------------------------------------------------------ advantages
     @torch.no_grad()
@@ -175,13 +218,34 @@ class UpperStyleAMP(ForceStreamAMP):
                         "upper_style/corr_with_terms": torch.corrcoef(torch.stack([t.flatten(), g.flatten()]))[0, 1].item(),
                         "upper_style/critic_explained": (1 - (ret - b.style_value.squeeze(-1)).var() / ret.var().clamp_min(1e-9)).item(),
                         **{f"upper_style/{k}": x for k, x in zip(("d_people", "d_policy", "acc_people", "acc_policy", "grad_sq"), s)}}
-        self._ua_stats = []
+        self._ua_stats, self._ua_g = [], g
+        if c.trunk_idx:
+            v = b.trunk_value.squeeze(-1) / self._ut_unit
+            gt = discount_values(b.dones, v, b.trunk_rewards, b.next_trunk_value.squeeze(-1) / self._ut_unit, self.gamma, self.tau)
+            b.batch_update_data("trunk_returns", (gt + v) * self._ut_unit)
+            self._ut_g = gt - gt.mean(1, keepdim=True)
         return out
 
     @torch.no_grad()
     def pre_process_dataset(self):
+        c, b, sp = self.config.upper_style, self.experience_buffer, self.config.split_stream
         super().pre_process_dataset()
-        c, b = self.config.upper_style, self.experience_buffer
+        if c.trunk_idx:
+            z = (self._ut_g / self._ut_g.std().clamp_min(1e-6)).clamp(-sp.clamp, sp.clamp)
+            on = float(self._ut_epochs >= c.warmup_epochs)
+            b.batch_update_data("trunk_advantages", on * (sp.gain * z + sp.main_mix * self._ua_main))
+            ret = b.trunk_returns
+            self._ua_log.update({"trunk_stream/on": on, "trunk_stream/reward_mean": b.trunk_rewards.mean().item(), "trunk_stream/advantage_std": self._ut_g.std().item(),
+                                 "trunk_stream/critic_explained": (1 - (ret - b.trunk_value.squeeze(-1)).var() / ret.var().clamp_min(1e-9)).item()})
+            self._ut_epochs += 1
+        if c.main_share > 0:
+            on, A = self._ua_epochs >= c.warmup_epochs, b.advantages.clone()
+            if on:
+                g = self._ua_g - self._ua_g.mean(1, keepdim=True)
+                n = self.config.advantage_normalization.clamp_range
+                b.batch_update_data("advantages", ((1 - c.main_share) * A + c.main_share * (g / g.std().clamp_min(1e-6)).clamp(-4.0, 4.0)).clamp(-n, n))
+            self._ua_log.update({"upper_style/main_on": float(on), "upper_style/corr_with_main": torch.corrcoef(torch.stack([A.flatten(), b.advantages.flatten()]))[0, 1].item() if on else 1.0,
+                                 "upper_style/main_std_before": A.std().item(), "upper_style/main_std_after": b.advantages.std().item()})
         if hasattr(self, "_adv_norm_log"):
             self._adv_norm_log.update(self._ua_log)
         self._ua_pool = self._ua_people(8 * c.batch_size)                         # people's samples of this epoch
@@ -212,4 +276,29 @@ class UpperStyleAMP(ForceStreamAMP):
         log = super().perform_optimization_step(batch_dict, batch_idx)
         log.update(self._stream_critic_step(batch_dict, self._ua_critic, self._ua_opt, "style"))
         self._ua_judge_step(batch_dict)
+        if self.config.upper_style.trunk_idx:
+            log.update(self._stream_critic_step(batch_dict, self._ut_critic, self._ut_opt, "trunk"))
         return log
+
+    def actor_step(self, batch_dict):
+        """as SplitStreamAMP.actor_step; with trunk_idx the outputs U are two groups with an own advantage each: loss = PPO(A_R, p_R) + PPO(A_U, p_U without trunk) + PPO(A_trunk, p_trunk)"""
+        if not self.config.upper_style.trunk_idx:
+            return super().actor_step(batch_dict)
+        feats = []
+        hook = self._us_last.register_forward_hook(lambda m, i, o: feats.append(i[0]))
+        try:
+            batch_td = self.actor(TensorDict(batch_dict, batch_size=batch_dict["action"].shape[0]))
+        finally:
+            hook.remove()
+        if len(feats) != 1:
+            raise RuntimeError(f"trunk_stream: the actor's last layer ran {len(feats)} times in one forward pass")
+        f = lambda adv_u, idx, scale: split_ppo_loss(batch_td["mean_action"], feats[0], self._us_last.weight, self._us_last.bias, scale, batch_dict["mean_action"], batch_dict["action"],
+                                                     torch.exp(self.actor.logstd).detach(), batch_dict["advantages"], adv_u, idx, self.e_clip)
+        loss_r, _, clip_r, _ = f(batch_dict["upper_advantages"], self._us_idx, self._us_scale)
+        loss_u, clip_u = f(batch_dict["upper_advantages"], self._ut_head, self._ut_head_scale)[1::2]
+        loss_t, clip_t = f(batch_dict["trunk_advantages"], self._ut_idx, self._ut_scale)[1::2]
+        extra, extra_log = self.calculate_extra_actor_loss(batch_td)
+        loss = loss_r + loss_u + loss_t + extra
+        zero = torch.zeros((), device=self.device)
+        return loss, {"actor/ppo_loss": loss_r.detach(), "actor/upper_loss": loss_u.detach(), "actor/trunk_loss": loss_t.detach(), "actor/bounds_loss": zero, "actor/extra_loss": extra.detach(),
+                      "actor/entropy_loss": zero, "actor/clip_frac": clip_r, "actor/upper_clip_frac": clip_u, "actor/trunk_clip_frac": clip_t, "losses/actor_loss": loss.detach(), **extra_log}

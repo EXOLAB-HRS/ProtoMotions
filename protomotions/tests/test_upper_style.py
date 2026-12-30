@@ -131,3 +131,88 @@ def test_without_trunk_rotation():
     full, less = uo._frame(q, d, ST["chains"], ST["trunk"], ST["hips"]), uo._frame(q, d, st["chains"], st["trunk"], st["hips"])
     assert full.shape[1] == 50 and less.shape[1] == 49
     assert torch.equal(torch.cat([full[:, :-2], full[:, -1:]], 1), less)
+
+
+# ---------------------------------------------------------------------------------------- 2026-12-30 round 2 options
+def _yaw(rel):
+    a = 2.0 * torch.atan2(rel[:, 2], rel[:, 3]); return torch.atan2(a.sin(), a.cos())
+
+
+def test_scale_twist():
+    from protomotions.envs.obs.amp_local import scale_twist
+    from protomotions.utils.rotations import quat_mul, quat_rotate, quat_conjugate
+    torch.manual_seed(1)
+    swing = quat_mul(_rot("x", 9), _rot("y", 14), True); swing = quat_mul(swing, quat_conjugate(torch.nn.functional.normalize(swing * torch.tensor([0.0, 0, 1, 1]), dim=-1), True), True)      # a rotation without turn about z
+    for deg in (-23.0, 0.0, 12.0, 170.0):
+        q = quat_mul(swing, _rot("z", deg), True)
+        for sign in (1, -1):
+            out = scale_twist(sign * q, 0.55, True)
+            assert torch.allclose(_yaw(out), torch.full((3,), math.radians(0.55 * deg)), atol=1e-5)
+            z = torch.tensor([[0.0, 0, 1]]).expand(3, 3); assert torch.allclose(quat_rotate(out, z, True), quat_rotate(q, z, True), atol=1e-5)      # the lean stays
+        assert torch.allclose(scale_twist(q, 1.0, True), q, atol=1e-6)
+
+
+def test_twist_scale_moves_only_the_trunk_turn():
+    torch.manual_seed(3)
+    q = torch.nn.functional.normalize(torch.randn(3, len(BODIES), 4) * torch.tensor([0.1, 0.1, 0.2, 1.0]), dim=-1); d = torch.randn(3, len(DOFS))
+    a, b = (uo._frame(q, d, ST["chains"], ST["trunk"], ST["hips"], (), s) for s in (1.0, 0.55))
+    assert torch.allclose(b[:, 48], 0.55 * a[:, 48], atol=1e-5) and torch.equal(torch.cat([a[:, :48], a[:, 49:]], 1), torch.cat([b[:, :48], b[:, 49:]], 1))
+
+
+def test_whole_body():
+    bodies = BODIES + ["L_Hip", "R_Hip", "L_Knee", "R_Knee", "L_Ankle", "R_Ankle"]
+    st = uo.upper_style_ids(bodies, DOFS, whole_body=True); n = uo.upper_style_dim(st["chains"], st["frame_steps"], st["trunk"], st["tilt"])
+    assert n == 3 * (6 * 15 + 2 + 3) and uo.upper_style_ids(bodies, DOFS) == uo.upper_style_ids(bodies, DOFS, whole_body=False) and "tilt" not in ST
+    from protomotions.utils.rotations import quat_mul
+    torch.manual_seed(4); q = torch.nn.functional.normalize(torch.randn(3, len(bodies), 4), dim=-1); d = torch.zeros(3, 3)
+    f = lambda q, s=1.0: uo._frame(q, d, st["chains"], st["trunk"], st["hips"], st["tilt"], s)
+    base = f(q); assert base.shape[1] * 3 == n
+    turned = torch.stack([quat_mul(_rot("z", 50), q[:, b], True) for b in range(len(bodies))], 1); assert torch.allclose(f(turned), base, atol=1e-5)      # heading does not matter
+    lean = torch.stack([quat_mul(_rot("x", 10), q[:, b], True) for b in range(len(bodies))], 1); e = (f(lean) - base).abs(); assert e[:, :-3].max() < 1e-5 < 0.05 < e[:, -3:].max()      # the whole body tilts: only the tilt entry
+    knee = q.clone(); knee[:, bodies.index("L_Ankle")] = quat_mul(knee[:, bodies.index("L_Ankle")], _rot("y", 20), True); e = (f(knee) - base).abs().amax(0)
+    c = st["chains"].index([bodies.index("L_Knee"), bodies.index("L_Ankle")]); assert e[6 * c:6 * c + 6].max() > 0.1 and (e > 0).sum() == (e[6 * c:6 * c + 6] > 0).sum()
+    e = (f(q, 0.55) - base).abs().amax(0); c = st["chains"].index([bodies.index("Pelvis"), bodies.index("Chest")]); m = torch.zeros_like(e, dtype=bool); m[6 * c:6 * c + 6] = True; m[90] = True
+    assert e[m].max() > 1e-3 and e[~m].max() == 0
+
+
+def _roll(a, terms, ep):
+    b = a.experience_buffer
+    for t in range(b.num_steps):
+        o = obs(100 * ep + t, b.num_envs)
+        with torch.no_grad(): act = a.model._actor(o.clone())["action"]
+        nx = o.clone(); nx["style"], nx["walk"] = torch.randn(b.num_envs, 3), torch.ones(b.num_envs, 1); z = torch.zeros(b.num_envs)
+        b.update_data("style", t, nx["style"]); b.update_data("walk", t, nx["walk"])
+        a.collect_rollout_step(o, t); b.update_data("dones", t, z.long())
+        a.record_rollout_step(nx, act, z, z, z, [], {f"raw_r/{k}": torch.randn(b.num_envs) for k in terms}, t)
+    a.pre_process_dataset()
+
+
+def test_trunk_signal_and_main_share(monkeypatch, clean_env):                     # noqa: F811
+    """the trunk outputs' advantage comes from their own terms; the last-layer rows of each group move only by that group's advantage; main_share mixes the judge into the main advantage"""
+    U = list(ts.U); term = next(iter(tf._agent(monkeypatch).config.split_stream.terms))
+    a = _agent(monkeypatch, share=0.7, warm=0); c = a.config.upper_style; terms = (*a.config.split_stream.terms, *a.config.force_stream.terms)
+    c.trunk_idx, c.trunk_terms = (U[0],), {term: 2.0}
+    a.experience_buffer = ExperienceBuffer(a.experience_buffer.num_envs, a.experience_buffer.num_steps, "cpu"); a.register_algorithm_experience_buffer_keys()
+    for k, s in (("style", (3,)), ("walk", (1,))): a.experience_buffer.register_key(k, shape=s)
+    _roll(a, terms, 0); b = a.experience_buffer
+    want = a.config.split_stream.gain * (a._ut_g / a._ut_g.std()).clamp(-4, 4) + a.config.split_stream.main_mix * a._ua_main
+    assert torch.allclose(b.trunk_advantages, want, atol=1e-5) and b.trunk_advantages.std() > 0.5
+    assert torch.allclose(b.trunk_rewards.std(), torch.tensor(2.0), atol=0.3)
+    last, w = a._us_last, {}
+    for name in ("upper_advantages", "trunk_advantages", "advantages"):
+        n = 64; o = obs(5, n); td = {k: v for k, v in o.items()}
+        with torch.no_grad(): m = a.model._actor(o.clone())
+        td.update(mean_action=m["mean_action"], action=m["mean_action"] + 0.1 * torch.randn_like(m["mean_action"]), **{k: torch.zeros(n) for k in ("upper_advantages", "trunk_advantages", "advantages")}); td[name] = torch.randn(n)
+        a.model._actor.zero_grad(set_to_none=True); loss, log = a.actor_step(td); loss.backward(); w[name] = last.weight.grad.abs().sum(1) > 0
+        shared = [p for p in a.model._actor.mu.parameters() if p is not last.weight and p is not last.bias and p.grad is not None and p.grad.abs().max() > 0]
+        assert bool(shared) == (name == "advantages")
+    rows = lambda x: x.nonzero()[:, 0].tolist()
+    assert rows(w["trunk_advantages"]) == [U[0]] and set(rows(w["upper_advantages"])) == set(U[1:]) and not set(rows(w["advantages"])) & set(U)
+    monkeypatch.setattr(us.ForceStreamAMP, "get_state_dict", lambda self, s: s); monkeypatch.setattr(us.ForceStreamAMP, "load_parameters", lambda self, s: None)
+    st = a.get_state_dict({}); a.load_parameters(st); assert a._ut_saved is not None; c.trunk_terms = {term: 3.0}; a.load_parameters(st); assert a._ut_saved is None
+
+    torch.manual_seed(0); a = _agent(monkeypatch, share=0.7, warm=0); a.config.upper_style.main_share = 0.2
+    keep = {}; old = us.ForceStreamAMP.pre_process_dataset
+    monkeypatch.setattr(us.ForceStreamAMP, "pre_process_dataset", lambda self: (old(self), keep.update(A=self.experience_buffer.advantages.clone()))[0])
+    _roll(a, terms, 0); g = a._ua_g - a._ua_g.mean(1, keepdim=True); r = a.config.advantage_normalization.clamp_range
+    assert torch.allclose(a.experience_buffer.advantages, (0.8 * keep["A"] + 0.2 * (g / g.std()).clamp(-4, 4)).clamp(-r, r), atol=1e-5) and not torch.allclose(a.experience_buffer.advantages, keep["A"])
