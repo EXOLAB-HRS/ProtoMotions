@@ -80,6 +80,13 @@ def _joint(ax: Tensor, th: Tensor):
     return _mul(q12, _axis_quat(ax[2], th[:, 2])), J
 
 
+def _solve(J: Tensor, w: Tensor) -> Tensor:
+    """J rate = w for the three hinge axes (columns of J). det J = +- cos(middle angle); kept away from 0, so gimbal lock gives finite rates."""
+    a, b, c = J.unbind(-1); bc = _cross(b, c); det = (a * bc).sum(-1, keepdim=True)
+    det = torch.where(det < 0, det.clamp(max=-0.05), det.clamp(min=0.05))
+    return torch.cat([(x * w).sum(-1, keepdim=True) for x in (bc, _cross(c, a), _cross(a, b))], -1) / det
+
+
 def _euler(q: Tensor, seq: str, sign) -> Tensor:
     from protomotions.envs.ws344_adapter import euler_intrinsic
     return euler_intrinsic(R.quaternion_to_matrix(q, True), seq) * torch.tensor(sign, device=q.device, dtype=q.dtype)
@@ -89,7 +96,9 @@ def virtual_state(pos: Tensor, rot: Tensor, vel: Tensor, ang: Tensor, t: dict):
     """World body states [..., B, 3 or 4] (quaternions x, y, z, w) of the real body -> the same state with the trimmed joints at the
     policy's own angles; pelvis unchanged. Linear velocities may be those of any body-fixed point (here the centres of mass)."""
     shape = pos.shape[:-2]; B = pos.shape[-2]
-    p, r, v, w = (x.reshape(-1, B, x.shape[-1]) for x in (pos, rot, vel, ang)); P, Q, V, W = (list(x.unbind(1)) for x in (p, r, v, w))
+    p, r, v, w = raw = [x.reshape(-1, B, x.shape[-1]) for x in (pos, rot, vel, ang)]
+    ok = (r.square().sum(-1) > 0.25).all(-1)[:, None, None]      # history frames not written yet are all zero: passed on unchanged
+    r = torch.where(ok, r, torch.tensor([0, 0, 0, 1], device=r.device, dtype=r.dtype)); P, Q, V, W = (list(x.unbind(1)) for x in (p, r, v, w))
     dirty = [False] * B
     for i, b in enumerate(t["bodies"]):
         k = b["parent"]
@@ -99,6 +108,6 @@ def virtual_state(pos: Tensor, rot: Tensor, vel: Tensor, ang: Tensor, t: dict):
         res = _rot(pc, v[:, i] - v[:, k] - _cross(w[:, k], p[:, i] - p[:, k]))      # 0 for joint-centre velocities; centre-of-mass part otherwise
         if b["trim"]:
             g, o = t["g"][b["idx"]], t["b"][b["idx"]]; th = _euler(qr, b["seq"], b["sign"]); _, J = _joint(b["ax"], th)
-            rate = torch.linalg.solve(J, wr.unsqueeze(-1)).squeeze(-1) / g; qr, Jv = _joint(b["ax"], (th - o) / g); wr = (Jv @ rate.unsqueeze(-1)).squeeze(-1)
+            rate = _solve(J, wr) / g; qr, Jv = _joint(b["ax"], (th - o) / g); wr = (Jv @ rate.unsqueeze(-1)).squeeze(-1)
         arm = _rot(Q[k], rp); P[i] = P[k] + arm; Q[i] = _mul(Q[k], qr); W[i] = W[k] + _rot(Q[k], wr); V[i] = V[k] + _cross(W[k], arm) + _rot(Q[k], res)
-    return tuple(torch.stack(x, 1).reshape(*shape, B, -1) for x in (P, Q, V, W))
+    return tuple(torch.where(ok, torch.stack(x, 1), y).reshape(*shape, B, -1) for x, y in zip((P, Q, V, W), raw))

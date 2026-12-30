@@ -66,3 +66,13 @@ def test_history_shape_and_untouched_bodies():
 def test_targets_and_no_trim():
     m, t, qp, _, q, _, _ = _case(); lo, hi = torch.full((59,), -9.0, dtype=D), torch.full((59,), 9.0, dtype=D)
     assert torch.allclose(T.trim_targets(qp, t, lo, hi), q) and T.tables(json.loads(MAP.read_text()), "cpu", D) is None
+
+
+def test_empty_history_and_gimbal_lock_are_finite():
+    m, t, _, _, q, qdr, com = _case(); s = [x.clone() for x in body_states(m, q, qdr, com)]
+    for x in s:
+        x[3] = 0
+    a = T.virtual_state(*s, t); assert all(torch.equal(x[3], y[3]) and torch.isfinite(x).all() for x, y in zip(a, s))
+    q[:, m["new_dof_names"].index("L_Shoulder_x")] = torch.pi / 2; assert all(torch.isfinite(x).all() for x in T.virtual_state(*body_states(m, q, qdr, com), t))
+    J = torch.randn(9, 3, 3, dtype=D); J = J * torch.where(torch.linalg.det(J).abs() < 0.1, 0.0, 1.0)[:, None, None] + torch.eye(3, dtype=D) * (torch.linalg.det(J).abs() < 0.1)[:, None, None]
+    w = torch.randn(9, 3, dtype=D); assert torch.allclose(T._solve(J, w), torch.linalg.solve(J, w[..., None])[..., 0])
