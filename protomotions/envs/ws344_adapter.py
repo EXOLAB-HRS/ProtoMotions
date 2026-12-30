@@ -41,7 +41,8 @@ from torch import Tensor
 
 from protomotions.envs.obs.humanoid import compute_humanoid_max_coords_observations
 from protomotions.envs.obs.humanoid_historical import compute_historical_max_coords_from_state
-from protomotions.envs.obs.se_teacher import compute_pelvis_gravity_obs
+from protomotions.envs import ws344_trim
+from protomotions.envs.obs.se_teacher import compute_head_specific_force_obs, compute_pelvis_gravity_obs
 from protomotions.envs.obs.steering import compute_steering_obs
 from protomotions.utils import rotations
 
@@ -209,6 +210,10 @@ def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, dam
             raise ValueError("ws_arm_shift_scale_schedule needs env (wants_env)")
         ramp = ramp * arm_shift_multiplier(env, action.shape[0], int(ws_arm_shift_scale_schedule))
     q = clip_new(map_old_to_new(old_targets(action, map_file, ramp), map_file), map_file)
+    trim = ws344_trim.tables(load_map(map_file), q.device, q.dtype)      # 2026-12-30: None unless the map file has a "trim" entry
+    if trim is not None:
+        d = _dev(map_file, q.device, q.dtype)
+        q = ws344_trim.trim_targets(q, trim, d["new_lo"], d["new_hi"])
     n = action.shape[0]
     return {"processed_action": q.clone(), "stiffness_targets": stiffness.unsqueeze(0).expand(n, -1).clone(),
             "damping_targets": damping.unsqueeze(0).expand(n, -1).clone()}
@@ -224,9 +229,16 @@ def fix_rot(body_rot: Tensor, map_file: str) -> Tensor:
     return rotations.quat_mul(body_rot, c.expand_as(body_rot).contiguous(), True)
 
 
+def policy_state(pos, rot, vel, ang, map_file: str):
+    """The body state the policy is shown: the real one, or with a joint trim the one at the policy's own joint angles (ws344_trim.py)."""
+    trim = ws344_trim.tables(load_map(map_file), pos.device, pos.dtype)
+    return (pos, rot, vel, ang) if trim is None else ws344_trim.virtual_state(pos, rot, vel, ang, trim)
+
+
 def ws344_max_coords_obs(body_pos, body_rot, body_vel, body_ang_vel, ground_height, body_contacts, local_obs, root_height_obs,
                          observe_contacts, w_last, map_file: str):
     assert w_last
+    body_pos, body_rot, body_vel, body_ang_vel = policy_state(body_pos, body_rot, body_vel, body_ang_vel, map_file)
     return compute_humanoid_max_coords_observations(body_pos, fix_rot(body_rot, map_file), body_vel, body_ang_vel, ground_height,
                                                     body_contacts, local_obs, root_height_obs, observe_contacts, w_last)
 
@@ -235,6 +247,8 @@ def ws344_historical_max_coords_obs(historical_rigid_body_pos, historical_rigid_
                                     historical_rigid_body_ang_vel, historical_ground_heights, historical_body_contacts, map_file: str,
                                     local_obs=True, root_height_obs=True, observe_contacts=False, w_last=True, history_steps=None):
     assert w_last
+    historical_rigid_body_pos, historical_rigid_body_rot, historical_rigid_body_vel, historical_rigid_body_ang_vel = policy_state(
+        historical_rigid_body_pos, historical_rigid_body_rot, historical_rigid_body_vel, historical_rigid_body_ang_vel, map_file)
     return compute_historical_max_coords_from_state(historical_rigid_body_pos, fix_rot(historical_rigid_body_rot, map_file),
                                                     historical_rigid_body_vel, historical_rigid_body_ang_vel, historical_ground_heights,
                                                     historical_body_contacts, local_obs=local_obs, root_height_obs=root_height_obs,
@@ -253,6 +267,15 @@ def ws344_pelvis_gravity_obs(root_rot, w_last, map_file: str):
 
 def ws344_steering_obs(root_rot, tar_dir, tar_speed, tar_face_dir, map_file: str):
     return compute_steering_obs(_fix_root(root_rot, map_file), tar_dir, tar_speed, tar_face_dir)
+
+
+def ws344_head_specific_force_obs(body_pos, body_rot, body_vel, body_ang_vel, historical_body_pos, historical_body_rot, historical_body_vel,
+                                  historical_body_ang_vel, dt, head_idx, w_last, map_file: str):
+    """compute_head_specific_force_obs on the state shown to the policy; only the configs of trimmed teachers use it (needs the whole tree)."""
+    assert w_last
+    _, rot, vel, _ = policy_state(body_pos, body_rot, body_vel, body_ang_vel, map_file)
+    old = policy_state(historical_body_pos[:, :1], historical_body_rot[:, :1], historical_body_vel[:, :1], historical_body_ang_vel[:, :1], map_file)[2]
+    return compute_head_specific_force_obs(rot, vel, old, dt, head_idx, w_last)
 
 
 OBS_FUNCS = {"max_coords_obs": ws344_max_coords_obs, "historical_max_coords_obs": ws344_historical_max_coords_obs,
