@@ -47,6 +47,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import math
+import os
 
 import numpy as np
 import torch
@@ -113,6 +114,20 @@ def focus3_features(kin: Tensor, mom: Tensor, up: Tensor, contra_hip: Tensor) ->
                         knee[..., 50:101].amax(-1), rng(abd)], -1)
 
 
+CHEST_PATH_ENV, CHEST_PATH_SAMPLES, CHEST_TURN_COS = "HC_CHEST_PATH", 33, math.cos(math.radians(8.0))
+
+
+def chest_path(xy: Tensor, direction: Tensor):
+    """xy [N, 2, P, 2]: chest positions (m) at equally spaced times over the last stride of each leg, newest first (the last sample = one stride
+    ago); direction [N, 2]: unit walking direction. Sideways path (+ = left, mm) without the straight-line drift over that stride:
+    -> (value now against the stride's mean [N, 2], range over the stride [N, 2])."""
+    y = 1000.0 * (xy[..., 1] * direction[:, None, None, 0] - xy[..., 0] * direction[:, None, None, 1])
+    a = torch.linspace(0.0, 1.0, y.shape[-1], device=y.device, dtype=y.dtype)
+    y = y - y[..., :1]
+    y = y - a * y[..., -1:]
+    return -y[..., :-1].mean(-1), y.amax(-1) - y.amin(-1)
+
+
 @dataclass
 class HumanTargetFocus3SteeringConfig(HumanTargetSymSteeringConfig):
     _target_: str = "protomotions.envs.control.human_target_focus3.HumanTargetFocus3Steering"
@@ -149,6 +164,19 @@ class HumanTargetFocus3Steering(HumanTargetSymSteering):
         self._f3_n_z = sum(len(f) for _, f in FOCUS3.values()) + len(F3_SHAPES)
         self._f3_acc = torch.zeros(1 + len(FOCUS3) + self._f3_n_z + 4 * len(F3_FEATS), device=dev, dtype=torch.float64)
         self._f3_last = None
+        self._cp = None                                                              # 2027-01-01: sideways path of the chest, off when HC_CHEST_PATH is unset
+        v = os.environ.get(CHEST_PATH_ENV, "").strip()
+        if v:                                                                        # HC_CHEST_PATH = <targets json>:<weight>
+            path, w = v.rsplit(":", 1)
+            raw = open(path, "rb").read()
+            j = json.loads(raw)
+            t = lambda k: torch.tensor(j[k], dtype=torch.float32, device=dev)
+            self._cp = dict(w=float(w), speed=t("speed"), curve=t("curve_mm"), sd=t("sd_mm"), rng=t("range_mm"), rng_sd=t("range_sd_mm"))
+            if self._cp["curve"].shape != (len(j["speed"]), 101) or not 0.0 < float(w) <= 10.0:
+                raise ValueError(f"{CHEST_PATH_ENV}={v}: targets {tuple(self._cp['curve'].shape)}, weight {w}")
+            self._cp_ring = torch.zeros(n, SG_RING, 2, 4, device=dev)                # chest x, y and commanded direction; same head index as _sg_kin
+            self._cp_acc = torch.zeros(6, device=dev, dtype=torch.float64)
+            print(f"[chest_path] frontal_shape + {float(w):g} x chest path score, targets {hashlib.sha256(raw).hexdigest()[:16]} range {j['range_mm']} mm at {j['speed']} m/s", flush=True)
 
     def reset(self, env_ids):
         super().reset(env_ids)
@@ -157,6 +185,8 @@ class HumanTargetFocus3Steering(HumanTargetSymSteering):
             self._f3_feat[env_ids] = 0.0
             self._f3_mean[env_ids] = 0.0
             self._f3_ok[env_ids] = False
+            if self._cp is not None:
+                self._cp_ring[env_ids] = 0.0
 
     def _focus3_now(self) -> Tensor:
         """[N, 2, 5] F3_CH channels of this control step (after HumanTargetUpperSteering.update_gait set _u_now)."""
@@ -173,6 +203,9 @@ class HumanTargetFocus3Steering(HumanTargetSymSteering):
         landed = self._leg_strides > before
         h = self._sg_head
         self._f3_ring[:, h] = self._focus3_now()
+        if self._cp is not None:
+            xy = self.env.simulator.get_robot_state().rigid_body_pos[:, self._u_body[1], :2]
+            self._cp_ring[:, h] = torch.cat([xy, self._tar_dir[:, :2]], -1)[:, None].expand(-1, 2, -1)
         now = self.env.progress_buf.float()[:, None].expand(-1, 2)
         whole = landed & (before >= 1) & (now - tc_prev <= SG_RING - 3)              # the strides human_target_sagittal scores
         if not bool(whole.any()):
@@ -235,9 +268,36 @@ class HumanTargetFocus3Steering(HumanTargetSymSteering):
         zs["frontal_shape"] = torch.cat([zs["frontal_shape"], zc], -1)
         return {k: upper_score(v, c.focus3_linear_mix, c.focus3_span).mean(-1) for k, v in zs.items()}, zs
 
+    def chest_path_score(self):
+        """[N, 2] leg score of the chest's sideways path: 1/2 s(path now against people's curve) + 1/2 s(range over the last stride against people's),
+        s = the score of the other focus3 terms; 0 while the command turned by more than 8 deg within the stride or the stride is not recorded."""
+        c, T, v = self.config, self._cp, self._tar_speed
+        stride = self._leg_stride.clamp(1.0, SG_RING - 3)
+        age = torch.linspace(0.0, 1.0, CHEST_PATH_SAMPLES, device=v.device)[None, None] * stride[..., None]
+        x = ring_sample(self._cp_ring, self._sg_head, age)
+        now, rng = chest_path(x[..., :2], self._tar_dir[:, :2])
+        sp = T["speed"]
+        u = v.clamp(float(sp[0]), float(sp[-1]))
+        i = (torch.bucketize(u, sp, right=True) - 1).clamp(0, len(sp) - 2)
+        a = (u - sp[i]) / (sp[i + 1] - sp[i])
+        at = lambda k: torch.lerp(T[k][i], T[k][i + 1], a.view(-1, *([1] * (T[k].dim() - 1))))
+        ar, pk = torch.arange(len(v), device=v.device)[:, None], self._focus3_pct_index()
+        wide = (1 + c.ratio_tolerance_gain * (self.target_ratio() - 1).abs()) * torch.where(v < VC_LOW, LOW_SPEED_TOL, 1.0)
+        zc = (now * self._f3_side - at("curve")[ar, pk]) / (at("sd")[ar, pk] * wide[:, None])
+        zr = (rng - at("rng")[:, None]) / (at("rng_sd") * wide)[:, None]
+        z = torch.stack([zc, zr], -1).clamp(-F3_Z_CAP, F3_Z_CAP)
+        straight = (x[..., 2:] * self._tar_dir[:, None, None, :2]).sum(-1).amin(-1) >= CHEST_TURN_COS
+        ok = straight & (self.env.progress_buf.float()[:, None] > stride + 1)
+        return torch.where(ok, upper_score(z, c.focus3_linear_mix, c.focus3_span).mean(-1), torch.zeros_like(rng)), z, rng, ok
+
     def compute_scores(self):
         s = super().compute_scores()
         legs, zs = self.focus3_scores()
+        if self._cp is not None:
+            cp, z, rng, ok = self.chest_path_score()
+            legs["frontal_shape"] = legs["frontal_shape"] + self._cp["w"] * cp
+            m = (ok & self._valid & self._f3_ok).double()
+            self._cp_acc += torch.stack([m.sum(), (cp * m).sum(), (z[..., 0].abs() * m).sum(), (z[..., 1].abs() * m).sum(), (rng * m).sum(), ((rng ** 2) * m).sum()])
         ok = {"sagittal": self._sg_ok, "own": self._f3_ok}
         for k, (src, _) in FOCUS3.items():
             s[k] = self.gate(legs[k], self._valid & ok[src])
@@ -262,6 +322,11 @@ class HumanTargetFocus3Steering(HumanTargetSymSteering):
 
     def epoch_log(self, epoch: int):
         super().epoch_log(epoch)
+        if self._cp is not None:
+            n_, sc, z1, z2, r1, r2 = self._cp_acc.tolist()
+            self._cp_acc.zero_()
+            if n_ > 0:
+                print(f"[chest_path] epoch {epoch} score {sc / n_:.3f} |z| curve {z1 / n_:.2f} range {z2 / n_:.2f} | chest side to side {r1 / n_:.1f} mm (SD {max(r2 / n_ - (r1 / n_) ** 2, 0.0) ** 0.5:.1f}) n {int(n_)}", flush=True)
         a = self._f3_acc.tolist()
         self._f3_acc.zero_()
         n, F = a[0], len(F3_FEATS)
