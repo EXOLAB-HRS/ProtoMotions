@@ -160,6 +160,31 @@ def clip_new(q: Tensor, map_file: str) -> Tensor:
     return out
 
 
+TRUNK_SPLIT_ENV, TRUNK_SPLIT_DOFS = "HC_TRUNK_SPLIT", ("Torso_x", "Spine_x", "Chest_x")
+
+
+def split_trunk_bend(q: Tensor, map_file: str) -> Tensor:
+    """Side-bend targets of the three trunk joints spread evenly (2027-01-01; HC_TRUNK_SPLIT unset = nothing changes). HC_TRUNK_SPLIT = w in 0..1:
+    each v5 target (after the conversion and the range clip; same gains and range in the three) becomes (1 - w) * own + w * their mean. Their sum,
+    the side tilt of the chest against the pelvis, stays. Why: teacher N bends the lowest joint 15 deg to one side and the top one 11 deg back
+    (people about 4 each, the same way), so the upright chest is carried 73 mm from side to side per stride (people 39 +- 15).
+    Every rollout and evaluation of a policy trained with it must set it too; the first call prints [hc_trunk]."""
+    v = os.environ.get(TRUNK_SPLIT_ENV, "").strip()
+    if not v:
+        return q
+    w = float(v)
+    if not 0.0 <= w <= 1.0:
+        raise ValueError(f"{TRUNK_SPLIT_ENV}={v}: a weight in 0..1")
+    names = _dev(map_file, q.device, q.dtype)["names"]
+    idx = [names.index(n) for n in TRUNK_SPLIT_DOFS]
+    out = q.clone()
+    out[:, idx] = (1.0 - w) * q[:, idx] + w * q[:, idx].mean(-1, keepdim=True)
+    if not _WARNED.get("trunk"):
+        print(f"[hc_trunk] side-bend targets {TRUNK_SPLIT_DOFS} (v5 index {idx}) spread evenly, weight {w:g}", flush=True)
+        _WARNED["trunk"] = True
+    return out
+
+
 ARM_SHIFT_OVERRIDE_ENV = "HC_WS_ARM_SHIFT_MULT"
 
 
@@ -208,7 +233,7 @@ def v36_workshop_pd_action(action: Tensor, map_file: str, stiffness: Tensor, dam
         if env is None:
             raise ValueError("ws_arm_shift_scale_schedule needs env (wants_env)")
         ramp = ramp * arm_shift_multiplier(env, action.shape[0], int(ws_arm_shift_scale_schedule))
-    q = clip_new(map_old_to_new(old_targets(action, map_file, ramp), map_file), map_file)
+    q = split_trunk_bend(clip_new(map_old_to_new(old_targets(action, map_file, ramp), map_file), map_file), map_file)
     n = action.shape[0]
     return {"processed_action": q.clone(), "stiffness_targets": stiffness.unsqueeze(0).expand(n, -1).clone(),
             "damping_targets": damping.unsqueeze(0).expand(n, -1).clone()}

@@ -81,28 +81,6 @@ def _hc_gate(gate, tensordict):
     return ((tensordict[HC_GATE_KEY][..., :1] - gate[0]).abs() / gate[1]).clamp(0.0, 1.0)
 
 
-def _hc_trunk_split(mu):
-    """Side-bend of the three trunk joints spread evenly (2027-01-01, off when HC_TRUNK_SPLIT is unset, nothing changes). HC_TRUNK_SPLIT =
-    "15,18,21:w": these outputs (Torso_x, Spine_x, Chest_x: same range of motion, so the same scale) become (1 - w) * own + w * their mean.
-    Their sum, the side tilt of the chest against the pelvis, stays. Why: teacher N bends the lowest joint 15 deg to one side and the top one
-    11 deg back (people 4 / 4 / 4), so that the upright chest is carried 73 mm from side to side (people 39 +- 15).
-    Applied to the mean of the whole policy, after every residual level; the sampling noise is not changed."""
-    import os
-    v = os.environ.get("HC_TRUNK_SPLIT")
-    if not v:
-        return mu
-    idx, w = v.split(":")
-    idx, w = [int(i) for i in idx.split(",")], float(w)
-    if len(set(idx)) != 3 or not all(0 <= i < mu.shape[-1] for i in idx) or not 0.0 <= w <= 1.0:
-        raise ValueError(f"HC_TRUNK_SPLIT {v}: three different output indices and a weight in 0..1")
-    out = mu.clone()
-    out[..., idx] = (1.0 - w) * mu[..., idx] + w * mu[..., idx].mean(-1, keepdim=True)
-    if not _hc_trunk_split.__dict__.get("told"):
-        _hc_trunk_split.told = True
-        print(f"[hc_trunk] side-bend outputs {idx} spread evenly, weight {w:g}", flush=True)
-    return out
-
-
 def _hc_resid_base_mu(path, root=None):
     """(actor mean weights of the base checkpoint, None), keys without the "_actor.mu." prefix. A base that is itself a residual
     checkpoint (2026-12-26) needs root = the file it stands on, and gives (its mean weights, dict(mu=root's mean weights, w_e6, sha, below)).
@@ -273,7 +251,7 @@ class PPOActor(TensorDictModuleBase):
         # Compute distribution parameters
         tensordict = self.mu(tensordict)
         mu = tensordict[self.config.mu_key]
-        mu = _hc_trunk_split(_hc_residual(self, tensordict, mu))
+        mu = _hc_residual(self, tensordict, mu)
         tensordict[self.config.mu_key] = mu
         std = torch.exp(self.logstd)
 
