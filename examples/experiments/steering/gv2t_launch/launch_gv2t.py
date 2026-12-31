@@ -682,6 +682,9 @@ if a.parent_run:                                                        # teache
                     md[k] = (torch.rand(shape, generator=g, dtype=t.dtype) * 2 - 1) * bound
                 else: raise SystemExit(f"REFUSED: unknown discriminator key {k}")
             print("discriminator fresh:", {k: tuple(v.shape) for k, v in md.items() if k.startswith("_discriminator.")})
+            if RHO:                                                           # 2026-12-31 review: the old judge's reward scale must not set the new one's; keep mean and var as a first guess worth 25 epochs of samples
+                rn = st["running_amp_reward_norm"]; print("AMP reward normaliser restarted:", {k: v.tolist() if torch.is_tensor(v) else v for k, v in rn.items() if "count" in k or "var" in k or "mean" in k})
+                rn["count"] = torch.full_like(rn["count"], 25 * 2048 * 32)      # (a count of 1 would start from the tiny spread of the first steps)
         else: print("discriminator kept from the parent (same AMP pack)")
         _dlr = ag.model.discriminator_optimizer.lr; _old = [g["lr"] for g in st["discriminator_optimizer"]["param_groups"]]
         for g_ in st["discriminator_optimizer"]["param_groups"]: g_["lr"] = _dlr

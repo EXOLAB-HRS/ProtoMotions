@@ -216,6 +216,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._prev_theta, self._yaw_rate = z(), z()
         self._scores = {}
         self._log_n = len(SPEED_BINS) - 1
+        self._since_command = torch.zeros_like(self._strikes)      # counted step intervals since the last command change
         self._rho_bins = None                                      # 2026-12-31: count, commanded ratio, measured ratio (cadence_ratio_fixed None only)
         self._bins = torch.zeros(self._log_n, 5, device=dev)       # count, v, v*, cadence, no-step
         self._acc = torch.zeros(19, device=dev, dtype=torch.float64)
@@ -253,6 +254,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
             b[env_ids] = 0.0
         self._flat_ok[env_ids] = False
         self._flat_done[env_ids] = False
+        self._since_command[env_ids] = 0
         self._prev_theta[env_ids] = self._tar_dir_theta[env_ids]
 
     def step(self):
@@ -262,6 +264,9 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         started = self._was_walking & ~was
         self._walk_start[:] = torch.where(started, now, self._walk_start)
         self._flat_ok &= ~started[:, None]
+        if self.config.cadence_ratio_fixed is None:                # 2026-12-31 review: the time stood still is no step interval; count from the first step after a stop, and hold the cadence score back until then
+            self._last_side[started], self._strikes[started], self._intervals[started] = -1, 0, 1.0
+            self._since_command[:] = torch.where(self._window_start == now, torch.zeros_like(self._since_command), self._since_command)
         self._cmd_history[:, (self._history_index - 1) % self._cmd_history.shape[1]] = self._tar_speed
         d = torch.remainder(self._tar_dir_theta - self._prev_theta + math.pi, 2 * math.pi) - math.pi
         self._yaw_rate[:] = d / self.env.dt
@@ -287,6 +292,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
             shifted = torch.cat((self._intervals[:, 1:], (now - self._last_strike)[:, None]), -1)
             self._intervals[:] = torch.where(counted[:, None], shifted, self._intervals)
             self._strikes += counted.long()
+            self._since_command += counted.long()
             self._last_strike[:] = torch.where(strike, now, self._last_strike)
             self._last_side[:] = torch.where(strike, side, self._last_side)
         period = torch.maximum(self._intervals.mean(-1), now - self._last_strike).clamp_min(1.0)
@@ -503,7 +509,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         if self.config.cadence_ratio_fixed is None:                # 2026-12-31: step rate against the natural law, per commanded ratio, from 0.5 m/s on
             r, law = self.target_ratio(), self.config.cadence_f0_slope * self._tar_speed + self.config.cadence_f0_intercept
             k = torch.bucketize(r, torch.tensor(RHO_BINS, device=r.device), right=True)
-            use = (steady & ~none & (self._tar_speed >= 0.5))[:, None]
+            use = (steady & ~none & (self._tar_speed >= 0.5) & (self._strikes >= self.config.cadence_intervals) & (self._since_command > self.config.cadence_intervals))[:, None]      # every counted interval lies after the last command change
             if self._rho_bins is None:
                 self._rho_bins = torch.zeros(len(RHO_BINS) + 1, 3, device=r.device)
             self._rho_bins.index_add_(0, k, torch.stack([torch.ones_like(r), r, self._measured / law], -1) * use)
