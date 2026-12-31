@@ -47,6 +47,9 @@ if FXR:
     n = log.count("[v50_forcecurve] epoch"); print("[v50_forcecurve]:", (re.findall(r"\[v50_forcecurve\].*", log) or ["-"])[-1][:300]); bad += [] if n else ["missing [v50_forcecurve]"]
     bad += [f"missing v50/forcecurve_{k}" for k in ("score", "absz", "braking", "push") if not any(f"v50/forcecurve_{k}" in t for t in T)]
 elif "[v50_forcecurve]" in log: bad.append("[v50_forcecurve] lines in a recipe without the term")
+n = log.count("[v50_rho] epoch"); print("[v50_rho]:", (re.findall(r"\[v50_rho\].*", log) or ["-"])[-1][:300])          # 12-31: only the recipes with a random step-rate ratio
+if bool(n) != ("_rho" in RC): bad.append(f"[v50_rho]: {n} lines for {RC}")
+if "_rho" in RC and not any(x.endswith("v50/rho_slope") for x in T): bad.append("missing v50/rho_slope")
 CURVES = {t: ks for t, tag, ks in (("thorax", ("_tc4", "_tc2", "_tsw"), ("score", "absz_rot", "absz_tilt")), ("ankle", ("_ac4",), ("score", "absz_angle", "absz_moment", "pushoff_angle", "swing_angle")), ("effort", ("_ef",), ("score", "score_hip_moment", "score_hip_power", "score_ankle_power", "score_hip_work", "score_knee_work", "score_knee_absorption", "score_ankle_work", "hip_work", "knee_work", "knee_absorption", "ankle_work", "hip_positive_power", "ankle_positive_power", "hip_moment_10_30")), ("upper", ("_ha_",), ("score", "score_head_rotation", "score_shoulder_flexion", "score_elbow_flexion", "absz_head_rotation"))) if any(g in RC for g in tag)}   # 12-25; 12-27 upper
 for t in ("thorax", "ankle", "effort", "upper"):
     n = log.count(f"[v50_{t}curve] epoch"); print(f"[v50_{t}curve]:", (re.findall(rf"\[v50_{t}curve\].*", log) or ["-"])[-1][:400])
@@ -197,6 +200,9 @@ if ck:
         bs = torch.load(sc["base"], map_location="cpu", weights_only=False)["model"]; d_ = (st["_actor.mu.mlp.4.weight"] - bs["_actor.mu.mlp.4.weight"]).abs().amax(1)
         print(f"  residual checkpoint: weights {w_}; largest change of the last layer, trained rows {float(d_[list(w_)].min()):.3g}..{float(d_[list(w_)].max()):.3g}")
         if not (d_[list(w_)] > 0).all(): bad.append("a trained output row did not change")
+        gt = ":".join(f"{x / 1e6:g}" for x in st["_actor.hc_resid_gate_e6"].tolist()) if "_actor.hc_resid_gate_e6" in st else None      # 12-31
+        print("  residual gate", gt)
+        if gt != sc.get("gate") or bool(gt) != ("_ts_rho" in RC): bad.append(f"residual gate {gt}, hc_residual.json {sc.get('gate')}")
         if FROZEN:                                                                            # legs frozen: only rows of the last layer may have moved
             h_ = max(float((st[k] - bs[k]).abs().max()) for k in st if k.startswith("_actor.mu.") and k.endswith((".weight", ".bias")) and not k.startswith("_actor.mu.mlp.4."))
             print(f"  legs frozen: largest change of the actor's hidden layers {h_:.3g}"); bad += [f"hidden layers of the actor moved by {h_} although every other output is frozen"] if h_ != 0 else []

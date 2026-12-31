@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 SIDES = ("L", "R")
 RING = 96                                                       # control steps kept for the arm timing (3.2 s)
 SPEED_BINS = (0.3, 0.5, 0.8, 1.0, 1.2, 1.4, 1.61)
+RHO_BINS = (0.9, 0.97, 1.03, 1.1, 1.2, 1.3)          # log only: commanded step-rate ratio
 AMP_V, AMP_RHO, AMP_YAW = (0., .4, .65, .9, 1.1, 1.3, 1.5), (.875, 1., 1.125, 1.275), (.125, .5)
 N_ANG, N_MOM, N_TRK = 7, 4, 4
 LOW_SPEED_FLOOR, LOW_SPEED_TOL = 0.6, 1.5
@@ -215,6 +216,7 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         self._prev_theta, self._yaw_rate = z(), z()
         self._scores = {}
         self._log_n = len(SPEED_BINS) - 1
+        self._rho_bins = None                                      # 2026-12-31: count, commanded ratio, measured ratio (cadence_ratio_fixed None only)
         self._bins = torch.zeros(self._log_n, 5, device=dev)       # count, v, v*, cadence, no-step
         self._acc = torch.zeros(19, device=dev, dtype=torch.float64)
         self._log_cache = {}
@@ -498,6 +500,13 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         b = (torch.bucketize(self._tar_speed, edges, right=True) - 1).clamp(0, self._log_n - 1)
         row = torch.stack([torch.ones_like(v), v, self._tar_speed, self._measured, none.float()], -1) * steady[:, None]
         self._bins.index_add_(0, b, row)
+        if self.config.cadence_ratio_fixed is None:                # 2026-12-31: step rate against the natural law, per commanded ratio, from 0.5 m/s on
+            r, law = self.target_ratio(), self.config.cadence_f0_slope * self._tar_speed + self.config.cadence_f0_intercept
+            k = torch.bucketize(r, torch.tensor(RHO_BINS, device=r.device), right=True)
+            use = (steady & ~none & (self._tar_speed >= 0.5))[:, None]
+            if self._rho_bins is None:
+                self._rho_bins = torch.zeros(len(RHO_BINS) + 1, 3, device=r.device)
+            self._rho_bins.index_add_(0, k, torch.stack([torch.ones_like(r), r, self._measured / law], -1) * use)
         ok = (steady & self._flat_ok.all(-1) & (self._leg_strides >= 2).all(-1) & ~none).double()
         d = (self._cyc_mean[:, 0] - self._cyc_mean[:, 1]).abs()
         cols = torch.stack([self._width, (self._stance_pct[:, 0] - self._stance_pct[:, 1]).abs(), d[:, 0], d[:, 1], d[:, 2], d[:, 9],
@@ -552,6 +561,16 @@ class HumanTargetSteering(CadenceGaitPercentSteering):
         print(f"[v50_speed] epoch {epoch} commanded->actual m/s: " + ("; ".join(txt) or "no steady walking samples"), flush=True)
         print(f"[v50_gait] epoch {epoch} " + " ".join(f"{k} {out[k]:.3f}" for k in ("no_step_fraction", "leg_torque_at_cap", *names, "elbow_flexion_deg")), flush=True)
         print(f"[v50_posture] epoch {epoch} " + " ".join(f"{k} {out[k]:.2f}" for k in pn), flush=True)
+        if self._rho_bins is not None:
+            q = [(c, x / c, y / c) for c, x, y in self._rho_bins.tolist() if c >= 1]
+            self._rho_bins.zero_()
+            n_ = sum(c for c, _, _ in q)
+            if n_ > 0:
+                mx, my = sum(c * x for c, x, _ in q) / n_, sum(c * y for c, _, y in q) / n_
+                vx = sum(c * (x - mx) ** 2 for c, x, _ in q)
+                slope = sum(c * (x - mx) * (y - my) for c, x, y in q) / vx if vx > 0 else float("nan")
+                out["rho_slope"] = slope                               # 0 = the step rate ignores the command, 1 = follows it fully
+                print(f"[v50_rho] epoch {epoch} commanded->measured step-rate ratio: " + "; ".join(f"{x:.2f}->{y:.2f} (n {int(c)})" for c, x, y in q) + f" | slope {slope:.2f}", flush=True)
         # tensorboard: every key is always present (NaN is dropped to the previous value, 0 at the start)
         dev = self._tar_speed.device
         for k, v in out.items():

@@ -227,6 +227,10 @@ WSTEP.update({k: ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_
 AMPFIX2 = {"m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_rt": dict(twist=1.0, whole=False, main=0.0, ta=(0.6, 0.4), trunk={"thorax_curve": 3.2}), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts": dict(twist=0.55, whole=False, main=0.0, ta=(0.6, 0.4), trunk={}),
            "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts_wb": dict(twist=0.55, whole=True, main=0.2, ta=(0.75, 0.25), trunk={})}
 WSTEP.update({k: ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua", {}) for k in AMPFIX2}); UA_STEPS.update({k: 0.7 for k in AMPFIX2})
+# 12-31 the step-rate ratio rho as a real command: step -> (fraction of commands at rho = 1, gate of the residual "centre:width", cadence weight in the force signal). ..._c32: the cadence weights doubled.
+RHO_STEPS = {"m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_rho": (0.3, None, None), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts_rho": (0.1, "1:0.1", 16.0), "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts_rho_c32": (0.1, "1:0.1", 32.0)}
+WSTEP.update({k: (k.rsplit("_", 1)[0], {"cadence_tracking": (16.0, 32.0), "cadence_phase_contact": (4.0, 8.0)} if k.endswith("_c32") else {"cadence_tracking": (0.8, 16.0), "cadence_phase_contact": (0.1, 4.0)}) for k in RHO_STEPS})
+for _k in ("m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts_rho", "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts_rho_c32"): UA_STEPS[_k], AMPFIX2[_k] = 0.7, AMPFIX2["m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk_ua_ts"]
 STREAM_TERM_STEPS = {"m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_pk", "m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs_ks"}                          # 12-29: steps that add terms of environment weight 0 AND change the streams that read them
 STREAM_STEPS = {"m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha_fs"}                                                      # 12-28: steps that change only the agent's streams and the curves of the head and arm term (values checked below)
 SPLIT_STEPS = {"m2_kc4_fx4_mom30_up30_th18_tsw_sx20_tr_kc8_ef8_fx16_ha"}                                  # steps that also change the agent to split_stream
@@ -263,11 +267,14 @@ if NAME in VIC_NAMES:      # 2026-12-20 run A (+B) and its e10 continuations: v5
         else: ok = k in diff and diff[k][1] == {**diff[k][0], "Elbow_y": 9.8}                       # 9.8 = SYM_TOL_DEG["Elbow_z"] (human_target_sym.V50_SYM_TOL)
         if ok: diff.pop(k)
 diff.pop("tar_speed_min", None)                                        # review r1: 0.3 here, 0.2 in v4.2 (checked below)
-want = {"cadence_f0_slope": 0.824, "cadence_f0_intercept": 0.894, "cadence_ratio_fixed": 1.0}       # cadence stage A (decision 12-11)
+RHO = RHO_STEPS.get(STEP); RHO_WANT = {"cadence_ratio_fixed": None, "cadence_natural_fraction": RHO[0], "ratio_tolerance_gain": 6.0} if RHO else {}
+want = {"cadence_f0_slope": 0.824, "cadence_f0_intercept": 0.894, "cadence_ratio_fixed": 1.0, **RHO_WANT}       # cadence stage A (decision 12-11); 12-31 stage B: RHO_STEPS
+if (s["cadence_ratio_min"], s["cadence_ratio_max"]) != (0.8, 1.35): raise SystemExit(f"REFUSED: rho range {s['cadence_ratio_min']}-{s['cadence_ratio_max']}")
+if RHO and w.get("cadence_phase_contact") != SW["cadence_phase_contact"]: raise SystemExit("REFUSED: gait clock weight")
 for k, x in want.items():
     if norm(s[k]) != x: raise SystemExit(f"REFUSED: {k} {s[k]}, expected {x}")
     diff.pop(k, None)
-if (s["cadence_linear_mix"], w["cadence_tracking"]) != (0.5, 0.8): raise SystemExit("REFUSED: cadence reward form")
+if (s["cadence_linear_mix"], w["cadence_tracking"]) != (0.5, SW.get("cadence_tracking", 0.8)): raise SystemExit("REFUSED: cadence reward form")
 if (list(s["elbow_free"]), s["elbow_sd"], s["elbow_linear_mix"], s["elbow_span"], w.get("elbow_flexion")) != ([22.0, 41.0], 6.0, 0.5, 22.0, 0.3): raise SystemExit("REFUSED: elbow term")
 PW = (1.6, 0.3) if NAME in VIC_NAMES else (0.8, None)       # (posture_means, gait_symmetry)
 if (s["posture_linear_mix"], s["posture_span"], w.get("posture_means"), w.get("gait_symmetry")) != (0.5, 4.0, *PW): raise SystemExit("REFUSED: posture / symmetry term")
@@ -411,7 +418,7 @@ if SPLIT:
     if FS:
         _fs = ag.force_stream
         _ks = "knee_stiffness" in KCW
-        if (dict(_fs.terms), _fs.gain, _fs.clamp, _fs.warmup_epochs, _fs.value_range) != ({"effort_curve": 8.0, "force_curve": 4.0, **({"knee_stiffness": 6.0} if _ks else {}), **({"knee_stiffness": 12.0, "frontal_shape": 4.0} if STEP in AMPFIX2 else {})}, 1.0 if STEP in AMPFIX2 else 0.75 if _ks else 0.5, 4.0, 25, 4.0): raise SystemExit(f"REFUSED: force stream {_fs}")
+        if (dict(_fs.terms), _fs.gain, _fs.clamp, _fs.warmup_epochs, _fs.value_range) != ({"effort_curve": 8.0, "force_curve": 4.0, **({"knee_stiffness": 6.0} if _ks else {}), **({"knee_stiffness": 12.0, "frontal_shape": 4.0} if STEP in AMPFIX2 else {}), **({"cadence_tracking": RHO[2]} if RHO else {})}, 1.0 if STEP in AMPFIX2 else 0.75 if _ks else 0.5, 4.0, 25, 4.0): raise SystemExit(f"REFUSED: force stream {_fs}")
         print("force signal of the other outputs:", _fs, *(["| SKIPPED: --resid", a.resid, "freezes every one of them"] if a.resid == "upper_rot_hand" else []))
     print("curve terms: separate head and arm signal: outputs", {i: _on[i] for i in _ss.action_idx}, "learn from", _ss.terms, f"+ {_ss.main_mix} x the main advantage, warm-up {_ss.warmup_epochs} epochs | targets", s["upper_curve_sha256"][:16])
 if "effort_curve" not in KCW and ("effort_curve" in w or "effort_curve_span" in s): raise SystemExit("REFUSED: effort curve term outside its recipes")
@@ -433,7 +440,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
         else: yield path + "()", f"{type(x).__module__}.{type(x).__qualname__}"; yield from _leaves(dict(vars(x)), path)
     _m40 = importlib.import_module("examples.experiments.steering." + (NAME.replace(f"_{STEP}_r1", f"_{WSTEP[STEP][0]}_r1") if STEP else NAME.replace("_walkdisc_r1", "_r1").replace("_noangvel_r1", "_r1").replace("_kl3_r1", "_r1").replace("_mom15_r1", "_r1")))
     _c40 = build_standard_configs(ca, _m40.terrain_config, _m40.scene_lib_config, _m40.motion_lib_config, _m40.env_config, _m40.configure_robot_and_simulator, _m40.agent_config)
-    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN", "THORAX_CURVE_W", "THORAX_CURVE_MIX", "THORAX_CURVE_SPAN", "ANKLE_CURVE_W", "ANKLE_CURVE_MIX", "ANKLE_CURVE_SPAN", "EFFORT_CURVE_W", "EFFORT_CURVE_MIX", "EFFORT_CURVE_SPAN", "EFFORT_CURVE_PAIRING", "EFFORT_CURVE_FILE", "EFFORT_CURVE_SHA", "UPPER_CURVE_W", "UPPER_CURVE_MIX", "UPPER_CURVE_SPAN", "UPPER_CURVE_FILE", "UPPER_CURVE_SHA", "SPLIT_OUTPUTS", "SPLIT_TERMS", "SPLIT_GAIN", "SPLIT_MAIN_MIX", "SPLIT_WARMUP_EPOCHS", "FORCE_TERMS", "FORCE_GAIN", "FORCE_WARMUP_EPOCHS", "KNEE_STIFFNESS_W", "KNEE_STIFFNESS_MARGIN", "POSTURE_AXES_W", "POSTURE_AXES_MIX", "POSTURE_AXES_SPAN", "POSTURE_AXES_FILE", "POSTURE_AXES_SHA", "STAND_START_PROB", "STAND_START_POSE", "THORAX_LAB_FILE", "THORAX_LAB_SHA", "STYLE_KEY", "STYLE_SHARE", "TRUNK_TERMS", "TWIST_SCALE", "MAIN_SHARE")}
+    _const = lambda mod: {k: v for k, v in vars(mod).items() if k.isupper() and k not in ("DISC_MASK_KEY", "EXPERT_MIN_SPEED", "EXPERT_CADENCE_RATIO", "DISC_ROOT_ANG_VEL", "KNEE_LANDING_FOCUS_W", "HUMAN_MOMENTS_W", "REWARD_WEIGHT_STEP", "KNEE_CURVE_W", "KNEE_CURVE_MIX", "KNEE_CURVE_SPAN", "FORCE_CURVE_W", "FORCE_CURVE_MIX", "FORCE_CURVE_SPAN", "THORAX_CURVE_W", "THORAX_CURVE_MIX", "THORAX_CURVE_SPAN", "ANKLE_CURVE_W", "ANKLE_CURVE_MIX", "ANKLE_CURVE_SPAN", "EFFORT_CURVE_W", "EFFORT_CURVE_MIX", "EFFORT_CURVE_SPAN", "EFFORT_CURVE_PAIRING", "EFFORT_CURVE_FILE", "EFFORT_CURVE_SHA", "UPPER_CURVE_W", "UPPER_CURVE_MIX", "UPPER_CURVE_SPAN", "UPPER_CURVE_FILE", "UPPER_CURVE_SHA", "SPLIT_OUTPUTS", "SPLIT_TERMS", "SPLIT_GAIN", "SPLIT_MAIN_MIX", "SPLIT_WARMUP_EPOCHS", "FORCE_TERMS", "FORCE_GAIN", "FORCE_WARMUP_EPOCHS", "KNEE_STIFFNESS_W", "KNEE_STIFFNESS_MARGIN", "POSTURE_AXES_W", "POSTURE_AXES_MIX", "POSTURE_AXES_SPAN", "POSTURE_AXES_FILE", "POSTURE_AXES_SHA", "STAND_START_PROB", "STAND_START_POSE", "THORAX_LAB_FILE", "THORAX_LAB_SHA", "STYLE_KEY", "STYLE_SHARE", "TRUNK_TERMS", "TWIST_SCALE", "MAIN_SHARE", "RHO_NATURAL_FRACTION", "RHO_TOLERANCE_GAIN", "RHO_WEIGHTS", "RESID_GATE")}
     _x, _y = dict(_leaves(dict(cfg, constants=_const(m)))), dict(_leaves(dict(_c40, constants=_const(_m40))))
     _dif = sorted(k for k in _x.keys() | _y.keys() if _x.get(k) != _y.get(k))
     _cc = ".agent.reference_obs_components.cadence_cond.static_params"
@@ -455,7 +462,15 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
     _amk = {".agent.task_reward_w", ".agent.amp_parameters.discriminator_reward_w", ".constants.TASK_W", ".constants.AMP_W"}      # 12-30 AMPUP_STEPS: the only values they may change, and the judge's trunk entry
     _trk = lambda k: k.startswith((".agent.upper_style.static.trunk", ".env.observation_components.upper_style_obs.static_params.trunk"))
     _f2ok = lambda k: k in _amk or k.startswith((".agent.force_stream", ".agent.upper_style.", ".env.observation_components.upper_style_obs.static_params")) or k in (".agent.reference_obs_components.disc_local_obs.static_params{}", ".agent.reference_obs_components.disc_local_obs.static_params.chain_twist_scale")
-    if STEP in AMPFIX2:                                                                   # 12-30 round 2 (values checked below)
+    _rk = {f".env.control_components.steering.{k}" for k in ("cadence_ratio_fixed", "cadence_natural_fraction", "ratio_tolerance_gain")}      # 12-31 RHO_STEPS: values checked above (RHO_WANT)
+    _rhok = lambda k: k in _rk or k == ".agent.force_stream.terms.cadence_tracking" or k == ".agent.force_stream.terms{}"
+    if RHO:                                                                               # exactly: the ratio's settings, the two weights, and in the residual recipe the force signal's new term
+        _first = WSTEP[STEP][0] not in RHO_STEPS
+        _need = ({k for k in _rk if not (k.endswith("natural_fraction") and RHO[0] == 0.3)} if _first else set()) | {f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]} | ({".agent.force_stream.terms.cadence_tracking", *([".agent.force_stream.terms{}"] if _first else [])} if RHO[1] else set())
+        if set(_dif) != _need: raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:40]}, expected {sorted(_need)}")
+        if getattr(m, "RESID_GATE", None) != RHO[1]: raise SystemExit(f"REFUSED: RESID_GATE {getattr(m, 'RESID_GATE', None)}, expected {RHO[1]}")
+        print("step-rate ratio as a command:", f"{len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", {k: (_y.get(k), _x.get(k)) for k in _dif})
+    elif STEP in AMPFIX2:                                                                 # 12-30 round 2 (values checked below)
         _w2 = AMPFIX2[STEP]; _bad = [k for k in _dif if not _f2ok(k) or (k in _amk and _w2["ta"] == (0.6, 0.4)) or (".static" in k and "upper_style" in k and not _w2["whole"]) or ("disc_local_obs" in k and _w2["twist"] == 1.0)]
         if _bad or not any(k.startswith(".agent.force_stream") for k in _dif) or not any(k.startswith(".agent.upper_style.") for k in _dif): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:40]}")
         print("AMP fix round 2:", f"{len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", {k: (_y.get(k), _x.get(k)) for k in _dif})
@@ -469,7 +484,7 @@ if WALKDISC or NOANG or KL3 or MOM15:                                           
     if STEP: _wt = [f".env.reward_components.{t}.static_params.weight" for t in WSTEP[STEP][1]]
     if STEP and {t: (float(_y[k]), float(_x[k])) for t, k in zip(WSTEP[STEP][1], _wt)} != WSTEP[STEP][1]: raise SystemExit(f"REFUSED: weights {[(_y[k], _x[k]) for k in _wt]} for {NAME}, expected {WSTEP[STEP][1]}")
     if STEP in NEWOPT and ({k: (_y.get(k), _x.get(k)) for k in _dif} != {k: tuple(map(repr, v)) for k, v in NEWOPT[STEP].items()}): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {[(k, _y.get(k), _x.get(k)) for k in _dif[:20]]}, expected {NEWOPT[STEP]}")
-    if STEP in NEWTERM or STEP in NEWOPT or STEP in STREAM_STEPS or STEP in UA_STEPS: pass
+    if STEP in NEWTERM or STEP in NEWOPT or STEP in STREAM_STEPS or STEP in UA_STEPS or RHO: pass
     elif _dif != sorted(_sp if NOANG else _wt if KL3 or MOM15 else [".agent.amp_parameters.discriminator_mask_key", ".agent.amp_parameters.expert_min_speed", _cc + ".fixed_ratio", _cc + "{}"]): raise SystemExit(f"REFUSED: {NAME} differs from {_m40.__name__} in {_dif[:20]}")
     if STEP in NEWOPT: print("start options changed:", NEWOPT[STEP], "(control, here)", f"| {len(_x)} config values compared with {_m40.__name__.split('gv2t_')[-1]}, differences", _dif)
     elif STEP in NEWTERM or STEP in STREAM_STEPS or STEP in UA_STEPS: pass
@@ -593,12 +608,15 @@ if a.keep_state:                                                                
     if SPLIT_STEPS & set(_chain): _ok |= {".agent()", ".agent{}", ".agent._target_"} | {k for k in _dif if k not in _y and k.startswith(".agent.split_stream")}
     if set(UA_STEPS) & set(_chain): _ok |= {k for k in _dif if _uaok(k)}
     if set(AMPUP_STEPS) & set(_chain): _ok |= {k for k in _dif if k in _amk}             # values: TA_WANT above
-    if set(AMPFIX2) & set(_chain): _ok |= {k for k in _dif if _f2ok(k)}                  # values checked above
+    if set(AMPFIX2) & set(_chain) - set(RHO_STEPS): _ok |= {k for k in _dif if _f2ok(k)}                  # values checked above
+    if set(RHO_STEPS) & set(_chain): _ok |= {k for k in _dif if _rhok(k)}                # values checked above
     if (STREAM_STEPS | STREAM_TERM_STEPS) & set(_chain): _ok |= {k for k in _dif if _fsok(k)}
     if ".agent.batch_size" in _dif: _ok.add(".agent.amp_parameters.discriminator_batch_size")       # follows the batch size (smoke: 2048); at the parent's batch size it must be equal
     print("parent run's resolved configs (parent, here):", len(_y), "values, differences", _dif)
     if set(_dif) - _ok: raise SystemExit(f"REFUSED: --keep-state: the parent run differs in {sorted(set(_dif) - _ok)[:20]}")
     FRESH_DISC = False
+if RHO and not a.keep_state and a.parent_run and FRESH_DISC and PARENT_DISC_IN == 777: DISC_IN_PARENT = 777      # 12-31: from the ws344 run (whole-body discriminator); nothing of its discriminator is kept
+if RHO and bool(a.resid) != bool(RHO[1]): raise SystemExit(f"REFUSED: {NAME} is made for {'--resid body_hand' if RHO[1] else 'a run without --resid'}")
 if AMP20 and not a.keep_state and (not FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN_PARENT): raise SystemExit(f"REFUSED: kneefix_amp20 starts a fresh discriminator from a parent run with {DISC_IN_PARENT} inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
 if FOCUS3_RECIPE and not AMP20 and (FRESH_DISC or not a.parent_run or PARENT_DISC_IN != DISC_IN): raise SystemExit(f"REFUSED: focus3 keeps the parent's discriminator: needs a parent run on the same AMP pack with {DISC_IN} discriminator inputs (fresh {FRESH_DISC}, parent {PARENT_DISC_IN if a.parent_run else None})")
 print("AMP pack", pathlib.Path(E["V50_MOTION"]).name, "| parent pack", pathlib.Path((pman.get("pins") or {}).get("motion", [""])[0]).name, "| discriminator", "FRESH" if FRESH_DISC else "kept")
@@ -614,12 +632,14 @@ if a.resid:                                                                     
         if [list(x) for x in _rows] != PARENT_RESID["weights"]: raise SystemExit(f"REFUSED: --resid-continue: weights {_rows}, the parent has {PARENT_RESID['weights']}")
         _base, _bsha, _root = PARENT_RESID["base"], PARENT_RESID["base_sha256"], PARENT_RESID.get("root")
     else: _base, _bsha, _root = str(pck), pman["checkpoint_sha256"], ",".join(f for f, _ in PARENT_CHAIN) if PARENT_RESID else None
-    _want = dict(HC_RESID_BASE=_base, HC_RESID_BASE_SHA256=_bsha, HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows), **(dict(HC_RESID_ROOT=_root) if _root else {}))
+    _want = dict(HC_RESID_BASE=_base, HC_RESID_BASE_SHA256=_bsha, HC_RESID_W="0", HC_RESID_WIDX=_rs.widx(_rows), **(dict(HC_RESID_ROOT=_root) if _root else {}), **(dict(HC_RESID_GATE=RHO[1]) if RHO else {}))
+    if a.resid_continue and PARENT_RESID.get("gate") != (RHO[1] if RHO else None): raise SystemExit(f"REFUSED: --resid-continue: the parent's gate is {PARENT_RESID.get('gate')}")
+    if not a.resid_continue and (PARENT_RESID or {}).get("gate"): raise SystemExit("REFUSED: a gated residual checkpoint cannot be a frozen base")
     _have = {k: v for k, v in E.items() if k.startswith("HC_RESID")}
     if dict(_have, HC_RESID_BASE=str(pathlib.Path(_have.get("HC_RESID_BASE", "")).resolve())) != _want: raise SystemExit(f"REFUSED: HC_RESID_* {_have}, expected {_want}")
     if a.resid_continue: RESID = dict({k: v for k, v in PARENT_RESID.items() if not k.startswith("continued_from")}, env=" ".join(f"{k}={v}" for k, v in _want.items()), continued_from=str(pck), continued_from_sha256=pman["checkpoint_sha256"])
     else:
-        RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, **(dict(root=_root, root_sha256=",".join(h for _, h in PARENT_CHAIN), root_spec=PARENT_RESID["spec"], root_weights=PARENT_RESID["weights"]) if PARENT_RESID else {}), env=" ".join(f"{k}={v}" for k, v in _want.items()))
+        RESID = dict(spec=a.resid, base=_want["HC_RESID_BASE"], base_sha256=_want["HC_RESID_BASE_SHA256"], weights=[list(x) for x in _rows], other=0.0, **(dict(gate=RHO[1]) if RHO else {}), **(dict(root=_root, root_sha256=",".join(h for _, h in PARENT_CHAIN), root_spec=PARENT_RESID["spec"], root_weights=PARENT_RESID["weights"]) if PARENT_RESID else {}), env=" ".join(f"{k}={v}" for k, v in _want.items()))
     print("residual", a.resid, "CONTINUED from" if a.resid_continue else "on", pck, pman["checkpoint_sha256"][:16], *(["| same frozen base", _base, _bsha[:16]] if a.resid_continue else []), "| index name weight:", "; ".join(f"{i} {n} {x:g}" for i, n, x in _rows), "| every other output = the", "base's" if a.resid_continue else "parent's", *(["| the base is itself a residual", RESID["root_spec"], "on", _root, " ".join(h[:16] for h in RESID["root_sha256"].split(","))] if _root else []))
 print("parent training state", "KEPT (discriminator, optimizers, advantage EMA, motion weights)" if a.keep_state else "restarted (optimizers, advantage EMA)")
 out["resid"], out["keep_state"] = RESID, a.keep_state

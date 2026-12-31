@@ -38,7 +38,9 @@ def mean(w, o=None):
 def build(state=None):
     w = Wrap()
     with torch.no_grad():
-        w._actor(obs(9))                           # lazy layers, as BaseAgent.setup does before load
+        o = obs(9)
+        o["cadence_cond"] = torch.ones(len(o), 1)  # an observation of the environment; read only by HC_RESID_GATE
+        w._actor(o)                                # lazy layers, as BaseAgent.setup does before load
     if state is not None:
         w.load_state_dict(state)
     return w.eval()
@@ -46,7 +48,7 @@ def build(state=None):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for k in ("BASE", "BASE_SHA256", "W", "IDX", "WIDX", "ZERO_IDX", "ROOT"):
+    for k in ("BASE", "BASE_SHA256", "W", "IDX", "WIDX", "ZERO_IDX", "ROOT", "GATE"):
         monkeypatch.delenv("HC_RESID_" + k, raising=False)
 
 
@@ -232,3 +234,58 @@ def p_plain(p, monkeypatch):
     for k in ("BASE", "ROOT", "WIDX"):
         monkeypatch.delenv("HC_RESID_" + k, raising=False)
     return build(p.state_dict())
+
+
+# ---- 2026-12-31 HC_RESID_GATE: the residual is off at the centre of the commanded step-rate ratio
+def rho_obs(r, seed=0, n=64):
+    o = obs(seed, n)
+    o["cadence_cond"] = torch.full((n, 1), float(r)) if not torch.is_tensor(r) else r
+    return o
+
+
+def test_gate_keeps_the_base_exactly_at_the_centre_and_opens_linearly(parent, first, monkeypatch, tmp_path):
+    _, f, _ = parent
+    w1, g, _ = first
+    on(monkeypatch, g, WIDX="1:1,4:1,6:0.5", ROOT=str(f), GATE="1:0.1")
+    w = build(w1.state_dict())                                                     # starts from the base file, which has no gate mark
+    base = {r: mean(w1, rho_obs(r)) for r in (1.0, 0.8, 1.05, 1.35)}
+    for r in base:
+        assert torch.equal(mean(w, rho_obs(r)), base[r])                           # residual 0 at the start, any ratio
+    shake(w, 6)
+    assert torch.equal(mean(w, rho_obs(1.0)), base[1.0])                           # trained, centre: bit for bit the base
+    d = {r: mean(w, rho_obs(r)) - base[r] for r in base}
+    assert d[0.8].abs().max() > 0.05 and torch.allclose(d[0.8], d[1.35]) and torch.allclose(d[1.05], 0.5 * d[0.8], atol=2e-6)
+    r = torch.linspace(0.8, 1.35, 64)[:, None]                                     # mixed batch = each row on its own
+    assert torch.allclose(mean(w, rho_obs(r)), w1._actor(rho_obs(r))["mean_action"] + ((r - 1).abs() / 0.1).clamp(max=1) * d[0.8], atol=2e-6)
+    o = rho_obs(1.0)
+    p = [x for x in w._actor.mu.parameters()]
+    gr = torch.autograd.grad(w._actor(o)["mean_action"].square().sum(), p, allow_unused=True)
+    assert all(x is None or not x.any() for x in gr)                               # samples at the centre do not train the actor
+
+    st = copy.deepcopy(w.state_dict())
+    assert st["_actor.hc_resid_gate_e6"].tolist() == [1000000, 100000]
+    assert torch.equal(mean(build(st), rho_obs(0.8)), base[0.8] + d[0.8])
+    for bad in ("1:0.2", None):                                                    # another gate, or none
+        monkeypatch.setenv("HC_RESID_GATE", bad) if bad else monkeypatch.delenv("HC_RESID_GATE")
+        with pytest.raises(RuntimeError, match="with gate 1:0.1"):
+            build(st)
+    ungated = build(w1.state_dict()); shake(ungated, 7); st2 = ungated.state_dict()
+    monkeypatch.setenv("HC_RESID_GATE", "1:0.1")
+    with pytest.raises(RuntimeError, match="with gate None"):
+        build(st2)
+    second = tmp_path / "gated.ckpt"
+    torch.save({"model": st}, second)
+    on(monkeypatch, second, ROOT=f"{g},{f}")
+    monkeypatch.delenv("HC_RESID_GATE")
+    with pytest.raises(NotImplementedError, match="gated"):
+        build()
+
+
+def test_bad_gate_settings(parent, monkeypatch):
+    _, f, _ = parent
+    monkeypatch.setenv("HC_RESID_GATE", "1:0.1")
+    with pytest.raises(ValueError, match="without HC_RESID_BASE"):
+        Wrap()
+    on(monkeypatch, f, WIDX="1:1", GATE="1:0")
+    with pytest.raises(ValueError, match="width"):
+        Wrap()
